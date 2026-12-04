@@ -58,10 +58,21 @@ macOS application only asks whether a new version exists, which you can turn off
 
 ## Systems
 
-| System | State |
+SGKterm is made first for macOS 26 or later, on Apple silicon. On Linux, it has
+packages for 64-bit Intel, AMD and Arm processors, tried in containers on these
+releases, not yet on a real desktop:
+
+| Distribution | Release |
 |---|---|
-| macOS 26 or later | Main target |
-| Linux: Debian, Ubuntu, Fedora | Packages install and update in containers; not yet tried on a real desktop |
+| Debian | 13 |
+| Ubuntu | 26.04 |
+| Ubuntu | 26.10 |
+| Fedora | 45 |
+
+A new release of these distributions is added once the packages pass on it, and
+removed at the end of its standard support. **On anything else**, older releases
+and other distributions included, nothing is promised:
+[build SGKterm from its sources](docs/development/building.md).
 
 The pictures show the Linux build, with invented servers.
 

@@ -22,8 +22,8 @@
 #          SGKTERM_REPO_URL, where the repository will be, fills the files to
 #          give to users. A maintainer left as the default is refused.
 #   check  Makes two versions of the packages signed by a key made for the
-#          occasion, in a repository of its own, and has Debian, Ubuntu and
-#          Fedora with nothing on them install the first, update to the second,
+#          occasion, in a repository of its own, and has each supported release
+#          (scripts/linux-releases.sh), with nothing on it, install the first, update to the second,
 #          refuse a list that was changed, and remove it. Nothing of the real key
 #          is used. It leaves nothing in target/dist-linux.
 set -eu
@@ -201,6 +201,14 @@ repo_inside() {
         echo "error: the key $key is not in the keyring" >&2
         exit 1
     }
+    # GitHub Pages forgets a domain of its own unless the repository names it.
+    host=${base#https://}
+    host=${host%%/*}
+    case $host in
+    *.github.io | REPLACE-*) ;;
+    *) printf '%s\n' "$host" >"$repo/CNAME" ;;
+    esac
+    touch "$repo/.nojekyll"
     cat >"$repo/sgkterm.sources" <<SOURCES
 Types: deb
 URIs: $base/apt
@@ -358,7 +366,7 @@ check)
     repo=$root/target/dist-linux/repo
     # Machines with nothing on them. A failure of one is that of the check.
     failed=0
-    for machine in debian:trixie-slim ubuntu:26.04; do
+    for machine in $("$root/scripts/linux-releases.sh" images apt); do
         echo "== $machine"
         docker run --rm --volume "$repo:/repo:ro" --env OLDER="$older" --env NEWER="$newer" "$machine" sh -eu -c '
             export DEBIAN_FRONTEND=noninteractive
@@ -387,8 +395,9 @@ check)
             [ ! -e /usr/bin/sgkterm ]
             echo "installed, updated, refused a changed list, removed"' || failed=1
     done
-    echo "== fedora:45"
-    docker run --rm --volume "$repo:/repo:ro" --env OLDER="$older" --env NEWER="$newer" fedora:45 sh -eu -c '
+    for machine in $("$root/scripts/linux-releases.sh" images rpm); do
+    echo "== $machine"
+    docker run --rm --volume "$repo:/repo:ro" --env OLDER="$older" --env NEWER="$newer" "$machine" sh -eu -c '
         # Over the network, as users have it: a local folder is not checked.
         dnf -y -q install --setopt=install_weak_deps=False python3 >/dev/null
         cp -R /repo /tmp/bad
@@ -413,6 +422,7 @@ check)
         dnf -y -q remove sgkterm >/dev/null
         [ ! -e /usr/bin/sgkterm ]
         echo "installed, updated, refused a changed list, removed"' || failed=1
+    done
     [ "$failed" -eq 0 ] && echo "ok: the packages install, update and are removed on every family"
     exit "$failed"
     ;;

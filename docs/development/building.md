@@ -92,7 +92,7 @@ volume `/target`; copy it to `target/linux-release/sgkterm`), then:
 
 ```bash
 scripts/package-linux.sh build   # a .deb and an .rpm in target/dist-linux/<version>
-scripts/package-linux.sh check   # installs, updates and removes them on Debian, Ubuntu and Fedora
+scripts/package-linux.sh check   # installs, updates and removes them on each supported release
 ```
 
 `repo` signs apt and rpm repositories with the key named in `SGKTERM_REPO_KEY`,
