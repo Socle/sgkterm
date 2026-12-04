@@ -1,0 +1,3 @@
+# Test code is not shipped, and its invented passwords drown what matters.
+paths-ignore:
+  - crates/*/tests/**
