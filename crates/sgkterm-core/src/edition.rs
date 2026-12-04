@@ -63,6 +63,18 @@ impl Edition {
         }
     }
 
+    /// The folder this edition's files were kept in by mistake, to be taken
+    /// over: the Linux packages of 0.1.0 were built as a build made to be tried.
+    pub fn formerly(
+        self,
+        os: &str,
+        home: &Path,
+        xdg_config_home: Option<&Path>,
+    ) -> Option<PathBuf> {
+        (self == Self::Published && os == "linux")
+            .then(|| Self::Trial.config_dir(os, home, xdg_config_home))
+    }
+
     /// The folder of its log on `os`, from the home of the user and, on Linux,
     /// from `XDG_STATE_HOME`.
     pub fn log_dir(self, os: &str, home: &Path, xdg_state_home: Option<&Path>) -> PathBuf {

@@ -31,7 +31,7 @@ pub struct Preferences {
 impl Global for Preferences {}
 
 /// The edition built: that of the users only when `scripts/package-macos.sh
-/// --publish` asked for it.
+/// --publish` or the Linux packaging workflow asked for it.
 pub const EDITION: Edition = if option_env!("SGKTERM_PUBLISH").is_some() {
     Edition::Published
 } else {
@@ -48,6 +48,13 @@ fn folder_of(edition: Edition) -> Option<PathBuf> {
     let home = PathBuf::from(env::var_os("HOME")?);
     let xdg = env::var_os("XDG_CONFIG_HOME").map(PathBuf::from);
     Some(edition.config_dir(env::consts::OS, &home, xdg.as_deref()))
+}
+
+/// The folder this edition's files were kept in by mistake, when there is one.
+pub fn former_folder() -> Option<PathBuf> {
+    let home = PathBuf::from(env::var_os("HOME")?);
+    let xdg = env::var_os("XDG_CONFIG_HOME").map(PathBuf::from);
+    EDITION.formerly(env::consts::OS, &home, xdg.as_deref())
 }
 
 /// The folder of another version whose files this one may start from, when there

@@ -54,7 +54,10 @@ jobs:
           # The user of the container is not that of the runner.
           mkdir -p target/linux-release
           chmod 777 target/linux-release
-          scripts/in-docker.sh sh -c 'cargo build --release --locked --package sgkterm-app &&
+          # Without SGKTERM_PUBLISH, a build made to be tried: other name,
+          # other folder of files.
+          scripts/in-docker.sh sh -c 'SGKTERM_PUBLISH=1 cargo build --release --locked --package sgkterm-app &&
+            test "$("$CARGO_TARGET_DIR/release/sgkterm" --edition)" = SGKterm &&
             cp "$CARGO_TARGET_DIR/release/sgkterm" target/linux-release/sgkterm'
       - name: Install, update and remove on each family
         run: scripts/package-linux.sh check

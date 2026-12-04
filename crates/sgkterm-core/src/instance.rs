@@ -126,6 +126,16 @@ pub fn copy_data(from: &Path, to: &Path) -> io::Result<Option<PathBuf>> {
     Ok(kept)
 }
 
+/// Copies the files of the user from `from` into `to` when `to` was never used,
+/// leaving `from` as it was. Says whether it did.
+pub fn take_over(from: &Path, to: &Path) -> io::Result<bool> {
+    if !is_first_start(to) || !holds_files(from) {
+        return Ok(false);
+    }
+    copy_data(from, to)?;
+    Ok(true)
+}
+
 fn copy(entry: &DirEntry, into: &Path) -> io::Result<()> {
     let kind = entry.file_type()?;
     let place = into.join(entry.file_name());

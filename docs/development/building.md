@@ -88,7 +88,10 @@ Tests that need servers use the disposable ones of
 ### Linux packages
 
 Build the program in release mode in the toolchain container (it lands in the
-volume `/target`; copy it to `target/linux-release/sgkterm`), then:
+volume `/target`; copy it to `target/linux-release/sgkterm`), then package it.
+Packages to publish are compiled with `SGKTERM_PUBLISH=1`, as the packaging
+workflow does: without it the program is a build made to be tried.
+
 
 ```bash
 scripts/package-linux.sh build   # a .deb and an .rpm in target/dist-linux/<version>

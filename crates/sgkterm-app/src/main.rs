@@ -140,6 +140,11 @@ fn main() {
         println!("sgkterm {}", env!("CARGO_PKG_VERSION"));
         return;
     }
+    // Lets a packaging step refuse a build made to be tried.
+    if env::args().nth(1).as_deref() == Some("--edition") {
+        println!("{}", preferences::EDITION.name());
+        return;
+    }
     enter_environment();
     let folder = preferences::folder();
     // Asked before anything is written there.
@@ -150,6 +155,11 @@ fn main() {
         Some(Err(ClaimError::AlreadyOpen)) => return already_open(),
         claim => claim,
     };
+    // Before anything is marked or read there. What fails leaves the former
+    // files where they are.
+    if let (Some(former), Some(folder)) = (preferences::former_folder(), &folder) {
+        let _ = instance::take_over(&former, folder);
+    }
     if let Some(folder) = &folder {
         // Only decides whether files are offered again.
         let _ = instance::mark_started(folder);

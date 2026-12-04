@@ -152,7 +152,8 @@ changes or removes the words coloured in terminals. Nothing is written before
 The window writes the file `settings.toml`, which you may also edit by hand:
 
 - macOS: `~/Library/Application Support/SGKterm`
-- Linux: `~/.config/sgkterm`
+- Linux: `~/.config/sgkterm` (version 0.1.0 used `~/.config/sgkterm-dev` by
+  mistake; the next version copies it on its first start and leaves it there)
 
 ```toml
 language = "en"        # "en", "fr" or "es"
