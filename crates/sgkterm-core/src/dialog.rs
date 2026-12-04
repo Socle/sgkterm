@@ -5,7 +5,7 @@
 //! The dialogs of the application, without their drawing: their fields, buttons
 //! and focus.
 
-use std::{io, path::Path, time::SystemTime};
+use std::{collections::BTreeSet, io, path::Path, time::SystemTime};
 
 use crate::{
     edition::Edition,
@@ -69,16 +69,69 @@ pub struct Choice {
     pub options: Vec<String>,
     /// Rank of the chosen option.
     pub chosen: usize,
+    /// The options ticked, in a choice taking several of them.
+    several: Option<Several>,
     /// What is said under it.
     pub hint: Option<String>,
     /// What a form reads it as.
     key: forms::Key,
 }
 
+/// What a choice taking several of its options holds.
+#[derive(Debug, Clone)]
+struct Several {
+    ticked: BTreeSet<usize>,
+    /// Said while none is.
+    none: String,
+    /// What is shown: the options ticked.
+    said: String,
+}
+
+impl Several {
+    /// Says anew what is ticked among the options.
+    fn say(&mut self, options: &[String]) {
+        let ticked = self.ticked.iter().filter_map(|&rank| options.get(rank));
+        let said: Vec<&str> = ticked.map(String::as_str).collect();
+        self.said = if said.is_empty() {
+            self.none.clone()
+        } else {
+            said.join(", ")
+        };
+    }
+}
+
 impl Choice {
-    /// The text of the chosen option.
+    /// The text of the chosen option, or of all those ticked.
     pub fn chosen_text(&self) -> &str {
-        self.options.get(self.chosen).map_or("", String::as_str)
+        match &self.several {
+            None => self.options.get(self.chosen).map_or("", String::as_str),
+            Some(several) => &several.said,
+        }
+    }
+
+    /// Takes several options together from now on, those given being ticked.
+    fn take_several(&mut self, none: &str, ticked: BTreeSet<usize>) {
+        self.chosen = ticked.first().copied().unwrap_or(0);
+        let mut several = Several {
+            ticked,
+            none: none.to_owned(),
+            said: String::new(),
+        };
+        several.say(&self.options);
+        self.several = Some(several);
+    }
+
+    /// Whether several of its options may be taken together.
+    pub fn takes_several(&self) -> bool {
+        self.several.is_some()
+    }
+
+    /// Whether an option is taken.
+    pub fn ticked(&self, option: usize) -> bool {
+        match &self.several {
+            None => option == self.chosen,
+            Some(several) => several.ticked.contains(&option),
+        }
     }
 }
 
@@ -167,6 +220,8 @@ pub struct Button {
     pub label: String,
     /// What it does.
     pub role: Role,
+    /// Whether it is shown but cannot be chosen.
+    pub disabled: bool,
 }
 
 /// A box to tick.
@@ -582,6 +637,14 @@ impl Dialog {
         self
     }
 
+    /// Lets the file of the last field be chosen.
+    fn picking_file(mut self) -> Self {
+        if let Some(field) = self.fields.last_mut() {
+            field.picks_file = true;
+        }
+        self
+    }
+
     fn buttons(mut self, language: Language, buttons: &[(Text, Role)]) -> Self {
         self.set_buttons(language, buttons);
         self
@@ -593,6 +656,7 @@ impl Dialog {
             .map(|(text, role)| Button {
                 label: language.text(*text).to_owned(),
                 role: *role,
+                disabled: false,
             })
             .collect();
     }
@@ -604,6 +668,7 @@ impl Dialog {
             .field(label(Text::ServerField), false)
             .field(label(Text::JumpHostsField), false)
             .field(label(Text::KeyFileField), false)
+            .picking_file()
             .buttons(
                 language,
                 &[
@@ -1165,6 +1230,7 @@ impl Dialog {
             let button = Button {
                 label: "Touch ID".to_owned(),
                 role: Role::Device,
+                disabled: false,
             };
             self.buttons.insert(1.min(self.buttons.len()), button);
         }
@@ -1526,6 +1592,7 @@ impl Dialog {
         let button = Button {
             label: language.text(offer).to_owned(),
             role: Role::Vault,
+            disabled: false,
         };
         self.buttons.insert(1.min(self.buttons.len()), button);
         // The focus stays where it was, counted among the buttons.
@@ -1648,7 +1715,8 @@ impl Dialog {
         {
             return None;
         }
-        let mut roles = self.buttons.iter().map(|button| button.role);
+        let enabled = self.buttons.iter().filter(|button| !button.disabled);
+        let mut roles = enabled.map(|button| button.role);
         roles.find(|&role| role != Role::Cancel)
     }
 
@@ -1681,7 +1749,7 @@ impl Dialog {
             Target::Button(button) => Some(widgets.len() + button),
             widget => widgets.iter().position(|&shown| shown == widget),
         };
-        if let Some(rank) = rank.filter(|&rank| rank < self.targets()) {
+        if let Some(rank) = rank.filter(|&rank| rank < self.targets() && !self.disabled(rank)) {
             self.focus = rank;
             self.list = None;
         }
@@ -1689,6 +1757,26 @@ impl Dialog {
 
     fn targets(&self) -> usize {
         self.widgets().len() + self.buttons.len()
+    }
+
+    /// Whether what stands at that rank of the focus cannot take it.
+    fn disabled(&self, rank: usize) -> bool {
+        rank.checked_sub(self.widgets().len())
+            .and_then(|button| self.buttons.get(button))
+            .is_some_and(|button| button.disabled)
+    }
+
+    /// The next rank of the focus that may take it.
+    fn step(&mut self, forward: bool) {
+        let targets = self.targets().max(1);
+        let step = if forward { 1 } else { targets - 1 };
+        for _ in 0..targets {
+            self.focus = (self.focus + step) % targets;
+            if !self.disabled(self.focus) {
+                break;
+            }
+        }
+        self.list = None;
     }
 
     /// The choice whose list is open, and the option highlighted in it.
@@ -1730,7 +1818,8 @@ impl Dialog {
         }
     }
 
-    /// Chooses an option of a choice, and closes its list.
+    /// Chooses an option of a choice, and closes its list. Where several are
+    /// taken together, it is ticked or unticked and the list stays open.
     pub fn pick(&mut self, rank: usize, option: usize) {
         let Some(choice) = self.choices.get_mut(rank) else {
             return;
@@ -1739,7 +1828,18 @@ impl Dialog {
             return;
         }
         choice.chosen = option;
-        self.list = None;
+        if let Some(several) = &mut choice.several {
+            if !several.ticked.remove(&option) {
+                several.ticked.insert(option);
+            }
+            several.say(&choice.options);
+            if let Some(list) = &mut self.list {
+                list.option = option;
+                list.typed.clear();
+            }
+        } else {
+            self.list = None;
+        }
         self.error = None;
         self.refresh();
     }
@@ -1796,9 +1896,19 @@ impl Dialog {
         self.list = None;
         if let Some(choice) = self.choices.get_mut(rank) {
             let count = choice.options.len();
-            if count > 0 {
+            // What several ticks said is not undone by an arrow.
+            let ticks = choice.several.as_ref().map(|several| several.ticked.len());
+            if count > 0 && ticks.is_none_or(|ticks| ticks < 2) {
                 let step = if forward { 1 } else { count - 1 };
-                choice.chosen = (choice.chosen + step) % count;
+                if ticks == Some(0) {
+                    choice.chosen = if forward { 0 } else { count - 1 };
+                } else {
+                    choice.chosen = (choice.chosen + step) % count;
+                }
+                if let Some(several) = &mut choice.several {
+                    several.ticked = BTreeSet::from([choice.chosen]);
+                    several.say(&choice.options);
+                }
                 self.error = None;
             }
             self.refresh();
@@ -1807,15 +1917,12 @@ impl Dialog {
 
     /// Moves the focus forward, round to the start.
     pub fn next(&mut self) {
-        self.focus = (self.focus + 1) % self.targets().max(1);
-        self.list = None;
+        self.step(true);
     }
 
     /// Moves the focus back, round to the end.
     pub fn previous(&mut self) {
-        let targets = self.targets().max(1);
-        self.focus = (self.focus + targets - 1) % targets;
-        self.list = None;
+        self.step(false);
     }
 
     /// The field holding the focus, to be edited: what was said of the previous
@@ -1884,7 +1991,11 @@ impl Dialog {
             self.take_suggestion(rank);
         }
         match self.target() {
-            Target::Button(button) => self.buttons.get(button).map(|button| button.role),
+            Target::Button(button) => self
+                .buttons
+                .get(button)
+                .filter(|button| !button.disabled)
+                .map(|button| button.role),
             Target::Toggle(rank) => {
                 self.toggle_option(rank);
                 None

@@ -28,8 +28,10 @@ each step. *Copy report* hides names and addresses; read it before you share it.
 Press ⌘O / Ctrl+Shift+O to open the home page.
 
 - Add servers one by one, or use *Import…* (SSH config or CSV file).
-- Put them in folders and add tags.
-- Set the account, port or jump host on a folder: its servers use it.
+- Put them in folders and add tags. Right click a folder to make one inside it,
+  change it or delete it.
+- Set the account, port or jump host (*Go through*) on a folder: its servers use
+  it. *Choose…* picks a key file.
 - Give a folder a warning colour, so you notice where you are.
 - Mark a server *sensitive* to be asked before acting on it with others.
 

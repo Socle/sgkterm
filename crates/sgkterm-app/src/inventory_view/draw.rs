@@ -238,7 +238,11 @@ impl InventoryView {
             .gap_1p5()
             .rounded_lg()
             .border_2()
-            .on_click(cx.listener(move |view, _, _, cx| view.choose(action, cx)));
+            .on_click(cx.listener(move |view, _, _, cx| {
+                // A button acts on what is shown, not on an old right click.
+                view.browser.close_menu();
+                view.choose(action, cx);
+            }));
         Some(match style {
             Style::Main => drawn
                 .h(px(34.0))
@@ -875,12 +879,17 @@ impl InventoryView {
                     .px_3()
                     .py_1()
                     .rounded_sm()
-                    // What removes stands apart from the rest.
-                    .when(action == BrowserAction::Delete, |item| {
-                        item.mt_1()
-                            .border_t_1()
-                            .border_color(appearance::colour(theme.border()))
-                    })
+                    // What removes stands apart from the rest, and what manages
+                    // a folder from what opens it.
+                    .when(
+                        matches!(action, BrowserAction::Delete | BrowserAction::DeleteFolder)
+                            || (action == BrowserAction::NewFolder && rank > 0),
+                        |item| {
+                            item.mt_1()
+                                .border_t_1()
+                                .border_color(appearance::colour(theme.border()))
+                        },
+                    )
                     .hover(|style| style.bg(hover))
                     .child(SharedString::from(button.label))
                     .on_click(cx.listener(move |view, _, _, cx| view.choose(action, cx)))

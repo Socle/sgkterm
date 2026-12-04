@@ -633,11 +633,33 @@ impl Browser {
         }
     }
 
-    /// What a right click offers: on a folder or a tag, to open all it holds; on
-    /// a server, what acts on it.
+    /// What a right click offers: on a folder, to open all it holds and what
+    /// manages it; on a tag, to open all that carries it; on a server, what
+    /// acts on it.
     pub fn menu(&self) -> Vec<BrowserButton> {
         if let Some(group) = &self.pointed {
-            return vec![self.open_all(group), self.run_all(group)];
+            let mut entries = Vec::new();
+            if !self.defaults.catalog.members(group).is_empty() {
+                entries.extend([self.open_all(group), self.run_all(group)]);
+            }
+            if let Group::Folder(folder) = group {
+                // Where discovered servers arrive is neither removed nor holds
+                // another folder.
+                let actions: &[BrowserAction] = if *folder == FolderId::UNSORTED {
+                    &[BrowserAction::EditFolder]
+                } else {
+                    &[
+                        BrowserAction::NewFolder,
+                        BrowserAction::EditFolder,
+                        BrowserAction::DeleteFolder,
+                    ]
+                };
+                entries.extend(actions.iter().map(|&action| BrowserButton {
+                    label: self.language.text(action.label()).to_owned(),
+                    action,
+                }));
+            }
+            return entries;
         }
         MENU.iter()
             .filter_map(|&action| {
@@ -1239,7 +1261,12 @@ impl Browser {
         defaults: &Defaults,
     ) -> Option<Dialog> {
         use BrowserAction as Action;
-        let shown = match self.scope {
+        // A folder a right click is on is acted on, wherever one is.
+        let scope = match self.pointed {
+            Some(Group::Folder(folder)) => Scope::Folder(folder),
+            _ => self.scope,
+        };
+        let shown = match scope {
             Scope::Folder(folder) => folder,
             Scope::All | Scope::View(_) => FolderId::ROOT,
         };
@@ -1267,7 +1294,7 @@ impl Browser {
             Action::Rules => Some(Dialog::rules_form(language, catalog)),
             Action::AddRule => Dialog::rule_form(language, catalog, None),
             Action::Duplicates => Dialog::merge_form(language, self.duplicates.first()?, defaults),
-            Action::EditFolder if matches!(self.scope, Scope::Folder(_)) => {
+            Action::EditFolder if matches!(scope, Scope::Folder(_)) => {
                 Dialog::folder_form(language, Some(shown), holding, defaults)
             }
             Action::DeleteFolder => Dialog::delete_folder_form(language, shown, catalog),

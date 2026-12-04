@@ -922,6 +922,8 @@ impl MainWindow {
             cx.notify();
         });
         let form = inventory.read(cx).browser.form(action, language, &defaults);
+        // What a right click was on has served.
+        inventory.update(cx, |view, _| view.browser.close_menu());
         let Some(mut form) = form else {
             self.back_home(window, cx);
             return;

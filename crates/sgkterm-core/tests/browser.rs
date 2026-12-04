@@ -710,7 +710,7 @@ fn a_form_left_as_it_is_changes_nothing() {
     search(&mut browser, "db");
     let mut form = world.form(&browser, BrowserAction::EditServer);
     assert_eq!(
-        value(&form, "Jump hosts"),
+        value(&form, "Go through (jump hosts)"),
         "root@gate:22, other@host.test:2"
     );
     assert_eq!(value(&form, "Key file"), "none");
@@ -735,7 +735,7 @@ fn jump_hosts_are_typed_by_name_and_follow_their_server() {
     let mut form = world.form(&browser, BrowserAction::EditServer);
     fill(
         &mut form,
-        "Jump hosts",
+        "Go through (jump hosts)",
         "a/gate, ops@bastion.sgkterm.test, far.test:2200",
     );
     assert!(world.apply(&mut form), "{:?}", form.error);
@@ -759,10 +759,10 @@ fn jump_hosts_are_typed_by_name_and_follow_their_server() {
         ])
     );
     // A name several servers bear is refused, and "none" goes directly.
-    fill(&mut form, "Jump hosts", "gate");
+    fill(&mut form, "Go through (jump hosts)", "gate");
     assert!(!world.apply(&mut form));
     assert!(form.error.as_deref().unwrap().contains("a/gate"));
-    fill(&mut form, "Jump hosts", "None");
+    fill(&mut form, "Go through (jump hosts)", "None");
     assert!(world.apply(&mut form), "{:?}", form.error);
     assert_eq!(
         world.organisation.server(id).unwrap().settings.jumps,
@@ -782,7 +782,7 @@ fn a_form_says_what_is_wrong_and_keeps_what_was_typed() {
         ("Port", "70000"),
         ("Port", "x"),
         ("Account", "a b"),
-        ("Jump hosts", "a b"),
+        ("Go through (jump hosts)", "a b"),
     ] {
         for language in Language::ALL {
             let mut form = browser
@@ -1890,7 +1890,7 @@ fn a_folder_shown_or_a_group_pointed_at_offers_to_open_all_it_holds() {
     browser.select_row(0);
     browser.open_group_menu(Group::Folder(web));
     let menu = browser.menu();
-    assert_eq!(menu.len(), 2);
+    assert_eq!(menu.len(), 5);
     assert_eq!(menu[0].action, BrowserAction::OpenAll);
     assert_eq!(menu[0].label, "Open all (2)");
     assert_eq!(menu[1].action, BrowserAction::RunAll);
@@ -1905,4 +1905,80 @@ fn a_folder_shown_or_a_group_pointed_at_offers_to_open_all_it_holds() {
             .all(|button| button.action != BrowserAction::OpenAll)
     );
     assert_eq!(browser.group(), None);
+}
+
+#[test]
+fn a_right_click_on_a_folder_offers_what_manages_it() {
+    use BrowserAction::{DeleteFolder, EditFolder, NewFolder};
+    let mut world = World::new();
+    let web = world.folder(FolderId::ROOT, "web");
+    world.folder(FolderId::ROOT, "empty");
+    world.server("a", web);
+    let mut browser = world.browser();
+    let offered = |browser: &Browser| -> Vec<BrowserAction> {
+        browser.menu().iter().map(|button| button.action).collect()
+    };
+    let empty = browser.rows()[2].scope;
+    let Scope::Folder(empty) = empty else {
+        panic!("a folder is listed: {empty:?}");
+    };
+    // An empty folder has nothing to open.
+    browser.open_group_menu(Group::Folder(empty));
+    assert_eq!(offered(&browser), [NewFolder, EditFolder, DeleteFolder]);
+    // What is chosen acts on the folder pointed at, not on the one shown.
+    let defaults = world.defaults();
+    let form = |browser: &Browser, action| browser.form(action, Language::English, &defaults);
+    let edit = form(&browser, EditFolder).unwrap();
+    assert_eq!(edit.fields[0].input.text(), "empty");
+    let new = form(&browser, NewFolder).unwrap();
+    assert_eq!(new.choices[0].chosen_text(), "empty");
+    let delete = form(&browser, DeleteFolder).unwrap();
+    assert!(delete.body.join(" ").contains("empty"), "{:?}", delete.body);
+    // Servers to be filed arrive in a folder that cannot be removed nor
+    // hold another.
+    browser.open_group_menu(Group::Folder(FolderId::UNSORTED));
+    assert_eq!(offered(&browser), [EditFolder]);
+    // A tag is no folder.
+    browser.open_group_menu(Group::Tag("web".to_owned()));
+    assert!(!offered(&browser).contains(&NewFolder));
+    // Once let go, the folder shown is acted on again.
+    browser.close_menu();
+    assert!(form(&browser, EditFolder).is_none());
+}
+
+#[test]
+fn a_key_file_may_be_chosen_wherever_it_is_asked_for() {
+    let mut world = World::new();
+    world.folder(FolderId::ROOT, "web");
+    let browser = world.browser();
+    let defaults = world.defaults();
+    for action in [BrowserAction::NewServer, BrowserAction::NewFolder] {
+        let mut form = browser.form(action, Language::English, &defaults).unwrap();
+        let picked: Vec<&str> = form
+            .fields
+            .iter()
+            .filter(|field| field.picks_file)
+            .map(|field| field.label.as_str())
+            .collect();
+        assert_eq!(picked, ["Key file"]);
+        let rank = form.fields.iter().position(|field| field.picks_file);
+        form.folder_chosen(rank.unwrap(), "/home/alice/.ssh/id_test");
+        assert_eq!(value(&form, "Key file"), "/home/alice/.ssh/id_test");
+    }
+    let quick = Dialog::quick_connect(Language::English);
+    let picked: Vec<bool> = quick.fields.iter().map(|field| field.picks_file).collect();
+    assert_eq!(picked, [false, false, true]);
+}
+
+#[test]
+fn the_way_through_other_servers_is_said_in_plain_words() {
+    for (language, label, field) in [
+        (Language::English, "Go through (jump hosts)", "servers"),
+        (Language::French, "Passer par (rebond)", "serveurs"),
+        (Language::Spanish, "Pasar por (salto)", "servidores"),
+    ] {
+        assert_eq!(language.text(Text::JumpHostsLabel), label);
+        let asked = language.text(Text::JumpHostsField);
+        assert!(asked.contains(field), "{asked}");
+    }
 }

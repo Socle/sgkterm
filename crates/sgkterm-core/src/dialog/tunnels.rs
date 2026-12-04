@@ -62,6 +62,7 @@ impl Dialog {
                 .map(label)
                 .to_vec(),
             chosen: LOCAL,
+            several: None,
             hint: Some(label(Text::TunnelKindHint)),
             key: Key::Kind,
         });

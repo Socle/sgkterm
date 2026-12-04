@@ -5,8 +5,8 @@
 ⌘N (Ctrl+Shift+N) asks for:
 
 - a server, written `account@address:port`;
-- optionally, jump hosts, separated by commas;
-- optionally, a private key file.
+- optionally, the servers to go through first (jump hosts), separated by commas;
+- optionally, a private key file, typed or picked with *Choose…*.
 
 ### Order of the sign-in methods
 

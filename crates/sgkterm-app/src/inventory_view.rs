@@ -193,9 +193,8 @@ impl InventoryView {
         let on_card = self.browser.zone() == Zone::Tiles;
         // An open menu takes the next key only to close.
         let closed = self.menu.take().is_some();
-        if closed {
-            self.browser.close_menu();
-        }
+        // Nor does a key act on what a right click was on.
+        self.browser.close_menu();
         if closed && keystroke.key == "escape" {
             cx.stop_propagation();
             cx.notify();
