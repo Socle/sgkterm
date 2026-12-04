@@ -44,6 +44,7 @@ jobs:
         with:
           languages: ${{ matrix.language }}
           build-mode: ${{ matrix.build }}
+          config-file: ./.github/codeql/config.yml
       - name: Build the Swift bridge
         if: matrix.language == 'swift'
         run: cargo build --package sgkterm-macos --locked
