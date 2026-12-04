@@ -6,6 +6,7 @@ edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 license.workspace = true
+repository.workspace = true
 
 # The workspace forbids `unsafe`; calling the resolver needs it, here only.
 [lints.rust]
