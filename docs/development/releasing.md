@@ -66,3 +66,21 @@ It assembles the application with the hardened runtime and no entitlement
 (`scripts/check-signature.sh`), **sends it and its disk image to Apple** to be
 notarised, staples both, has Gatekeeper judge them and writes the signed update
 feed, all in `target/dist/<version>`. It publishes nothing.
+
+## Linux releases supported
+
+[`packaging/linux/releases.txt`](../../packaging/linux/releases.txt) is the only
+list: the packages are tried on each of its releases, and the table of the README
+must agree. One program is built for all, on Debian stable.
+
+Every week, the *Linux releases* workflow compares the list with
+[endoflife.date](https://endoflife.date) and opens an issue when a release comes
+out or reaches the end of its standard support. It also installs the latest
+published packages on Debian testing and Fedora Rawhide, to learn early of what
+would break; that trial blocks nothing.
+
+The package repository keeps the latest patch of each of the ten newest minor
+versions (`scripts/linux-releases.sh keep`, given the version tags).
+
+Its root page (`scripts/linux-releases.sh page`) says how to install, on what, and
+which key signs.

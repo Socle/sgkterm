@@ -48,3 +48,5 @@ tests/gates/release/test.sh
 tests/gates/vendored/test.sh
 
 tests/gates/freeipa-needed/test.sh
+
+tests/gates/linux-releases/test.sh

@@ -1,0 +1,8 @@
+# The Linux releases SGKterm supports: container image, name on endoflife.date,
+# release. The packages are tried on each; the README says the same. A release
+# is added when it comes out and removed at the end of its standard support
+# (docs/development/releasing.md).
+debian:trixie-slim debian 13
+ubuntu:26.04 ubuntu 26.04
+ubuntu:26.10 ubuntu 26.10
+fedora:45 fedora 45
