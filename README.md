@@ -844,6 +844,6 @@ a pull request whose checks passed.
 
 Renovate is the only dependency manager; Dependabot stays disabled.
 
-release-please opens the release pull request as a draft: mark it ready for
-review to run the checks. Releases stay drafts, and nothing is signed nor
+release-please opens the release pull request; choose *Approve workflows to run*
+on it to start its checks. Releases stay drafts, and nothing is signed nor
 published by the CI.

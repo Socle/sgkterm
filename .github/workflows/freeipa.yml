@@ -4,7 +4,6 @@ name: FreeIPA
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - tests/containers/freeipa/**
       # What signs in to the realm, reads its directory and trusts its keys.

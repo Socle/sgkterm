@@ -6,7 +6,6 @@
   "include-component-in-tag": false,
   "draft": true,
   "force-tag-creation": true,
-  "draft-pull-request": true,
   "packages": {
     ".": {
       "extra-files": [

@@ -4,8 +4,8 @@
 # and approve pull requests", then the repository variable
 # RELEASE_PLEASE_ENABLED set to true.
 #
-# The release pull request opens as a draft: marking it ready for review runs
-# the CI, which a pull request opened with GITHUB_TOKEN would not trigger.
+# The checks of the release pull request, opened with GITHUB_TOKEN, wait until
+# someone with write access chooses "Approve workflows to run" on it.
 name: release-please
 
 on:
