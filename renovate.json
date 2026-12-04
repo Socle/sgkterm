@@ -6,6 +6,9 @@
     "customManagers:dockerfileVersions",
     "schedule:weekly"
   ],
+  "ignorePresets": [
+    ":pinDevDependencies"
+  ],
   "minimumReleaseAge": "3 days",
   "osvVulnerabilityAlerts": true,
   "semanticCommits": "enabled",
