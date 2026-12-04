@@ -5787,7 +5787,7 @@ dependencies = [
 name = "sgkterm-macos"
 version = "0.0.0"
 dependencies = [
- "zbus 6.5.0",
+ "zbus 6.6.0",
  "zeroize",
 ]
 
@@ -6460,10 +6460,8 @@ dependencies = [
  "libc",
  "mio",
  "pin-project-lite",
- "signal-hook-registry",
  "socket2",
  "tokio-macros",
- "tracing",
  "windows-sys 0.61.2",
 ]
 
@@ -7946,8 +7944,6 @@ dependencies = [
  "serde",
  "serde_repr",
  "socket2",
- "tokio",
- "tracing",
  "uds_windows",
  "uuid",
  "windows-sys 0.61.2",
@@ -8230,7 +8226,6 @@ dependencies = [
  "futures-io",
  "rustix",
  "socket2",
- "tracing",
  "windows-sys 0.61.2",
 ]
 

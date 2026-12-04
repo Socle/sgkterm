@@ -14,7 +14,7 @@ use std::{
     },
 };
 
-use zbus::{blocking::Connection, zvariant::Value};
+use zbus::{Connection, Variant, block_on};
 
 const INTERFACE: &str = "com.canonical.Unity.LauncherEntry";
 const PATH: &str = "/com/sgkterm/launcher";
@@ -28,9 +28,10 @@ pub(crate) fn urgent(application: &str, on: bool) {
     if MARKED.swap(on, Ordering::SeqCst) == on {
         return;
     }
-    if let Some(bus) = BUS.get_or_init(|| Connection::session().ok()) {
+    if let Some(bus) = BUS.get_or_init(|| block_on(Connection::session()).ok()) {
         let entry = format!("application://{application}.desktop");
-        let said = HashMap::from([("urgent", Value::from(on))]);
-        let _ = bus.emit_signal(None::<&str>, PATH, INTERFACE, "Update", &(entry, said));
+        let said = HashMap::from([("urgent", Variant::from(on))]);
+        let body = (entry, said);
+        let _ = block_on(bus.emit_signal(None::<&str>, PATH, INTERFACE, "Update", &body));
     }
 }
