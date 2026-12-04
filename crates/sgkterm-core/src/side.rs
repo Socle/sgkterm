@@ -23,6 +23,12 @@ pub enum Side {
     Files,
 }
 
+/// Whether the files are offered to a tab of `panes` panes. They are those of
+/// one server: beside several, nothing says which.
+pub fn offers_files(panes: usize) -> bool {
+    panes <= 1
+}
+
 /// What asking for a panel does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Asked {

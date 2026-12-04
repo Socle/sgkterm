@@ -383,6 +383,7 @@ fn acts(command: Command, place: TerminalPlace) -> bool {
         C::TogglePane => place.synchronized.is_some(),
         C::Diagnose => place.remote,
         C::Summary => place.remote && place.ready,
+        C::ShowFiles => !place.shared,
         _ => true,
     }
 }
@@ -533,7 +534,7 @@ pub fn terminal_menu(language: Language, place: TerminalPlace) -> Vec<Entry> {
         item(
             Command::ShowFiles,
             Text::ShowFiles,
-            place.remote && place.ready,
+            place.remote && place.ready && !place.shared,
         ),
         Entry::Separator,
         item(Command::SplitColumns, Text::SplitColumns, true),

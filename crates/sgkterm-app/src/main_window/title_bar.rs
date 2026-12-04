@@ -119,6 +119,7 @@ impl MainWindow {
             shortcuts,
             self.tunnels.active(),
             self.tunnels.asking(),
+            self.front_panes(),
         );
         let pill = bar::ticket(
             &cx.global::<Tickets>().status,
@@ -349,6 +350,7 @@ impl MainWindow {
             command,
             tooltip,
             badge,
+            enabled,
         } = button;
         let (id, drawing) = match command {
             Command::Palette => ("palette", Icon::Search),
@@ -366,10 +368,18 @@ impl MainWindow {
         let open = match command {
             Command::ShowSnippets => self.open_side() == Some(Side::Snippets),
             Command::ShowTunnels => self.open_side() == Some(Side::Tunnels),
-            Command::ShowFiles => self.open_side() == Some(Side::Files),
+            Command::ShowFiles => enabled && self.open_side() == Some(Side::Files),
             _ => false,
         };
-        square(id, theme)
+        let square = if enabled {
+            square(id, theme)
+        } else {
+            // Greyed: it answers to the pointer only to say why.
+            square(id, theme)
+                .opacity(0.4)
+                .hover(|style| style.bg(gpui::transparent_black()))
+        };
+        square
             .when(open, |square| {
                 square.bg(appearance::colour(theme.background))
             })
@@ -383,12 +393,14 @@ impl MainWindow {
                     .child(SharedString::from(badge))
             }))
             .tooltip(icons::tip(tooltip))
-            .on_click(cx.listener(move |main, _, window, cx| match command {
-                Command::Palette => main.toggle_palette(window, cx),
-                Command::ShowSnippets => main.toggle_side(Side::Snippets, window, cx),
-                Command::ShowFiles => main.toggle_side(Side::Files, window, cx),
-                _ => main.toggle_side(Side::Tunnels, window, cx),
-            }))
+            .when(enabled, |square| {
+                square.on_click(cx.listener(move |main, _, window, cx| match command {
+                    Command::Palette => main.toggle_palette(window, cx),
+                    Command::ShowSnippets => main.toggle_side(Side::Snippets, window, cx),
+                    Command::ShowFiles => main.toggle_side(Side::Files, window, cx),
+                    _ => main.toggle_side(Side::Tunnels, window, cx),
+                }))
+            })
             .into_any_element()
     }
 

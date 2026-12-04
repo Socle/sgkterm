@@ -36,7 +36,7 @@ fn ticket(left: i64) -> Held {
 #[test]
 fn the_bar_offers_the_search_the_snippets_the_tunnels_and_the_files() {
     let shortcuts = Shortcuts::new(System::Mac);
-    let buttons = bar::buttons(Language::English, &shortcuts, 0, false);
+    let buttons = bar::buttons(Language::English, &shortcuts, 0, false, 1);
     let commands: Vec<_> = buttons.iter().map(|button| button.command).collect();
     assert_eq!(
         commands,
@@ -53,11 +53,27 @@ fn the_bar_offers_the_search_the_snippets_the_tunnels_and_the_files() {
 }
 
 #[test]
+fn the_files_button_is_disabled_for_a_tab_of_several_panes() {
+    let shortcuts = Shortcuts::new(System::Mac);
+    let enabled = |panes| {
+        bar::buttons(Language::English, &shortcuts, 0, false, panes).map(|button| button.enabled)
+    };
+    // The home page has no pane.
+    assert_eq!(enabled(0), [true; 4]);
+    assert_eq!(enabled(1), [true; 4]);
+    assert_eq!(enabled(2), [true, true, true, false]);
+    for language in Language::ALL {
+        let [.., files] = bar::buttons(language, &shortcuts, 0, false, 2);
+        assert_eq!(files.tooltip, language.text(Text::FilesOnePane));
+    }
+}
+
+#[test]
 fn each_button_says_its_name_and_its_shortcut() {
     for language in Language::ALL {
         let shortcuts = Shortcuts::new(System::Mac);
         let mut all = vec![bar::home(language, &shortcuts)];
-        all.extend(bar::buttons(language, &shortcuts, 0, false));
+        all.extend(bar::buttons(language, &shortcuts, 0, false, 1));
         for button in all {
             let name = language.text(button.command.label());
             let chord = shortcuts.of(button.command)[0].shown(System::Mac, Language::English);
@@ -73,7 +89,7 @@ fn each_button_says_its_name_and_its_shortcut() {
 fn a_command_without_shortcut_says_its_name_alone() {
     let mut shortcuts = Shortcuts::new(System::Mac);
     shortcuts.clear(Command::ShowSnippets);
-    let buttons = bar::buttons(Language::English, &shortcuts, 0, false);
+    let buttons = bar::buttons(Language::English, &shortcuts, 0, false, 1);
     let name = Language::English.text(Command::ShowSnippets.label());
     assert_eq!(buttons[1].tooltip, name.trim_end_matches('…'));
 }
@@ -89,7 +105,7 @@ fn the_home_button_leads_to_the_servers() {
 fn the_tunnels_show_how_many_are_open_and_whether_one_asks() {
     let shortcuts = Shortcuts::new(System::Mac);
     let badge = |open, asking| {
-        bar::buttons(Language::English, &shortcuts, open, asking)[2]
+        bar::buttons(Language::English, &shortcuts, open, asking, 1)[2]
             .badge
             .clone()
     };

@@ -7,7 +7,7 @@
 //! it stands.
 
 use gpui::{AnyElement, App, Context, Entity, FocusHandle, Focusable, Window, div, prelude::*, px};
-use sgkterm_core::side::{Asked, Side, WIDTH, asked, beside, toggled};
+use sgkterm_core::side::{Asked, Side, WIDTH, asked, beside, offers_files, toggled};
 
 use super::MainWindow;
 use crate::{
@@ -56,6 +56,11 @@ impl MainWindow {
     /// What the panel shows, when it is there.
     pub(super) fn open_side(&self) -> Option<Side> {
         self.side.as_ref().map(SidePanel::side)
+    }
+
+    /// How many panes the tab in front holds: none while there is no tab.
+    pub(super) fn front_panes(&self) -> usize {
+        self.tabs.active().map_or(0, |tab| tab.panes.len())
     }
 
     pub(super) fn side_has_keyboard(&self, window: &Window, cx: &App) -> bool {
@@ -108,7 +113,11 @@ impl MainWindow {
     /// The column of the panel: beside the terminals, or over them when they
     /// would be too narrow.
     pub(super) fn side_column(&self, window: &Window, cx: &App) -> Option<AnyElement> {
-        let panel = self.side.as_ref()?;
+        // The files wait, out of sight, for a tab of one pane.
+        let panel = self
+            .side
+            .as_ref()
+            .filter(|panel| panel.side() != Side::Files || offers_files(self.front_panes()))?;
         let cell = self
             .active_view()
             .and_then(|view| view.read(cx).cell_width())

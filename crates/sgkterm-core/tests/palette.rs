@@ -198,7 +198,13 @@ fn every_command_that_applies_is_offered() {
         // The palette itself, and what only a text being written has.
         .filter(|command| !matches!(command, Command::Palette | Command::Cut))
         .collect();
-    assert_eq!(commands(&world.palette()), all);
+    // The files are those of one server: a shared tab does not offer them.
+    let shared: Vec<Command> = all
+        .iter()
+        .copied()
+        .filter(|&command| command != Command::ShowFiles)
+        .collect();
+    assert_eq!(commands(&world.palette()), shared);
 
     world.place = TerminalPlace::default();
     let offered = commands(&world.palette());
@@ -214,6 +220,14 @@ fn every_command_that_applies_is_offered() {
         assert!(!offered.contains(&absent), "{absent:?}");
     }
     assert_eq!(offered.len(), all.len() - without.len());
+}
+
+#[test]
+fn the_files_are_not_listed_for_a_tab_of_several_panes() {
+    let mut world = World::new();
+    assert!(commands(&world.palette()).contains(&Command::ShowFiles));
+    world.place.shared = true;
+    assert!(!commands(&world.palette()).contains(&Command::ShowFiles));
 }
 
 #[test]
