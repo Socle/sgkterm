@@ -76,7 +76,8 @@ too.
 ## Files
 
 ⇧⌘F (Ctrl+Alt+Shift+F), the folder button, the *Tools* menu, the palette or right
-click on a terminal. The files of the server of the focused pane are read over
+click on a terminal, in a tab with a single pane: with several, they are greyed,
+and an open panel waits out of sight. The files of the server of the pane are read over
 SFTP, on one more channel of its session. Nothing is asked of a server before you
 ask.
 

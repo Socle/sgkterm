@@ -48,7 +48,7 @@ fn offers_the_clipboard_then_the_panes_and_the_tabs() {
             Some((Command::Find, true)),
             Some((Command::Diagnose, true)),
             Some((Command::Summary, true)),
-            Some((Command::ShowFiles, true)),
+            Some((Command::ShowFiles, false)),
             None,
             Some((Command::SplitColumns, true)),
             Some((Command::SplitRows, true)),
@@ -307,6 +307,35 @@ fn the_files_are_offered_on_a_server_whose_shell_runs() {
     assert!(offered(true, true));
     assert!(!offered(true, false));
     assert!(!offered(false, true));
+}
+
+#[test]
+fn the_files_are_greyed_in_a_tab_of_several_panes() {
+    let place = at(false, true, true);
+    assert!(
+        commands(&terminal_menu(Language::English, place))
+            .contains(&Some((Command::ShowFiles, false)))
+    );
+    let offered = button_menu().any(|(_, groups)| {
+        section_lines(
+            Language::English,
+            groups,
+            place,
+            &Shortcuts::new(System::Linux),
+        )
+        .iter()
+        .any(|(entry, _)| {
+            matches!(
+                entry,
+                Entry::Item {
+                    command: Command::ShowFiles,
+                    enabled: true,
+                    ..
+                }
+            )
+        })
+    });
+    assert!(!offered);
 }
 
 #[test]

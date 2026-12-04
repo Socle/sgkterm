@@ -23,7 +23,7 @@ use sgkterm_core::{
     openings::Openings,
     origin::Origin,
     recent::{self, Destination},
-    side::Side,
+    side::{Side, offers_files},
     ssh::{PasswordTurns, Secret},
     tabs::{self, Tabs},
     ticket::{TicketPreferences, TicketStatus},
@@ -1527,9 +1527,12 @@ impl Render for MainWindow {
             .on_action(cx.listener(|main, _: &ShowTunnels, window, cx| {
                 main.ask_side(Side::Tunnels, window, cx);
             }))
-            .on_action(cx.listener(|main, _: &ShowFiles, window, cx| {
-                main.ask_side(Side::Files, window, cx);
-            }))
+            // Not offered, in the menu bar either, to a tab of several panes.
+            .when(offers_files(self.front_panes()), |root| {
+                root.on_action(cx.listener(|main, _: &ShowFiles, window, cx| {
+                    main.ask_side(Side::Files, window, cx);
+                }))
+            })
             .on_action(cx.listener(|main, _: &ShowSnippets, window, cx| {
                 main.ask_side(Side::Snippets, window, cx);
             }))

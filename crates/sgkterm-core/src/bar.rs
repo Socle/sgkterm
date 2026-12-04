@@ -11,6 +11,7 @@ use crate::{
     i18n::{Language, Text},
     menu::Command,
     shortcuts::Shortcuts,
+    side::offers_files,
     ticket::{AHEAD, TicketStatus},
 };
 
@@ -23,6 +24,8 @@ pub struct Button {
     pub tooltip: String,
     /// A short mark over the icon.
     pub badge: Option<String>,
+    /// Whether it can be chosen now.
+    pub enabled: bool,
 }
 
 /// A name followed by the shortcut of a command, when it has one.
@@ -45,6 +48,20 @@ fn button(
         command,
         tooltip: with_chord(language, shortcuts, command, name),
         badge,
+        enabled: true,
+    }
+}
+
+/// The button of the files, which says why when it cannot be chosen.
+fn files(language: Language, shortcuts: &Shortcuts, panes: usize) -> Button {
+    let button = button(language, shortcuts, Command::ShowFiles, None);
+    if offers_files(panes) {
+        return button;
+    }
+    Button {
+        tooltip: language.text(Text::FilesOnePane).to_owned(),
+        enabled: false,
+        ..button
     }
 }
 
@@ -54,12 +71,13 @@ pub fn home(language: Language, shortcuts: &Shortcuts) -> Button {
 }
 
 /// The buttons after the tabs. `open` tunnels are counted, unless one of them
-/// asks something.
+/// asks something. The tab in front holds `panes` panes.
 pub fn buttons(
     language: Language,
     shortcuts: &Shortcuts,
     open: usize,
     asking: bool,
+    panes: usize,
 ) -> [Button; 4] {
     let tunnels = if asking {
         Some("?".to_owned())
@@ -70,7 +88,7 @@ pub fn buttons(
         button(language, shortcuts, Command::Palette, None),
         button(language, shortcuts, Command::ShowSnippets, None),
         button(language, shortcuts, Command::ShowTunnels, tunnels),
-        button(language, shortcuts, Command::ShowFiles, None),
+        files(language, shortcuts, panes),
     ]
 }
 

@@ -127,6 +127,7 @@ fn applies(command: Command, sources: &Sources) -> bool {
         Command::TogglePane => place.synchronized.is_some(),
         Command::Diagnose => place.remote,
         Command::Summary => place.remote && place.ready,
+        Command::ShowFiles => !place.shared,
         _ => true,
     }
 }

@@ -936,6 +936,12 @@ texts! {
     TunnelsTitle => ("Tunnels", "Tunnels", "Túneles"),
     /// Opens the files of the server of a pane.
     ShowFiles => ("Files…", "Fichiers…", "Archivos…"),
+    /// Why the files are not offered to a tab of several panes.
+    FilesOnePane => (
+        "Files: only in a tab with a single pane",
+        "Fichiers : seulement dans un onglet à un seul panneau",
+        "Archivos: solo en una pestaña con un único panel"
+    ),
     /// Title of the panel of files.
     FilesTitle => ("Files", "Fichiers", "Archivos"),
     /// Said while a folder is awaited.
