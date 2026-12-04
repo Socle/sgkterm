@@ -1,0 +1,73 @@
+# Security and privacy
+
+To report a vulnerability, see [SECURITY.md](../../SECURITY.md).
+
+## Vault
+
+The *Security* menu opens it, locks it, changes its master password, starts it
+over and lists the keys of `~/.ssh`. Its file is `vault.toml`, next to
+`settings.toml`.
+
+**Keeping secrets**
+
+- When a connection asks for a password or passphrase, the dialog offers to create
+  or unlock the vault, then to remember it.
+- A secret is kept only once it has proved right.
+- A kept password answers only a prompt asking for the account password, never a
+  one-time code.
+- The list of the vault also adds, changes and forgets passwords. A password added
+  without a server is the `sudo` password of that account name: offered at `sudo`
+  on any server that has none of its own, never used to log in.
+
+**Locking.** It never opens by itself. It locks before the computer sleeps and
+after 15 minutes without activity. While a secret is typed in a dialog, macOS
+secure input keeps other programs from reading the keyboard.
+
+**Master password**
+
+- Change it from the vault list or the *Security* menu; the current one is asked.
+  This also changes the vault key and turns Touch ID off, so that an older copy of
+  the file opens nothing added afterwards. That copy still opens with the old
+  password.
+- **A forgotten password cannot be recovered.** "Forgotten password?" or "Start
+  the vault over" warns, then creates an empty vault. The former file is kept as
+  `vault.previous.toml`, still sealed by its password (only the latest). To go
+  back, quit SGKterm and rename it `vault.toml`.
+
+**Touch ID** (Mac)
+
+- Off by default; the master password always works.
+- After adding or removing a fingerprint, disable and enable it again.
+- Disabling it asks for the master password and changes the vault key.
+
+> The Secure Enclave key is not tied to the application: another program of your
+> session that reads the vault file can show a Touch ID request of its own, and
+> answering it gives that program the vault. Only confirm requests you started.
+
+## SSH keys
+
+The key list copies a public key, or creates an Ed25519 key. It never replaces a
+file.
+
+## Log
+
+A small local log, in `~/Library/Logs/SGKterm` (macOS) or
+`~/.local/state/sgkterm` (Linux), under 512 KB; *Tools ▸ Show Logs* shows it.
+
+- **Written:** start and quit, kind of each connection or directory failure, files
+  that could not be read, where it stopped on a fault.
+- **Never written:** names of servers or accounts, secrets, anything typed or from
+  a terminal.
+- **Never sent.**
+
+## Updates
+
+The published macOS application looks for a new version at each start, once a day,
+and through *Check for Updates…*; the item below turns the search off.
+
+- Only the update feed is requested; nothing about the computer is sent.
+- A version is proposed, never installed by itself.
+- If restarting would cut a server session, a tunnel or a local terminal you typed
+  in, it waits until you quit. Once you chose to install, quitting installs.
+
+On Linux, updates come from the package manager.

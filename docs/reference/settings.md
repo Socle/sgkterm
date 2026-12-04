@@ -1,0 +1,79 @@
+# Settings and files
+
+## Where files are
+
+| System | Folder |
+|---|---|
+| macOS | `~/Library/Application Support/SGKterm` |
+| Linux | `~/.config/sgkterm` |
+
+A trial build, *SGKterm Dev*, uses `SGKterm Dev` and `sgkterm-dev`.
+
+## Settings file
+
+*Settings…* (*SGKterm* menu; no shortcut unless you give one) changes everything
+in `settings.toml`. You can also edit the file.
+
+- Only what you change is written; your comments stay.
+- A file that cannot be read is reported and left alone.
+- A new language applies at the next start, a new history length to new terminals,
+  the rest at once.
+- The Kerberos configuration of SGKterm is separate: *Security* → *Kerberos
+  configuration…*.
+
+All settings are optional:
+
+```toml
+history_lines = 3000     # lines kept above each terminal, at most 100000
+language = "fr"          # "en", "fr" or "es"; the system's by default
+option_as_meta = false   # macOS: Option sends Meta. Elsewhere Alt always does
+ticket_delegation = "never"  # or "trusted-servers"
+# kerberos_ca_file = "/path/ca.crt"  # authority of the realm, for one-time codes
+# notify_after = 30      # seconds: tell when a longer command ends, off by default
+# shell_marks = false    # with notify_after: type nothing, your shell already signals
+
+# [[highlight]]          # words coloured in the terminal, 32 at most
+# text = "ERROR"
+# colour = "red"         # red, green, yellow, blue, magenta, cyan
+```
+
+`notify_after` needs a shell that marks its commands (`OSC 133`). When set,
+SGKterm types one line saying so in each new bash or zsh terminal, local or
+remote, changing no file and showing nothing of it.
+
+## Other files
+
+| File | Content |
+|---|---|
+| `organisation.toml` | Your folders, servers and tags; written only by your actions and filing rules |
+| `inventory.toml` | Discovered servers; **names servers of your realm in clear** |
+| `directory.toml` | Realm and directory |
+| `ticket.toml` | Your choices about the ticket, no secret |
+| `workspaces.toml`, `snippets.toml`, `tunnels.toml`, `shortcuts.toml` | The matching features |
+| `recent.toml` | Recent destinations, in clear |
+| `known_hosts` | Server keys you accepted |
+| `vault.toml` | The vault |
+| `themes.toml`, `themes/` | Chosen and imported themes |
+| `window.toml` | Size, place, screen and full screen of the window |
+
+- A damaged or newer file is left as it is.
+- An import first copies `organisation.toml` to `organisation.toml.before-import`.
+- `organisation.toml` stays readable by the previous version until a sensitive
+  mark or agent forwarding is set.
+- The window reopens as it was; if its screen is gone or smaller, it is fitted and
+  centred.
+- One instance at a time uses a folder: a second one says so and leaves.
+
+## Synchronization
+
+The application menu writes the inventory, snippets, settings and, if you ask, the
+vault, encrypted under a passphrase, to a folder you choose (for instance one that
+iCloud Drive or Google Drive keeps the same on your computers), and reads them back
+on another computer.
+
+- Nothing moves without that command, unless you tick *Synchronize automatically*
+  (off by default). The folder key is then kept on the computer, changes are sent
+  within seconds and received at the next start.
+- Tickets never travel.
+- There is no merge: for a file changed on both sides, you choose one; the other
+  is kept.
