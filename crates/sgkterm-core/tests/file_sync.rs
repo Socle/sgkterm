@@ -424,7 +424,7 @@ fn two_computers_share_their_files_through_the_folder() {
     let shared = tempfile::tempdir().unwrap();
     let (one, two) = (Computer::new(), Computer::new());
     one.write("organisation.toml", "version = 1\n");
-    one.write("snippets.toml", "snippets\n");
+    one.write("snippets.toml", "version = 1\n# s\n");
     one.write("vault.toml", "secrets\n");
     // The first sends what it has; the vault only if asked.
     let done = one.sync(shared.path(), false, None).unwrap();
@@ -441,7 +441,7 @@ fn two_computers_share_their_files_through_the_folder() {
     let done = two.sync(shared.path(), false, None).unwrap();
     assert_eq!(done[0], (Dataset::Inventory, Done::Received));
     assert_eq!(two.read("organisation.toml"), "version = 1\n");
-    assert_eq!(two.read("snippets.toml"), "snippets\n");
+    assert_eq!(two.read("snippets.toml"), "version = 1\n# s\n");
     assert_eq!(two.read("settings.toml"), "");
     // Again: nothing moves.
     let again = two.sync(shared.path(), false, None).unwrap();
@@ -450,23 +450,23 @@ fn two_computers_share_their_files_through_the_folder() {
         "{again:?}"
     );
     // The second changes, the first receives.
-    two.write("snippets.toml", "snippets v2\n");
+    two.write("snippets.toml", "version = 1\n# s2\n");
     two.sync(shared.path(), false, None).unwrap();
     let done = one.sync(shared.path(), false, None).unwrap();
     assert_eq!(done[1], (Dataset::Snippets, Done::Received));
-    assert_eq!(one.read("snippets.toml"), "snippets v2\n");
-    assert_eq!(one.read("snippets.toml.before-sync"), "snippets\n");
+    assert_eq!(one.read("snippets.toml"), "version = 1\n# s2\n");
+    assert_eq!(one.read("snippets.toml.before-sync"), "version = 1\n# s\n");
 }
 
 #[test]
 fn a_file_changed_on_both_sides_waits_for_the_choice_and_keeps_the_loser() {
     let shared = tempfile::tempdir().unwrap();
     let (one, two) = (Computer::new(), Computer::new());
-    one.write("settings.toml", "a = 1\n");
+    one.write("settings.toml", "history_lines = 1\n");
     one.sync(shared.path(), false, None).unwrap();
     two.sync(shared.path(), false, None).unwrap();
-    one.write("settings.toml", "a = 2\n");
-    two.write("settings.toml", "a = 3\n");
+    one.write("settings.toml", "history_lines = 2\n");
+    two.write("settings.toml", "history_lines = 3\n");
     one.sync(shared.path(), false, None).unwrap();
     // Nothing is decided for the user.
     let prepared = prepare(
@@ -483,23 +483,23 @@ fn a_file_changed_on_both_sides_waits_for_the_choice_and_keeps_the_loser() {
         finish(two.0.path(), prepared, None),
         Err(SyncError::Undecided)
     ));
-    assert_eq!(two.read("settings.toml"), "a = 3\n");
+    assert_eq!(two.read("settings.toml"), "history_lines = 3\n");
     // Taking the folder's.
     let done = two
         .sync(shared.path(), false, Some(Resolution::TakeTheirs))
         .unwrap();
     assert!(done.contains(&(Dataset::Settings, Done::ReceivedOnChoice)));
-    assert_eq!(two.read("settings.toml"), "a = 2\n");
-    assert_eq!(two.read("settings.toml.before-sync"), "a = 3\n");
+    assert_eq!(two.read("settings.toml"), "history_lines = 2\n");
+    assert_eq!(two.read("settings.toml.before-sync"), "history_lines = 3\n");
     // Keeping one's own, on the other side.
-    one.write("settings.toml", "a = 4\n");
-    two.write("settings.toml", "a = 5\n");
+    one.write("settings.toml", "history_lines = 4\n");
+    two.write("settings.toml", "history_lines = 5\n");
     two.sync(shared.path(), false, None).unwrap();
     let done = one
         .sync(shared.path(), false, Some(Resolution::KeepMine))
         .unwrap();
     assert!(done.contains(&(Dataset::Settings, Done::SentOnChoice)));
-    assert_eq!(one.read("settings.toml"), "a = 4\n");
+    assert_eq!(one.read("settings.toml"), "history_lines = 4\n");
     assert!(shared.path().join("settings.sgksync.before").exists());
 }
 
@@ -507,17 +507,17 @@ fn a_file_changed_on_both_sides_waits_for_the_choice_and_keeps_the_loser() {
 fn the_vault_travels_only_when_asked_and_as_it_is() {
     let shared = tempfile::tempdir().unwrap();
     let (one, two) = (Computer::new(), Computer::new());
-    one.write("vault.toml", "sealed by its own password\n");
+    one.write("vault.toml", VAULT);
     one.sync(shared.path(), true, None).unwrap();
     two.sync(shared.path(), true, None).unwrap();
-    assert_eq!(two.read("vault.toml"), "sealed by its own password\n");
+    assert_eq!(two.read("vault.toml"), VAULT);
 }
 
 #[test]
 fn a_synchronisation_that_cannot_start_changes_nothing() {
     let shared = tempfile::tempdir().unwrap();
     let one = Computer::new();
-    one.write("settings.toml", "a = 1\n");
+    one.write("settings.toml", "history_lines = 1\n");
     let attempt = |shared: &str, passphrase: &str, confirm: &str| {
         prepare(
             one.0.path(),
@@ -619,26 +619,26 @@ fn a_synchronisation_by_hand_keeps_no_key_and_turning_off_forgets_it() {
 fn at_the_start_what_changed_goes_both_ways_and_a_conflict_waits() {
     let shared = tempfile::tempdir().unwrap();
     let (one, two) = (Computer::new(), Computer::new());
-    one.write("organisation.toml", "a\n");
-    one.write("snippets.toml", "s\n");
+    one.write("organisation.toml", "version = 1\n# a\n");
+    one.write("snippets.toml", "version = 1\n# s\n");
     one.turn_on(shared.path(), "correct horse");
     two.turn_on(shared.path(), "correct horse");
-    two.write("organisation.toml", "from two\n");
+    two.write("organisation.toml", "version = 1\n# from two\n");
     pass_over(two.0.path(), Moment::Running).unwrap();
-    one.write("snippets.toml", "from one\n");
+    one.write("snippets.toml", "version = 1\n# from one\n");
     let outcome = pass_over(one.0.path(), Moment::Starting).unwrap();
     assert_eq!(outcome.received, [Dataset::Inventory]);
     assert_eq!(outcome.sent, [Dataset::Snippets]);
     assert!(outcome.conflicts.is_empty() && outcome.waiting.is_empty());
-    assert_eq!(one.read("organisation.toml"), "from two\n");
+    assert_eq!(one.read("organisation.toml"), "version = 1\n# from two\n");
     // Changed on both sides: neither is touched.
-    one.write("organisation.toml", "mine\n");
-    two.write("organisation.toml", "theirs\n");
+    one.write("organisation.toml", "version = 1\n# mine\n");
+    two.write("organisation.toml", "version = 1\n# theirs\n");
     pass_over(two.0.path(), Moment::Running).unwrap();
     for moment in [Moment::Starting, Moment::Running] {
         let outcome = pass_over(one.0.path(), moment).unwrap();
         assert_eq!(outcome.conflicts, [Dataset::Inventory], "{moment:?}");
-        assert_eq!(one.read("organisation.toml"), "mine\n");
+        assert_eq!(one.read("organisation.toml"), "version = 1\n# mine\n");
     }
 }
 
@@ -646,17 +646,17 @@ fn at_the_start_what_changed_goes_both_ways_and_a_conflict_waits() {
 fn while_running_nothing_is_written_over_what_the_application_holds() {
     let shared = tempfile::tempdir().unwrap();
     let (one, two) = (Computer::new(), Computer::new());
-    one.write("snippets.toml", "s\n");
+    one.write("snippets.toml", "version = 1\n# s\n");
     one.turn_on(shared.path(), "correct horse");
     two.turn_on(shared.path(), "correct horse");
-    two.write("snippets.toml", "newer\n");
+    two.write("snippets.toml", "version = 1\n# newer\n");
     let outcome = pass_over(two.0.path(), Moment::Running).unwrap();
     assert_eq!(outcome.sent, [Dataset::Snippets]);
     for _ in 0..2 {
         let outcome = pass_over(one.0.path(), Moment::Running).unwrap();
         assert_eq!(outcome.waiting, [Dataset::Snippets]);
         assert!(outcome.received.is_empty());
-        assert_eq!(one.read("snippets.toml"), "s\n");
+        assert_eq!(one.read("snippets.toml"), "version = 1\n# s\n");
     }
     // Nothing to do leaves its memory as it was.
     let before = fs::metadata(two.0.path().join("sync.toml"))
@@ -675,10 +675,10 @@ fn while_running_nothing_is_written_over_what_the_application_holds() {
 fn a_passphrase_is_changed_by_replacing_the_folder_and_the_others_are_told() {
     let shared = tempfile::tempdir().unwrap();
     let (one, two) = (Computer::new(), Computer::new());
-    one.write("snippets.toml", "s\n");
+    one.write("snippets.toml", "version = 1\n# s\n");
     one.turn_on(shared.path(), "correct horse");
     two.turn_on(shared.path(), "correct horse");
-    one.write("snippets.toml", "s2\n");
+    one.write("snippets.toml", "version = 1\n# s2\n");
     pass_over(one.0.path(), Moment::Running).unwrap();
     // Another passphrase alone changes nothing.
     let refused = |passphrase: &str| {
@@ -719,7 +719,7 @@ fn a_passphrase_is_changed_by_replacing_the_folder_and_the_others_are_told() {
         pass_over(two.0.path(), Moment::Running),
         Err(SyncError::WrongPassphrase)
     ));
-    assert_eq!(two.read("snippets.toml"), "s\n");
+    assert_eq!(two.read("snippets.toml"), "version = 1\n# s\n");
 }
 
 #[test]
@@ -780,4 +780,104 @@ fn the_kerberos_configuration_travels_and_waits_for_an_agreement_there() {
     assert!(store.pending());
     assert!(!store.produced().exists());
     assert!(Dataset::ALL.contains(&Dataset::Kerberos));
+}
+
+/// A vault with nothing in it, as the application writes one.
+const VAULT: &str = r#"version = 1
+
+[password]
+memory_kib = 64
+iterations = 1
+lanes = 1
+salt = "AAAA"
+nonce = "AAAA"
+sealed_key = "AAAA"
+
+[secrets]
+nonce = "AAAA"
+data = "AAAA"
+"#;
+
+/// What a newer version could write, for each kind that is read as a format.
+const NEWER: [(Dataset, &str); 4] = [
+    (Dataset::Inventory, "version = 999\n"),
+    (Dataset::Snippets, "version = 999\n"),
+    (Dataset::Settings, "a_setting_of_tomorrow = true\n"),
+    (Dataset::Vault, "version = 999\n"),
+];
+
+#[test]
+fn a_file_this_version_cannot_read_is_neither_received_nor_written_over() {
+    for (dataset, newer) in NEWER {
+        let shared = tempfile::tempdir().unwrap();
+        let folder = created(shared.path());
+        let one = Computer::new();
+        let sent = folder.write(dataset, newer.as_bytes()).unwrap();
+        // A computer that has none of its own, then one that has.
+        for mine in [None, Some("# mine\n")] {
+            if let Some(mine) = mine {
+                one.write(dataset.local_file(), mine);
+            }
+            for choice in [
+                None,
+                Some(Resolution::KeepMine),
+                Some(Resolution::TakeTheirs),
+            ] {
+                let done = one.sync(shared.path(), true, choice).unwrap();
+                assert!(done.contains(&(dataset, Done::Unreadable)), "{done:?}");
+                assert_eq!(one.read(dataset.local_file()), mine.unwrap_or_default());
+                assert_eq!(folder.revision(dataset).unwrap().as_ref(), Some(&sent));
+            }
+        }
+    }
+}
+
+#[test]
+fn alone_an_unreadable_file_is_told_and_left_where_it_is() {
+    let shared = tempfile::tempdir().unwrap();
+    let one = Computer::new();
+    one.write("organisation.toml", "version = 1\n");
+    one.turn_on(shared.path(), "correct horse");
+    let folder = Folder::open(shared.path(), &pass("correct horse")).unwrap();
+    let sent = folder
+        .write(Dataset::Inventory, b"version = 999\n")
+        .unwrap();
+    // Changed here or not, at the start or while running.
+    for mine in ["version = 1\n", "version = 1\n# changed\n"] {
+        one.write("organisation.toml", mine);
+        for moment in [Moment::Starting, Moment::Running] {
+            let outcome = pass_over(one.0.path(), moment).unwrap();
+            assert_eq!(outcome.unreadable, [Dataset::Inventory], "{moment:?}");
+            assert!(outcome.sent.is_empty() && outcome.received.is_empty());
+            assert!(outcome.waiting.is_empty() && outcome.conflicts.is_empty());
+            assert_eq!(one.read("organisation.toml"), mine);
+        }
+    }
+    assert_eq!(folder.revision(Dataset::Inventory).unwrap(), Some(sent));
+}
+
+#[test]
+fn a_file_that_became_unreadable_after_the_choice_was_asked_is_not_installed() {
+    let shared = tempfile::tempdir().unwrap();
+    let folder = created(shared.path());
+    let one = Computer::new();
+    folder
+        .write(Dataset::Settings, b"history_lines = 2\n")
+        .unwrap();
+    one.write("settings.toml", "history_lines = 3\n");
+    let prepared = prepare(
+        one.0.path(),
+        &shared.path().display().to_string(),
+        &pass("correct horse"),
+        &pass("correct horse"),
+        false,
+        COST,
+    )
+    .unwrap();
+    folder
+        .write(Dataset::Settings, b"a_setting_of_tomorrow = true\n")
+        .unwrap();
+    let done = finish(one.0.path(), prepared, Some(Resolution::TakeTheirs)).unwrap();
+    assert!(done.contains(&(Dataset::Settings, Done::Unreadable)));
+    assert_eq!(one.read("settings.toml"), "history_lines = 3\n");
 }

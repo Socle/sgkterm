@@ -75,5 +75,9 @@ on another computer.
   (off by default). The folder key is then kept on the computer, changes are sent
   within seconds and received at the next start.
 - Tickets never travel.
+- A file of the folder that this version cannot read, typically written by a newer
+  one, is neither received nor written over: yours is kept and you are asked to
+  update SGKterm. Version 0.1.0 has no such check, so update every computer before
+  synchronizing changes made by a newer version.
 - There is no merge: for a file changed on both sides, you choose one; the other
   is kept.

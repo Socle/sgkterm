@@ -534,7 +534,7 @@ impl Organisation {
         Self::parse(&content)
     }
 
-    fn parse(content: &str) -> Result<Self, LoadError> {
+    pub(crate) fn parse(content: &str) -> Result<Self, LoadError> {
         let damaged = |error: toml::de::Error| LoadError::Damaged(error.message().to_owned());
         // A newer file may hold what this version cannot even read.
         let table: toml::Table = toml::from_str(content).map_err(damaged)?;

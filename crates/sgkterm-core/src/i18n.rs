@@ -2120,6 +2120,11 @@ impl Language {
                 "reçu, comme vous l’avez choisi (le vôtre est gardé à côté)",
                 "recibido, como eligió (el suyo se guarda al lado)",
             ),
+            Done::Unreadable => self.choose(
+                "not received: this version of SGKterm cannot read it. Update SGKterm; yours is kept and not sent",
+                "non reçu : cette version de SGKterm ne sait pas le lire. Mettez SGKterm à jour ; le vôtre est gardé et n’est pas envoyé",
+                "no recibido: esta versión de SGKterm no sabe leerlo. Actualice SGKterm; el suyo se conserva y no se envía",
+            ),
         };
         format!("{name} : {what}")
     }

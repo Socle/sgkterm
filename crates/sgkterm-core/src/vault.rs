@@ -162,6 +162,22 @@ struct Stored {
     secrets: Sealed,
 }
 
+/// Reads what the file of a vault holds, without opening it.
+fn parse(content: &str) -> Result<Stored, VaultError> {
+    let table: toml::Table = toml::from_str(content).map_err(|_| VaultError::Corrupt)?;
+    match table.get("version").and_then(toml::Value::as_integer) {
+        Some(version) if [VERSION, WITH_SUDO].map(i64::from).contains(&version) => {}
+        Some(_) => return Err(VaultError::Unsupported),
+        None => return Err(VaultError::Corrupt),
+    }
+    toml::from_str(content).map_err(|_| VaultError::Corrupt)
+}
+
+/// Whether this version reads `content` as the file of a vault.
+pub(crate) fn readable(content: &str) -> bool {
+    parse(content).is_ok()
+}
+
 #[derive(Clone)]
 struct Open {
     key: DataKey,
@@ -482,13 +498,7 @@ impl Vault {
                 io::ErrorKind::InvalidData => VaultError::Corrupt,
                 _ => failed(error),
             })?;
-        let table: toml::Table = toml::from_str(&content).map_err(|_| VaultError::Corrupt)?;
-        match table.get("version").and_then(toml::Value::as_integer) {
-            Some(version) if [VERSION, WITH_SUDO].map(i64::from).contains(&version) => {}
-            Some(_) => return Err(VaultError::Unsupported),
-            None => return Err(VaultError::Corrupt),
-        }
-        toml::from_str(&content).map_err(|_| VaultError::Corrupt)
+        parse(&content)
     }
 
     /// Opens the vault with the master password. Takes a noticeable time.
