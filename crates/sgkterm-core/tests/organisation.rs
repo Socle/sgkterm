@@ -546,7 +546,7 @@ fn a_file_that_cannot_be_trusted_is_said_so() {
             "{content:?}"
         );
     }
-    fs::write(&file, "version = 10\nsurprise = true\n").unwrap();
+    fs::write(&file, "version = 11\nsurprise = true\n").unwrap();
     assert_eq!(Organisation::load(&file), Err(LoadError::Newer));
     assert!(matches!(
         Organisation::load(folder.path()),

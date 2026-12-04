@@ -59,7 +59,7 @@ remote, changing no file and showing nothing of it.
 - A damaged or newer file is left as it is.
 - An import first copies `organisation.toml` to `organisation.toml.before-import`.
 - `organisation.toml` stays readable by the previous version until a sensitive
-  mark or agent forwarding is set.
+  mark or agent forwarding is set, or a filing rule names several groups.
 - The window reopens as it was; if its screen is gone or smaller, it is fitted and
   centred.
 - One instance at a time uses a folder: a second one says so and leaves.
@@ -75,5 +75,9 @@ on another computer.
   (off by default). The folder key is then kept on the computer, changes are sent
   within seconds and received at the next start.
 - Tickets never travel.
+- A file of the folder that this version cannot read, typically written by a newer
+  one, is neither received nor written over: yours is kept and you are asked to
+  update SGKterm. Version 0.1.0 has no such check, so update every computer before
+  synchronizing changes made by a newer version.
 - There is no merge: for a file changed on both sides, you choose one; the other
   is kept.

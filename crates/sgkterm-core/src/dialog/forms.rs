@@ -5,6 +5,8 @@
 //! The forms of the inventory: what they ask, and what they change.
 
 use super::{Chip, Choice, Dialog, Kept, Kind, Role, Table, TagInput, Target, tags::distinct};
+use std::collections::BTreeSet;
+
 use crate::{
     browser::BrowserAction,
     discovery::DirectoryKind,
@@ -310,6 +312,7 @@ impl Dialog {
     fn asking(mut self, language: Language, label: Text, key: Key, text: &str) -> Self {
         self = self.field(language.text(label).to_owned(), false);
         if let Some(field) = self.fields.last_mut() {
+            field.picks_file = matches!(key, Key::File);
             field.key = Some(key);
             field.input.preset(text);
         }
@@ -327,9 +330,25 @@ impl Dialog {
             label: label.to_owned(),
             options,
             chosen,
+            several: None,
             hint: None,
             key,
         });
+        self
+    }
+
+    /// Lets several options of the last choice be taken together.
+    fn ticking(mut self, none: &str, ticked: BTreeSet<usize>) -> Self {
+        if let Some(choice) = self.choices.last_mut() {
+            choice.take_several(none, ticked);
+        }
+        self
+    }
+
+    fn with_choice_hint(mut self, hint: &str) -> Self {
+        if let Some(choice) = self.choices.last_mut() {
+            choice.hint = Some(hint.to_owned());
+        }
         self
     }
 
@@ -852,6 +871,11 @@ impl Dialog {
                 language,
                 &[(Text::AddRule, Role::AddRule), (Text::Close, Role::Cancel)],
             );
+            // There is nothing to file into.
+            if catalog.folders().next().is_none() {
+                dialog.buttons[0].disabled = true;
+                dialog.focus(Target::Button(1));
+            }
             return dialog;
         }
         let headings = [
@@ -869,7 +893,7 @@ impl Dialog {
             .enumerate()
             .map(|(rank, rule)| {
                 let kind = match rule.criterion {
-                    Criterion::Group(_) => Text::GroupLabel,
+                    Criterion::Group(_) | Criterion::Groups(_) => Text::GroupLabel,
                     Criterion::Name(_) => Text::PatternLabel,
                 };
                 let count = servers
@@ -879,7 +903,7 @@ impl Dialog {
                 let cells = vec![
                     (rank + 1).to_string(),
                     language.text(kind).to_owned(),
-                    crate::ssh::printable(rule.criterion.text()),
+                    crate::ssh::printable(&rule.criterion.text()),
                     crate::ssh::printable(&catalog.path(rule.folder)),
                     count.to_string(),
                 ];
@@ -1065,11 +1089,8 @@ impl Dialog {
         }
         let servers = discovered(catalog);
         let announced = servers.iter().flat_map(|(_, groups, _)| groups);
-        // The group of a rule stays offered when no server is in it any more.
-        let own = editing.and_then(|rule| match &rule.criterion {
-            Criterion::Group(group) => Some(group),
-            Criterion::Name(_) => None,
-        });
+        // The groups of a rule stay offered when no server is in them any more.
+        let own = editing.map_or(&[][..], |rule| rule.criterion.groups());
         let groups = distinct(announced.chain(own));
         let counted = groups
             .iter()
@@ -1087,18 +1108,18 @@ impl Dialog {
         if !groups.is_empty() {
             kinds.insert(0, language.text(Text::HostGroup).to_owned());
         }
-        let (mut kind, mut group, mut pattern) = (0, 0, "");
-        match editing.map(|rule| &rule.criterion) {
-            Some(Criterion::Group(own)) => {
-                let same = |known: &String| known.to_lowercase() == own.to_lowercase();
-                group = groups.iter().position(same).unwrap_or(0);
-            }
-            Some(Criterion::Name(own)) => {
-                kind = kinds.len() - 1;
-                pattern = own;
-            }
-            None => {}
+        let (mut kind, mut pattern) = (0, "");
+        if let Some(Criterion::Name(name)) = editing.map(|rule| &rule.criterion) {
+            kind = kinds.len() - 1;
+            pattern = name;
         }
+        let ticked: BTreeSet<usize> = own
+            .iter()
+            .filter_map(|own| {
+                let own = own.to_lowercase();
+                groups.iter().position(|known| known.to_lowercase() == own)
+            })
+            .collect();
         let folder = editing
             .and_then(|rule| ids.iter().position(|&id| id == rule.folder))
             .unwrap_or(0);
@@ -1117,7 +1138,9 @@ impl Dialog {
             .asking(language, Text::PatternLabel, Key::Pattern, pattern)
             .with_field_hint(language.text(Text::PatternHint).to_owned())
             .choosing(language.text(Text::RuleKind), Key::Kind, kinds, kind)
-            .choosing(language.text(Text::GroupLabel), Key::Group, counted, group)
+            .choosing(language.text(Text::GroupsLabel), Key::Group, counted, 0)
+            .ticking(language.text(Text::NoGroupChosen), ticked)
+            .with_choice_hint(language.text(Text::GroupsHint))
             .choosing(language.text(Text::RuleFolder), Key::Folder, names, folder)
             .saving(language);
         dialog
@@ -1134,8 +1157,17 @@ impl Dialog {
         };
         let by_group = !groups.is_empty() && self.chosen(Key::Kind) == Some(0);
         if by_group {
-            let group = groups.get(self.chosen(Key::Group)?)?;
-            return Some(Criterion::Group(group.clone()));
+            let choice = self.choices.iter().find(|c| c.key == Key::Group)?;
+            let mut ticked: Vec<String> = groups
+                .iter()
+                .enumerate()
+                .filter(|&(rank, _)| choice.ticked(rank))
+                .map(|(_, group)| group.clone())
+                .collect();
+            return Some(match ticked.len() {
+                1 => Criterion::Group(ticked.remove(0)),
+                _ => Criterion::Groups(ticked),
+            });
         }
         let pattern = self.typed(Key::Pattern).unwrap_or_default();
         Some(Criterion::Name(pattern.to_owned()))
@@ -1146,7 +1178,7 @@ impl Dialog {
     pub(super) fn form_widgets(&self) -> Option<Vec<Target>> {
         let criterion = self.criterion()?;
         let what = match criterion {
-            Criterion::Group(_) => Target::Choice(1),
+            Criterion::Group(_) | Criterion::Groups(_) => Target::Choice(1),
             Criterion::Name(_) => Target::Field(0),
         };
         Some(vec![Target::Choice(0), what, Target::Choice(2)])
@@ -1166,9 +1198,7 @@ impl Dialog {
         };
         let matching: Vec<&(String, Vec<String>, bool)> = servers
             .iter()
-            .filter(|(name, groups, _)| {
-                !criterion.text().is_empty() && criterion.fits(name, groups)
-            })
+            .filter(|(name, groups, _)| !criterion.is_empty() && criterion.fits(name, groups))
             .collect();
         let waiting = matching.iter().filter(|(.., waiting)| *waiting).count();
         let names: Vec<&str> = matching.iter().map(|(name, ..)| name.as_str()).collect();

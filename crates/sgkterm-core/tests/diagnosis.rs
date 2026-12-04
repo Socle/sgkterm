@@ -336,7 +336,7 @@ fn each_setting_of_a_server_says_where_it_comes_from() {
     );
     assert!(line(&lines, "Port").contains("typed"), "{lines:?}");
     for usual in [
-        "Jump hosts",
+        "Go through (jump hosts)",
         "Key file",
         "Sign-in order",
         "Agent forwarding",
@@ -362,7 +362,7 @@ fn what_is_typed_comes_before_the_settings() {
     let diagnosis = Diagnosis::new("al@db", Path::new("/home/someone"))
         .with_settings(&server, &typed, &defaults);
     let lines = diagnosis.lines(Language::French);
-    for given in ["Compte", "Rebonds", "Fichier de clé"] {
+    for given in ["Compte", "Passer par (rebond)", "Fichier de clé"] {
         assert!(line(&lines, given).contains("saisi"), "{lines:?}");
     }
     assert!(line(&lines, "Port").contains("valeur usuelle"), "{lines:?}");

@@ -71,3 +71,10 @@ impl CellGrid {
         }
     }
 }
+
+/// Whether a list goes on under what is seen of it: `furthest` is how far it
+/// scrolls, `offset` where it is, negative once scrolled down. An offset past an
+/// end, as a wheel leaves it until the next drawing, counts as that end.
+pub fn more_below(furthest: f32, offset: f32) -> bool {
+    furthest + offset.min(0.0) > 1.0
+}

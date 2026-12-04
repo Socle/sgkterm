@@ -11,7 +11,8 @@
 //! files reads nothing. Nothing is merged: each computer remembers what it saw
 //! last, and a file changed on one side only is carried over; changed on both,
 //! it is left for the user to choose. The file replaced is always kept beside
-//! the new one.
+//! the new one. A file of the folder this version cannot read, as a newer one
+//! may write, is neither received nor written over.
 
 use std::{
     collections::BTreeMap,
@@ -30,8 +31,11 @@ use zeroize::Zeroizing;
 
 use crate::{
     files,
+    inventory::Organisation,
+    settings::Settings,
+    snippets::Snippets,
     ssh::Secret,
-    vault::{Cost, DataKey, derive},
+    vault::{self, Cost, DataKey, derive},
 };
 
 const MAGIC: &[u8; 8] = b"SGKSYNC1";
@@ -94,6 +98,21 @@ impl Dataset {
             Self::Vault => "vault.toml",
             Self::Kerberos => crate::kerberos_config::SHARED,
         }
+    }
+
+    /// Whether this version reads `bytes` as a file of this kind.
+    fn readable(self, bytes: &[u8]) -> bool {
+        // The Kerberos configuration is agreed to by the user before use.
+        if self == Self::Kerberos {
+            return true;
+        }
+        std::str::from_utf8(bytes).is_ok_and(|text| match self {
+            Self::Inventory => Organisation::parse(text).is_ok(),
+            Self::Snippets => Snippets::parse(text).is_ok(),
+            Self::Settings => Settings::parse(text).is_ok(),
+            Self::Vault => vault::readable(text),
+            Self::Kerberos => true,
+        })
     }
 
     /// What a sealed file is bound to: no file may take the place of another.
@@ -378,6 +397,9 @@ pub enum Action {
     Pull,
     /// Both changed since they were alike: the user chooses.
     Conflict,
+    /// This version cannot read the folder's file: nothing moves until it is
+    /// updated.
+    Unreadable,
 }
 
 /// What a computer saw of a kind of file the last time it was alike.
@@ -512,6 +534,7 @@ pub fn carry(
             Ok(Carried::Received { bytes, revision })
         }
         Action::Conflict => Err(SyncError::Undecided),
+        Action::Unreadable => Ok(Carried::Done),
     }
 }
 
@@ -600,6 +623,8 @@ pub enum Done {
     SentOnChoice,
     /// It came from the folder, as the user chose.
     ReceivedOnChoice,
+    /// This version cannot read the folder's file: both were left as they are.
+    Unreadable,
 }
 
 /// A synchronisation that knows what it would do, and has done nothing yet.
@@ -688,7 +713,15 @@ fn look(own: &Path, folder: Folder, device: Device) -> Result<Prepared, SyncErro
             continue;
         }
         let local = read_local(&own.join(dataset.local_file()))?;
-        let action = self::plan(&folder, &device.state, dataset, local.as_deref())?;
+        let mut action = self::plan(&folder, &device.state, dataset, local.as_deref())?;
+        // Said before any choice is asked: neither answer would be safe.
+        if matches!(action, Action::Pull | Action::Conflict)
+            && folder
+                .read(dataset)?
+                .is_some_and(|theirs| !dataset.readable(&theirs))
+        {
+            action = Action::Unreadable;
+        }
         // Most users write no Kerberos configuration: nothing to say of it.
         if dataset == Dataset::Kerberos && local.is_none() && action == Action::Nothing {
             continue;
@@ -769,6 +802,8 @@ pub struct Outcome {
     pub waiting: Vec<Dataset>,
     /// Changed on both sides: the user chooses.
     pub conflicts: Vec<Dataset>,
+    /// Written by what this version cannot read: it is to be updated.
+    pub unreadable: Vec<Dataset>,
 }
 
 /// Synchronises with the kept key all that needs no choice.
@@ -778,6 +813,10 @@ pub fn pass_over(own: &Path, moment: Moment) -> Result<Outcome, SyncError> {
     prepared.plan.retain(|(dataset, action)| match action {
         Action::Conflict => {
             outcome.conflicts.push(*dataset);
+            false
+        }
+        Action::Unreadable => {
+            outcome.unreadable.push(*dataset);
             false
         }
         Action::Pull if moment == Moment::Running => {
@@ -791,6 +830,7 @@ pub fn pass_over(own: &Path, moment: Moment) -> Result<Outcome, SyncError> {
         match done {
             Done::Sent => outcome.sent.push(dataset),
             Done::Received => outcome.received.push(dataset),
+            Done::Unreadable => outcome.unreadable.push(dataset),
             _ => {}
         }
     }
@@ -848,6 +888,11 @@ fn carried_out(
             local,
         )?;
         if let Carried::Received { bytes, revision } = carried {
+            // The folder may have changed since it was looked at.
+            if !dataset.readable(&bytes) {
+                done.push((dataset, Done::Unreadable));
+                continue;
+            }
             install(&own.join(dataset.local_file()), &bytes)?;
             prepared.device.state.record(dataset, &revision, &bytes);
         }
@@ -860,6 +905,7 @@ fn carried_out(
                 (Action::Pull, false) => Done::Received,
                 (Action::Pull, true) => Done::ReceivedOnChoice,
                 (Action::Conflict, _) => return Err(SyncError::Undecided),
+                (Action::Unreadable, _) => Done::Unreadable,
             },
         ));
     }

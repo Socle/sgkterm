@@ -8,6 +8,7 @@
 //! read anew without losing any of it.
 
 use std::{
+    borrow::Cow,
     collections::{BTreeMap, BTreeSet},
     fs,
     io::{self, Read},
@@ -23,10 +24,13 @@ use crate::{
     ssh::{matches_pattern, printable},
 };
 
-/// The newest version of the file this one reads: that of an organisation
-/// filling the prompts of `sudo` everywhere, which the ones before cannot read. A file
-/// stays in the oldest version that holds all it says.
-const VERSION: u32 = 9;
+/// The newest version of the file this one reads. A file stays in the oldest
+/// version that holds all it says.
+const VERSION: u32 = 10;
+/// The first version whose rules may name several groups.
+const WITH_GROUP_LISTS: u32 = 10;
+/// That of an organisation filling the prompts of `sudo` everywhere.
+const FILLING_EVERYWHERE: u32 = 9;
 /// That of an organisation reaching servers through a proxy.
 const WITH_PROXY: u32 = 8;
 /// That of an organisation recording sessions.
@@ -132,35 +136,73 @@ pub struct SmartView {
 pub enum Criterion {
     /// A host group of the directory, whatever its case.
     Group(String),
+    /// Several host groups: being in any one of them is enough.
+    Groups(Vec<String>),
     /// The full name, where `*` stands for any text and `?` for one character.
     Name(String),
 }
 
 impl Criterion {
-    /// The group or pattern looked for.
-    pub fn text(&self) -> &str {
+    /// The group, groups or pattern looked for.
+    pub fn text(&self) -> Cow<'_, str> {
         match self {
-            Self::Group(text) | Self::Name(text) => text,
+            Self::Group(text) | Self::Name(text) => text.into(),
+            Self::Groups(groups) => groups.join(", ").into(),
         }
+    }
+
+    /// The groups looked for; none for a pattern of names.
+    pub(crate) fn groups(&self) -> &[String] {
+        match self {
+            Self::Group(group) => std::slice::from_ref(group),
+            Self::Groups(groups) => groups,
+            Self::Name(_) => &[],
+        }
+    }
+
+    /// Whether nothing is looked for.
+    pub(crate) fn is_empty(&self) -> bool {
+        self.text().is_empty()
     }
 
     /// Whether a server of this name, in these groups, is one looked for.
     pub(crate) fn fits(&self, name: &str, groups: &[String]) -> bool {
         match self {
-            Self::Group(wanted) => groups.iter().any(|group| same(group, wanted)),
+            Self::Group(_) | Self::Groups(_) => self
+                .groups()
+                .iter()
+                .any(|wanted| groups.iter().any(|group| same(group, wanted))),
             Self::Name(pattern) => matches_pattern(&pattern.to_lowercase(), &name.to_lowercase()),
         }
     }
 
-    /// Trimmed, when it looks for something.
+    /// Trimmed, when it looks for something. Several groups are each said
+    /// once, and a single one is written as a rule of one group.
     fn checked(&self) -> Result<Self, OrganisationError> {
-        let text = self.text().trim();
-        if text.is_empty() || text.chars().any(char::is_control) {
-            return Err(OrganisationError::BadPattern);
-        }
+        let trimmed = |text: &str| {
+            let text = text.trim();
+            if text.is_empty() || text.chars().any(char::is_control) {
+                return Err(OrganisationError::BadPattern);
+            }
+            Ok(text.to_owned())
+        };
         Ok(match self {
-            Self::Group(_) => Self::Group(text.to_owned()),
-            Self::Name(_) => Self::Name(text.to_owned()),
+            Self::Group(group) => Self::Group(trimmed(group)?),
+            Self::Name(name) => Self::Name(trimmed(name)?),
+            Self::Groups(groups) => {
+                let mut kept: Vec<String> = Vec::new();
+                for group in groups {
+                    let group = trimmed(group)?;
+                    if !kept.iter().any(|held| same(held, &group)) {
+                        kept.push(group);
+                    }
+                }
+                match kept.len() {
+                    0 => return Err(OrganisationError::BadPattern),
+                    1 => Self::Group(kept.remove(0)),
+                    _ => Self::Groups(kept),
+                }
+            }
         })
     }
 }
@@ -492,7 +534,7 @@ impl Organisation {
         Self::parse(&content)
     }
 
-    fn parse(content: &str) -> Result<Self, LoadError> {
+    pub(crate) fn parse(content: &str) -> Result<Self, LoadError> {
         let damaged = |error: toml::de::Error| LoadError::Damaged(error.message().to_owned());
         // A newer file may hold what this version cannot even read.
         let table: toml::Table = toml::from_str(content).map_err(damaged)?;
@@ -624,8 +666,12 @@ impl Organisation {
 
     /// The oldest version of the file holding all the organisation says.
     fn version(&self) -> u32 {
+        let several = |rule: &FilingRule| matches!(rule.criterion, Criterion::Groups(_));
+        if self.rules.iter().any(several) {
+            return WITH_GROUP_LISTS;
+        }
         if self.fill_everywhere {
-            return VERSION;
+            return FILLING_EVERYWHERE;
         }
         std::iter::once(&self.unsorted)
             .chain(self.folders.values().map(|folder| &folder.settings))

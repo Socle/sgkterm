@@ -174,7 +174,8 @@ fn roles(dialog: &Dialog) -> Vec<Role> {
 }
 
 fn choose(form: &mut Dialog, rank: usize, option: &str) {
-    for _ in 0..form.choices[rank].options.len() {
+    // One turn more: a choice may start with nothing ticked.
+    for _ in 0..=form.choices[rank].options.len() {
         if form.choices[rank].chosen_text() == option {
             return;
         }
@@ -634,7 +635,10 @@ fn a_rule_shows_which_servers_it_matches() {
     let world = grouped();
     let mut rule = world.form(BrowserAction::AddRule).unwrap();
     let said = |rule: &Dialog| rule.preview.clone().unwrap();
-    // The first group: three servers, two of them still to file.
+    // No group chosen yet matches nothing.
+    assert!(!said(&rule).contains("web1"));
+    choose(&mut rule, 1, "all (3)");
+    // Three servers, two of them still to file.
     assert!(said(&rule).contains('3') && said(&rule).contains('2'));
     choose(&mut rule, 1, "front (2)");
     let preview = said(&rule);
@@ -673,4 +677,127 @@ fn without_any_known_group_a_rule_matches_names() {
         rule.widgets(),
         [Target::Choice(0), Target::Field(0), Target::Choice(2)]
     );
+}
+
+fn groups(names: &[&str]) -> Criterion {
+    Criterion::Groups(names.iter().map(|name| (*name).to_owned()).collect())
+}
+
+#[test]
+fn a_rule_of_several_groups_takes_what_is_in_any_of_them() {
+    let mut world = World::new();
+    let web = world.folder("web");
+    world
+        .organisation
+        .add_rule(groups(&[" front ", "Databases", "FRONT"]), web)
+        .unwrap();
+    // Trimmed, and each once.
+    assert_eq!(
+        world.organisation.rules()[0].criterion,
+        groups(&["front", "Databases"])
+    );
+    world.found(&[
+        ("web.sgkterm.test", &["front"]),
+        ("db.sgkterm.test", &["databases"]),
+        ("mail.sgkterm.test", &["mail"]),
+    ]);
+    assert_eq!(world.place_of("web.sgkterm.test"), web);
+    assert_eq!(world.place_of("db.sgkterm.test"), web);
+    assert_eq!(world.place_of("mail.sgkterm.test"), FolderId::UNSORTED);
+    for refused in [groups(&[]), groups(&["front", " "])] {
+        assert_eq!(
+            world.organisation.add_rule(refused, web),
+            Err(OrganisationError::BadPattern)
+        );
+    }
+}
+
+#[test]
+fn one_group_is_written_as_before_and_several_ask_for_a_newer_file() {
+    let mut world = World::new();
+    let web = world.folder("web");
+    let file = world.home.path().join("servers.toml");
+    world
+        .organisation
+        .add_rule(groups(&["front"]), web)
+        .unwrap();
+    assert_eq!(world.organisation.rules()[0].criterion, group("front"));
+    world.organisation.save(&file).unwrap();
+    let written = fs::read_to_string(&file).unwrap();
+    assert!(written.contains("version = 1\n"), "{written}");
+    assert_eq!(Organisation::load(&file).unwrap(), world.organisation);
+
+    world
+        .organisation
+        .add_rule(groups(&["front", "databases"]), web)
+        .unwrap();
+    world.organisation.save(&file).unwrap();
+    let written = fs::read_to_string(&file).unwrap();
+    assert!(written.contains("version = 10\n"), "{written}");
+    assert_eq!(Organisation::load(&file).unwrap(), world.organisation);
+}
+
+#[test]
+fn several_groups_are_ticked_in_the_list_of_one_rule() {
+    let mut world = grouped();
+    let mut rule = world.form(BrowserAction::AddRule).unwrap();
+    // Nothing to save while no group is ticked.
+    choose(&mut rule, 2, "kept");
+    assert!(!world.apply(&mut rule));
+    rule.open_choice(1);
+    rule.pick(1, 1);
+    rule.pick(1, 2);
+    // The list stays open, to tick another.
+    assert!(rule.opened().is_some());
+    assert!(rule.choices[1].ticked(1) && rule.choices[1].ticked(2));
+    assert!(!rule.choices[1].ticked(0));
+    assert_eq!(rule.choices[1].chosen_text(), "databases (1), front (2)");
+    let preview = rule.preview.clone().unwrap();
+    assert!(
+        preview.contains("db1") && preview.contains("web2"),
+        "{preview}"
+    );
+    // A second pick takes the tick off.
+    rule.pick(1, 2);
+    assert!(!rule.choices[1].ticked(2));
+    rule.pick(1, 2);
+    assert!(rule.close_choice());
+    // The arrows do not undo what several ticks said.
+    rule.cycle_choice(1, true);
+    assert_eq!(rule.choices[1].chosen_text(), "databases (1), front (2)");
+    assert!(world.apply(&mut rule), "{:?}", rule.error);
+    assert_eq!(
+        world.organisation.rules()[0].criterion,
+        groups(&["databases", "front"])
+    );
+    // Edited, it comes with its groups ticked.
+    let mut list = world.form(BrowserAction::Rules).unwrap();
+    list.click_row(0);
+    assert!(
+        list.table_rows()[0].cells[2].contains("databases, front"),
+        "{:?}",
+        list.table_rows()
+    );
+    let edited = world.opened(&list, Role::EditRule).unwrap();
+    assert_eq!(edited.choices[1].chosen_text(), "databases (1), front (2)");
+}
+
+#[test]
+fn adding_a_rule_is_not_offered_while_there_is_no_folder() {
+    let mut world = World::new();
+    let mut form = world.form(BrowserAction::Rules).unwrap();
+    assert_eq!(roles(&form), [Role::AddRule, Role::Cancel]);
+    assert!(form.buttons[0].disabled && !form.buttons[1].disabled);
+    assert_eq!(form.main_role(), None);
+    // The keyboard passes over it.
+    assert_eq!(form.target(), Target::Button(1));
+    form.next();
+    assert_eq!(form.target(), Target::Button(1));
+    form.previous();
+    assert_eq!(form.target(), Target::Button(1));
+    form.focus(Target::Button(0));
+    assert_eq!(form.target(), Target::Button(1));
+    world.folder("web");
+    let form = world.form(BrowserAction::Rules).unwrap();
+    assert!(form.buttons.iter().all(|button| !button.disabled));
 }

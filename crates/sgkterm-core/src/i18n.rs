@@ -318,9 +318,9 @@ texts! {
     ),
     /// The jump hosts.
     JumpHostsField => (
-        "Jump hosts, separated by commas (optional)",
-        "Rebonds, séparés par des virgules (facultatif)",
-        "Saltos, separados por comas (opcional)"
+        "Go through these servers first (jump hosts), separated by commas (optional)",
+        "Passer d’abord par ces serveurs (rebond), séparés par des virgules (facultatif)",
+        "Pasar antes por estos servidores (salto), separados por comas (opcional)"
     ),
     /// A private key.
     KeyFileField => (
@@ -903,7 +903,7 @@ texts! {
     /// A port.
     PortLabel => ("Port", "Port", "Puerto"),
     /// Jump hosts.
-    JumpHostsLabel => ("Jump hosts", "Rebonds", "Saltos"),
+    JumpHostsLabel => ("Go through (jump hosts)", "Passer par (rebond)", "Pasar por (salto)"),
     /// A key file.
     KeyFileLabel => ("Key file", "Fichier de clé", "Archivo de clave"),
     /// A folder.
@@ -1750,6 +1750,16 @@ texts! {
     NamePattern => ("Those whose name matches a pattern", "Ceux dont le nom suit un motif", "Aquellos cuyo nombre sigue un patrón"),
     /// The group of a rule.
     GroupLabel => ("Host group", "Groupe de serveurs", "Grupo de servidores"),
+    /// The groups of a rule.
+    GroupsLabel => ("Host groups", "Groupes de serveurs", "Grupos de servidores"),
+    /// No group of a rule is chosen.
+    NoGroupChosen => ("Choose one or more…", "Choisir un ou plusieurs…", "Elija uno o varios…"),
+    /// How the groups of a rule combine.
+    GroupsHint => (
+        "A server in any one of the ticked groups is filed.",
+        "Un serveur de l’un des groupes cochés est classé.",
+        "Se clasifica un servidor que esté en cualquiera de los grupos marcados."
+    ),
     /// The pattern of a rule.
     PatternLabel => ("Name pattern", "Motif de nom", "Patrón de nombre"),
     /// How a pattern is written.
@@ -2109,6 +2119,11 @@ impl Language {
                 "received, as you chose (yours is kept beside it)",
                 "reçu, comme vous l’avez choisi (le vôtre est gardé à côté)",
                 "recibido, como eligió (el suyo se guarda al lado)",
+            ),
+            Done::Unreadable => self.choose(
+                "not received: this version of SGKterm cannot read it. Update SGKterm; yours is kept and not sent",
+                "non reçu : cette version de SGKterm ne sait pas le lire. Mettez SGKterm à jour ; le vôtre est gardé et n’est pas envoyé",
+                "no recibido: esta versión de SGKterm no sabe leerlo. Actualice SGKterm; el suyo se conserva y no se envía",
             ),
         };
         format!("{name} : {what}")
@@ -4255,9 +4270,10 @@ impl Language {
 
     /// A filing rule, on one line.
     pub fn rule(self, rank: usize, criterion: &Criterion, folder: &str) -> String {
-        let (text, folder) = (printable(criterion.text()), printable(folder));
+        let (text, folder) = (printable(&criterion.text()), printable(folder));
         let kind = match criterion {
             Criterion::Group(_) => self.choose("group", "groupe", "grupo"),
+            Criterion::Groups(_) => self.choose("groups", "groupes", "grupos"),
             Criterion::Name(_) => self.choose("name", "nom", "nombre"),
         };
         format!("{rank}. {kind} {text} → {folder}")

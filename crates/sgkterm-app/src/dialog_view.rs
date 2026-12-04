@@ -15,7 +15,8 @@ use gpui::{
     px, rgba,
 };
 use sgkterm_core::{
-    dialog::{Dialog, Role, Target, TextField},
+    dialog::{Choice, Dialog, Role, Target, TextField},
+    geometry,
     i18n::Text,
     recent,
     ssh::printable,
@@ -152,6 +153,13 @@ impl DialogView {
         .detach();
     }
 
+    /// Whether the open list takes several of its options.
+    fn opened_takes_several(&self) -> bool {
+        let open = self.dialog.opened();
+        let choice = open.and_then(|(rank, _)| self.dialog.choices.get(rank));
+        choice.is_some_and(Choice::takes_several)
+    }
+
     fn choose(&mut self, role: Role, cx: &mut Context<Self>) {
         self.composing.clear();
         cx.emit(DialogEvent::Chosen(role));
@@ -217,6 +225,8 @@ impl DialogView {
         }
         if self.dialog.opened().is_some() {
             match keystroke.key.as_str() {
+                // Ticks, where several options are taken together.
+                "space" if self.opened_takes_several() => drop(self.dialog.submit()),
                 "up" => self.dialog.highlight(false),
                 "down" => self.dialog.highlight(true),
                 // Picks the highlighted option.
@@ -966,7 +976,7 @@ impl Render for DialogView {
                         .iter()
                         .enumerate()
                         .map(|(option, name)| {
-                            let chosen = option == choice.chosen;
+                            let chosen = choice.ticked(option);
                             div()
                                 .id(("option", option))
                                 .flex()
@@ -1207,6 +1217,11 @@ impl Render for DialogView {
                     Look::Plain
                 };
                 let label = SharedString::from(button.label.clone());
+                if button.disabled {
+                    // Shown, so that what it would do is known, but inert.
+                    return ui::button(("button", rank), label, Look::Plain, false, theme)
+                        .opacity(0.4);
+                }
                 ui::button(("button", rank), label, look, active, theme)
                     .on_click(cx.listener(move |view, _, _, cx| view.choose(role, cx)))
             });
@@ -1327,7 +1342,8 @@ impl Render for DialogView {
 
 /// Says that a list goes on under what is seen of it.
 fn more_below(scroll: &ScrollHandle) -> Option<gpui::Div> {
-    (scroll.max_offset().y + scroll.offset().y > px(1.0)).then(|| {
+    let below = geometry::more_below(scroll.max_offset().y.into(), scroll.offset().y.into());
+    below.then(|| {
         div()
             .flex_none()
             .flex()

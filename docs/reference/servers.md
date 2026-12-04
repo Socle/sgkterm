@@ -24,6 +24,9 @@ tabs. It comes back when the last tab closes.
 - Tab moves through search, cards, servers, actions, folders. Arrows move within
   a part. Return opens.
 - Right click on a server shows its actions.
+- Right click on a folder shows *New folder* (inside it), *Edit folder* and
+  *Delete folder*, after opening or running on all it holds. *Unsorted* offers
+  only *Edit folder*.
 - Escape goes back to the tab; ⌘W too, and closes the window when no tab is left.
 
 ### Selecting several
@@ -56,7 +59,8 @@ asks whether to [group them as panes or open one tab each](#opening-several-serv
 
 Each is inherited on its own:
 
-- account, port, jump hosts, key file;
+- account, port, jump hosts (*Go through*: the servers the connection passes
+  by to reach this one), key file, typed or picked with *Choose…*;
 - order of the sign-in methods, ticket delegation,
   [agent forwarding](connecting.md#agent-forwarding);
 - warning colour, [sensitive](terminals.md#synchronized-input) mark.
@@ -109,7 +113,9 @@ Example: `folder:"Web servers" -tag:old`. *Save the view* keeps what is listed.
 ## Filing rules
 
 A rule places a discovered server in a folder when it arrives, by directory group
-or by name pattern (`*`, `?`). The first rule that fits wins. The form shows which
+or by name pattern (`*`, `?`). A rule may tick several groups: being in any one of
+them is enough. The first rule that fits wins. *Add a rule* is greyed out while
+there is no folder to file into. The form shows which
 servers match; the list shows what each rule looks at, where it files and how many
 servers it matches.
 

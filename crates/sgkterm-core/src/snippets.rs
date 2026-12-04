@@ -178,14 +178,20 @@ impl Snippets {
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Self::default()),
             Err(error) => return Err(unreadable(error)),
         }
+        Self::parse(&content)
+    }
+
+    /// Reads snippets written in TOML.
+    pub(crate) fn parse(content: &str) -> Result<Self, LoadError> {
+        let damaged = |reason: &str| LoadError::Damaged(reason.to_owned());
         let wrong = |error: toml::de::Error| LoadError::Damaged(error.message().to_owned());
         // A newer file may hold what this version cannot even read.
-        let table: toml::Table = toml::from_str(&content).map_err(wrong)?;
+        let table: toml::Table = toml::from_str(content).map_err(wrong)?;
         let version = table.get("version").and_then(toml::Value::as_integer);
         if version.is_some_and(|version| version > i64::from(VERSION)) {
             return Err(LoadError::Newer);
         }
-        let stored: Stored = toml::from_str(&content).map_err(wrong)?;
+        let stored: Stored = toml::from_str(content).map_err(wrong)?;
         if stored.version != VERSION {
             return Err(damaged("unknown version"));
         }

@@ -40,6 +40,7 @@ pub(super) struct Alone {
     /// What was already said, not to be said again every few seconds.
     waiting: Vec<Dataset>,
     conflicts: Vec<Dataset>,
+    unreadable: Vec<Dataset>,
     refused: bool,
 }
 
@@ -93,7 +94,11 @@ impl MainWindow {
         match outcome {
             Ok(outcome) => {
                 self.alone.refused = false;
-                if !outcome.conflicts.is_empty() && outcome.conflicts != self.alone.conflicts {
+                if !outcome.unreadable.is_empty() && outcome.unreadable != self.alone.unreadable {
+                    self.alone.unreadable = outcome.unreadable;
+                    self.tell_unreadable(window, cx);
+                } else if !outcome.conflicts.is_empty() && outcome.conflicts != self.alone.conflicts
+                {
                     self.alone.conflicts = outcome.conflicts;
                     self.synchronise_now(own.to_owned(), window, cx);
                 } else if !outcome.waiting.is_empty() && outcome.waiting != self.alone.waiting {
@@ -126,6 +131,24 @@ impl MainWindow {
             if *role == Role::Accept {
                 cx.restart();
             }
+        })
+        .detach();
+        self.show(Overlay::OpenGroup(dialog), window, cx);
+    }
+
+    /// Says which files only a newer version reads.
+    fn tell_unreadable(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let language = cx.global::<Preferences>().language;
+        let lines: Vec<String> = self
+            .alone
+            .unreadable
+            .iter()
+            .map(|dataset| language.sync_line(*dataset, Done::Unreadable))
+            .collect();
+        let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
+        let dialog = cx.new(|cx| DialogView::new(Dialog::sync_report(language, &lines, false), cx));
+        cx.subscribe_in(&dialog, window, move |main, _, _, window, cx| {
+            main.dismiss(window, cx);
         })
         .detach();
         self.show(Overlay::OpenGroup(dialog), window, cx);
@@ -282,6 +305,12 @@ impl MainWindow {
                 self.alone.waiting.clear();
                 self.alone.conflicts.clear();
                 self.alone.refused = false;
+                // Said by the report: not to be said again by itself.
+                self.alone.unreadable = done
+                    .iter()
+                    .filter(|(_, done)| *done == Done::Unreadable)
+                    .map(|(dataset, _)| *dataset)
+                    .collect();
                 self.report_sync(&done, window, cx);
             }
             Err(error) => self.report_sync_error(&error, window, cx),
