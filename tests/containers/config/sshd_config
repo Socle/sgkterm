@@ -1,0 +1,15 @@
+Port 2222
+HostKey /var/lib/sgkterm-ssh/host_ed25519
+PidFile none
+UsePAM no
+PasswordAuthentication no
+# Written at each start from the public keys drawn by up.sh.
+AuthorizedKeysFile /var/lib/sgkterm-ssh/authorized_keys
+KbdInteractiveAuthentication no
+GSSAPIAuthentication yes
+GSSAPICleanupCredentials yes
+# Accept any principal of the keytab: macOS reaches the bastion as "localhost".
+GSSAPIStrictAcceptorCheck no
+LogLevel VERBOSE
+# The files of the account, served by sshd itself.
+Subsystem sftp internal-sftp

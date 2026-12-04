@@ -1,0 +1,31 @@
+#!/bin/sh
+# Stands for codesign in the tests of scripts/check-signature.sh: the file of
+# $FAKE_SIGNATURES named as the target says how it is signed, and the one ending
+# in .entitlements what it asks for.
+set -eu
+
+for target; do :; done
+name=${target##*/}
+case $1 in
+--verify)
+    if [ -e "$FAKE_SIGNATURES/broken" ]; then
+        echo "$target: a sealed resource is missing or invalid" >&2
+        exit 1
+    fi
+    ;;
+-dvv)
+    if [ ! -f "$FAKE_SIGNATURES/$name" ]; then
+        echo "$target: code object is not signed at all" >&2
+        exit 1
+    fi
+    cat "$FAKE_SIGNATURES/$name" >&2
+    ;;
+-d)
+    echo "Executable=$target" >&2
+    [ ! -f "$FAKE_SIGNATURES/$name.entitlements" ] || cat "$FAKE_SIGNATURES/$name.entitlements"
+    ;;
+*)
+    echo "unexpected call: $*" >&2
+    exit 64
+    ;;
+esac

@@ -1,0 +1,69 @@
+# The job names are required by the rules of the main branch and by
+# scripts/merge.sh. ready_for_review covers the release pull request, opened as a
+# draft with a token that triggers nothing.
+name: CI
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  linux:
+    name: Linux
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/ci-tools
+          key: ci-tools-${{ runner.os }}-${{ hashFiles('tools/dev.Dockerfile', 'rust-toolchain.toml') }}
+      - name: Install the toolchain
+        run: |
+          scripts/install-ci-tools.sh "$HOME/ci-tools"
+          echo "$HOME/ci-tools/bin" >>"$GITHUB_PATH"
+      - name: Check
+        run: scripts/check.sh
+      - name: Scan
+        run: scripts/scan.sh
+      - name: Test servers
+        run: tests/containers/test.sh
+
+  macos:
+    name: macOS
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the toolchain
+        run: rustup toolchain install
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            .kerberos/dl
+            .kerberos/prefix
+          key: kerberos-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/build-kerberos.sh') }}
+      - name: Build Kerberos
+        run: scripts/build-kerberos.sh
+      - name: Build
+        run: cargo build --workspace --all-targets --locked
+      - name: Check the Kerberos linkage
+        run: scripts/check-kerberos-link.sh target/debug/sgkterm
+      - name: Test
+        run: cargo test --workspace --locked
+      - name: Assemble the application
+        run: scripts/package-macos.sh --debug

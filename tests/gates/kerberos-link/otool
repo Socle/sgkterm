@@ -1,0 +1,4 @@
+#!/bin/sh
+# Stands for `otool -L`: the "program" is a file listing what it is linked to.
+echo "$2:"
+sed 's/.*/	& (compatibility version 1.0.0, current version 1.0.0)/' "$2"

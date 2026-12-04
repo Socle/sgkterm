@@ -1,0 +1,52 @@
+# Disposable FreeIPA realm IPA.SGKTERM.TEST. Use up.sh, down.sh and test.sh.
+# The first start installs the server, which takes several minutes.
+name: sgkterm-freeipa
+
+services:
+  ipa:
+    image: quay.io/freeipa/freeipa-server:almalinux-10@sha256:cb2e8dd85a670cf1bbc6301ea783f994a7f7c0bb9734d96eaf610d17be4d5a54
+    hostname: ipa.ipa.sgkterm.test
+    command: [ipa-server-install, -U, -r, IPA.SGKTERM.TEST, --no-ntp]
+    # systemd needs a writable cgroup, not a privileged container.
+    read_only: true
+    security_opt: [writable-cgroups=true]
+    sysctls:
+      net.ipv6.conf.all.disable_ipv6: 0
+    environment: [PASSWORD, CAROL_PASSWORD, OMAR_PASSWORD]
+    volumes:
+      - data:/data
+      - ./scripts:/scripts:ro
+    ports:
+      - "127.0.0.1:${IPA_KDC_PORT:-18188}:88/tcp"
+      - "127.0.0.1:${IPA_KDC_PORT:-18188}:88/udp"
+      - "127.0.0.1:${IPA_LDAP_PORT:-18389}:389"
+    healthcheck:
+      # Ready once the first installation has removed itself and every service runs.
+      test:
+        - CMD-SHELL
+        - >-
+          test ! -e /etc/systemd/system/container-ipa.target.wants/ipa-server-configure-first.service
+          && ipactl status
+      interval: 5s
+      retries: 3
+      start_period: 15m
+
+  # A server of the directory, started once its keytab is written.
+  web1:
+    profiles: [host]
+    image: sgkterm-test-web1
+    pull_policy: build
+    build:
+      context: ..
+      dockerfile: freeipa/web1.Dockerfile
+    hostname: web1.ipa.sgkterm.test
+    command: [/scripts/web1.sh]
+    volumes: [./.state/web1.keytab:/keytab/web1.keytab:ro]
+    ports: ["127.0.0.1:${IPA_WEB1_PORT:-18222}:2222"]
+    healthcheck:
+      test: [CMD-SHELL, "ssh-keyscan -T 2 -p 2222 localhost 2>/dev/null | grep -q ssh-"]
+      interval: 1s
+      retries: 60
+
+volumes:
+  data:

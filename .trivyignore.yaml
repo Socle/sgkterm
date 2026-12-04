@@ -1,0 +1,3 @@
+# Accepted findings of scripts/scan.sh. Each one names its file, gives its reason
+# and expires, so that the scan fails again until someone re-evaluates it.
+vulnerabilities: []

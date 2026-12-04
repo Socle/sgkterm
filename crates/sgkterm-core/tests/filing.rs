@@ -1,0 +1,676 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! Filing rules for discovered servers, and merging a manual server into the
+//! discovered one that designates the same machine. Every name is invented.
+
+use std::{
+    fs,
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
+
+use sgkterm_core::{
+    browser::{Browser, BrowserAction, BrowserState},
+    dialog::{Dialog, Role, Target},
+    discovery::{Access, DiscoveredServer, Discovery, Gap, Part},
+    i18n::Language,
+    inventory::{
+        Catalog, Criterion, Duplicate, FolderId, Inventory, Jump, NewServer, Organisation,
+        OrganisationError, ServerId, ServerSettings,
+    },
+    ssh::{Defaults, Delegation, SshConfig, route},
+};
+
+const DAY: Duration = Duration::from_secs(24 * 3600);
+
+fn now() -> SystemTime {
+    UNIX_EPOCH + Duration::from_secs(1_900_000_000)
+}
+
+/// A complete discovery of servers given as `(full name, groups)`.
+fn discovery(servers: &[(&str, &[&str])]) -> Discovery {
+    Discovery {
+        servers: servers
+            .iter()
+            .map(|(name, groups)| DiscoveredServer {
+                name: (*name).to_owned(),
+                keys: vec![format!("ssh-ed25519 {name}")],
+                groups: groups.iter().map(|group| (*group).to_owned()).collect(),
+                access: Access::Verified,
+            })
+            .collect(),
+        rules_read: true,
+        gaps: Vec::new(),
+        kind: sgkterm_core::discovery::DirectoryKind::FreeIpa,
+    }
+}
+
+struct World {
+    home: tempfile::TempDir,
+    inventory: Inventory,
+    organisation: Organisation,
+}
+
+impl World {
+    fn new() -> Self {
+        let home = tempfile::tempdir().unwrap();
+        fs::create_dir(home.path().join(".ssh")).unwrap();
+        Self {
+            home,
+            inventory: Inventory::default(),
+            organisation: Organisation::default(),
+        }
+    }
+
+    /// Applies a discovery as the application does.
+    fn discover(&mut self, found: &Discovery, later: Duration) {
+        let changes = self.inventory.apply("SGKTERM.TEST", found, now() + later);
+        self.organisation.forget(&changes.forgotten);
+        self.organisation
+            .file_arrivals(&self.inventory, &changes.added);
+    }
+
+    fn found(&mut self, servers: &[(&str, &[&str])]) {
+        self.discover(&discovery(servers), Duration::ZERO);
+    }
+
+    fn folder(&mut self, name: &str) -> FolderId {
+        self.organisation.add_folder(FolderId::ROOT, name).unwrap()
+    }
+
+    fn manual(&mut self, name: &str, address: &str, folder: FolderId) -> u64 {
+        self.organisation
+            .add_server(NewServer {
+                name: name.to_owned(),
+                address: address.to_owned(),
+                folder,
+                ..NewServer::default()
+            })
+            .unwrap()
+    }
+
+    fn place_of(&self, name: &str) -> FolderId {
+        self.organisation
+            .folder_of(&ServerId::Discovered(name.to_owned()))
+    }
+
+    fn config(&self) -> SshConfig {
+        let home = self.home.path();
+        SshConfig::load(&home.join(".ssh/config"), home).unwrap()
+    }
+
+    fn defaults(&self) -> Defaults {
+        Defaults {
+            user: "local".to_owned(),
+            home: self.home.path().to_path_buf(),
+            agent: None,
+            config: self.config(),
+            delegation: Delegation::Never,
+            directory: self.inventory.keys(),
+            directory_user: Some("realmuser".to_owned()),
+            catalog: Catalog::new(&self.inventory, &self.organisation),
+        }
+    }
+
+    fn duplicates(&self) -> Vec<(u64, String)> {
+        let config = self.config();
+        self.organisation
+            .duplicates(&self.inventory, |link| config.host(link))
+            .into_iter()
+            .map(|Duplicate { manual, discovered }| (manual, discovered))
+            .collect()
+    }
+
+    fn browser_in(&self, language: Language) -> Browser {
+        let defaults = self.defaults();
+        let state = BrowserState {
+            inventory: &self.inventory,
+            organisation: &self.organisation,
+            defaults: &defaults,
+            running: false,
+            error: None,
+            ticket: true,
+        };
+        Browser::new(language, &state, now())
+    }
+
+    fn form(&self, action: BrowserAction) -> Option<Dialog> {
+        self.browser_in(Language::English)
+            .form(action, Language::English, &self.defaults())
+    }
+
+    fn apply(&mut self, form: &mut Dialog) -> bool {
+        let catalog = Catalog::new(&self.inventory, &self.organisation);
+        form.apply(Language::English, &catalog, &mut self.organisation)
+    }
+
+    fn act(&mut self, form: &mut Dialog, role: Role) -> Option<String> {
+        form.act(
+            role,
+            Language::English,
+            &self.inventory,
+            &mut self.organisation,
+        )
+    }
+
+    /// The dialog a button of a dialog opens over it.
+    fn opened(&self, form: &Dialog, role: Role) -> Option<Dialog> {
+        let catalog = Catalog::new(&self.inventory, &self.organisation);
+        form.opens(role, Language::English, &catalog)
+    }
+}
+
+fn group(name: &str) -> Criterion {
+    Criterion::Group(name.to_owned())
+}
+
+fn named(pattern: &str) -> Criterion {
+    Criterion::Name(pattern.to_owned())
+}
+
+fn roles(dialog: &Dialog) -> Vec<Role> {
+    dialog.buttons.iter().map(|button| button.role).collect()
+}
+
+fn choose(form: &mut Dialog, rank: usize, option: &str) {
+    for _ in 0..form.choices[rank].options.len() {
+        if form.choices[rank].chosen_text() == option {
+            return;
+        }
+        form.cycle_choice(rank, true);
+    }
+    panic!("no option {option}: {:?}", form.choices[rank].options);
+}
+
+#[test]
+fn rules_are_kept_in_their_order() {
+    let mut world = World::new();
+    let web = world.folder("web");
+    let organisation = &mut world.organisation;
+    let first = organisation.add_rule(group(" front "), web).unwrap();
+    let second = organisation.add_rule(named("*.lab.test"), web).unwrap();
+    let ids = |organisation: &Organisation| -> Vec<u64> {
+        organisation.rules().iter().map(|rule| rule.id).collect()
+    };
+    assert_eq!(ids(organisation), [first, second]);
+    assert_eq!(organisation.rules()[0].criterion, group("front"));
+    organisation.raise_rules(&[second]).unwrap();
+    assert_eq!(ids(organisation), [second, first]);
+    // The first one stays where it is.
+    organisation.raise_rules(&[second]).unwrap();
+    assert_eq!(ids(organisation), [second, first]);
+    organisation.remove_rules(&[second]).unwrap();
+    assert_eq!(ids(organisation), [first]);
+    assert_eq!(
+        organisation.remove_rules(&[first, second]),
+        Err(OrganisationError::NoSuchRule)
+    );
+    assert_eq!(ids(organisation), [first]);
+    for wrong in [group(""), named("  "), group("a\nb")] {
+        assert_eq!(
+            organisation.add_rule(wrong, web),
+            Err(OrganisationError::BadPattern)
+        );
+    }
+    for fixed in [FolderId::ROOT, FolderId::UNSORTED] {
+        assert_eq!(
+            organisation.add_rule(group("x"), fixed),
+            Err(OrganisationError::FixedFolder)
+        );
+    }
+    assert_eq!(
+        organisation.add_rule(group("x"), FolderId(99)),
+        Err(OrganisationError::NoSuchFolder)
+    );
+    let file = world.home.path().join("organisation.toml");
+    world.organisation.save(&file).unwrap();
+    assert_eq!(Organisation::load(&file), Ok(world.organisation.clone()));
+}
+
+#[test]
+fn a_server_is_filed_on_arrival_by_the_first_rule_that_fits() {
+    let mut world = World::new();
+    let web = world.folder("web");
+    let lab = world.folder("lab");
+    world.organisation.add_rule(group("Front"), web).unwrap();
+    world.organisation.add_rule(named("LAB-*"), lab).unwrap();
+    world.found(&[
+        ("a.sgkterm.test", &["front"]),
+        ("lab-b.sgkterm.test", &["front"]),
+        ("lab-c.sgkterm.test", &[]),
+        ("d.sgkterm.test", &["back"]),
+    ]);
+    assert_eq!(world.place_of("a.sgkterm.test"), web);
+    assert_eq!(world.place_of("lab-b.sgkterm.test"), web);
+    assert_eq!(world.place_of("lab-c.sgkterm.test"), lab);
+    assert_eq!(world.place_of("d.sgkterm.test"), FolderId::UNSORTED);
+}
+
+#[test]
+fn a_filed_server_never_moves_by_itself() {
+    let mut world = World::new();
+    let web = world.folder("web");
+    let kept = world.folder("kept");
+    let servers: &[(&str, &[&str])] = &[
+        ("a.sgkterm.test", &["front"]),
+        ("b.sgkterm.test", &["x"]),
+        ("c.sgkterm.test", &["x"]),
+        ("d.sgkterm.test", &["x"]),
+        ("e.sgkterm.test", &["x"]),
+        ("f.sgkterm.test", &["x"]),
+    ];
+    world.found(servers);
+    world
+        .organisation
+        .place(&[ServerId::Discovered("a.sgkterm.test".to_owned())], kept)
+        .unwrap();
+    world.organisation.add_rule(group("front"), web).unwrap();
+    // Neither a reading again, nor a return from the archive.
+    world.discover(&discovery(&servers[1..]), DAY);
+    world.discover(&discovery(servers), 2 * DAY);
+    assert_eq!(world.place_of("a.sgkterm.test"), kept);
+    // Nor a list of discovered servers lost and read anew.
+    world.inventory = Inventory::default();
+    world.discover(&discovery(servers), 3 * DAY);
+    assert_eq!(world.place_of("a.sgkterm.test"), kept);
+}
+
+#[test]
+fn rules_file_on_demand_what_still_waits() {
+    let mut world = World::new();
+    let web = world.folder("web");
+    // Its groups could not be read when it arrived.
+    let mut partial = discovery(&[("a.sgkterm.test", &[]), ("b.sgkterm.test", &["front"])]);
+    partial.gaps = vec![Gap::Cut(Part::HostGroups)];
+    world.discover(&partial, Duration::ZERO);
+    world.organisation.add_rule(group("front"), web).unwrap();
+    world.found(&[
+        ("a.sgkterm.test", &["front"]),
+        ("b.sgkterm.test", &["front"]),
+    ]);
+    // Known already: only asking files them.
+    assert_eq!(world.place_of("a.sgkterm.test"), FolderId::UNSORTED);
+    world
+        .organisation
+        .add_tag(
+            &[ServerId::Discovered("a.sgkterm.test".to_owned())],
+            "noted",
+        )
+        .unwrap();
+    assert_eq!(world.organisation.file_unsorted(&world.inventory), 2);
+    assert_eq!(world.place_of("a.sgkterm.test"), web);
+    assert_eq!(world.place_of("b.sgkterm.test"), web);
+    assert_eq!(world.organisation.file_unsorted(&world.inventory), 0);
+}
+
+#[test]
+fn a_rule_follows_its_folder_up_and_goes_with_the_last() {
+    let mut world = World::new();
+    let top = world.folder("top");
+    let low = world.organisation.add_folder(top, "low").unwrap();
+    world.organisation.add_rule(group("a"), low).unwrap();
+    world.organisation.remove_folder(low).unwrap();
+    assert_eq!(world.organisation.rules()[0].folder, top);
+    // Filing at the top would file nothing.
+    world.organisation.remove_folder(top).unwrap();
+    assert!(world.organisation.rules().is_empty());
+}
+
+#[test]
+fn a_manual_server_naming_a_discovered_one_is_a_duplicate() {
+    let mut world = World::new();
+    fs::write(
+        world.home.path().join(".ssh/config"),
+        "Host linked\n  HostName e.sgkterm.test\n",
+    )
+    .unwrap();
+    world.found(&[
+        ("a.sgkterm.test", &[]),
+        ("b.sgkterm.test", &[]),
+        ("c.sgkterm.test", &[]),
+        ("c.other.test", &[]),
+        ("e.sgkterm.test", &[]),
+    ]);
+    let full = world.manual("full", "A.SGKterm.Test", FolderId::ROOT);
+    let short = world.manual("short", "b", FolderId::ROOT);
+    // Borne by two: not guessed. Another domain: not the same machine.
+    world.manual("two", "c", FolderId::ROOT);
+    world.manual("elsewhere", "a.other.test", FolderId::ROOT);
+    world.manual("address", "192.0.2.1", FolderId::ROOT);
+    let linked = world
+        .organisation
+        .add_server(NewServer {
+            name: "linked".to_owned(),
+            link: Some("linked".to_owned()),
+            ..NewServer::default()
+        })
+        .unwrap();
+    assert_eq!(
+        world.duplicates(),
+        [
+            (full, "a.sgkterm.test".to_owned()),
+            (short, "b.sgkterm.test".to_owned()),
+            (linked, "e.sgkterm.test".to_owned()),
+        ]
+    );
+    // Refused, it is not proposed again.
+    world
+        .organisation
+        .refuse_merge(full, "A.sgkterm.test")
+        .unwrap();
+    assert_eq!(world.duplicates().len(), 2);
+    let file = world.home.path().join("organisation.toml");
+    world.organisation.save(&file).unwrap();
+    assert_eq!(Organisation::load(&file), Ok(world.organisation.clone()));
+    world.organisation.remove_server(full).unwrap();
+    assert_eq!(world.duplicates().len(), 2);
+}
+
+#[test]
+fn a_merge_keeps_what_the_manual_server_had() {
+    let mut world = World::new();
+    world.found(&[("db.sgkterm.test", &["databases"])]);
+    let prod = world.folder("prod");
+    let old = world
+        .organisation
+        .add_server(NewServer {
+            name: "Main database".to_owned(),
+            address: "db".to_owned(),
+            folder: prod,
+            tags: vec!["critical".to_owned()],
+            settings: ServerSettings {
+                user: Some("dba".to_owned()),
+                ..ServerSettings::default()
+            },
+            ..NewServer::default()
+        })
+        .unwrap();
+    let found = ServerId::Discovered("db.sgkterm.test".to_owned());
+    world
+        .organisation
+        .add_tag(std::slice::from_ref(&found), "noted")
+        .unwrap();
+    world
+        .organisation
+        .set_settings(
+            &found,
+            ServerSettings {
+                user: Some("noted".to_owned()),
+                port: Some(2222),
+                ..ServerSettings::default()
+            },
+        )
+        .unwrap();
+    // Another server crosses it, and so does a folder.
+    let jump = Jump::Server {
+        server: ServerId::Manual(old),
+        user: None,
+        port: None,
+    };
+    world.manual("behind", "behind.test", FolderId::ROOT);
+    world
+        .organisation
+        .set_folder_settings(
+            prod,
+            ServerSettings {
+                jumps: Some(vec![jump]),
+                ..ServerSettings::default()
+            },
+        )
+        .unwrap();
+    world.organisation.merge(old, "db.sgkterm.test").unwrap();
+    assert!(world.organisation.server(old).is_none());
+    let note = world.organisation.note("db.sgkterm.test").unwrap();
+    assert_eq!(note.folder, prod);
+    assert_eq!(note.tags, ["critical", "noted"]);
+    assert_eq!(note.aliases, ["Main database"]);
+    // What the manual server set wins; the rest stays.
+    assert_eq!(note.settings.user.as_deref(), Some("dba"));
+    assert_eq!(note.settings.port, Some(2222));
+    assert_eq!(
+        world.organisation.folder_settings(prod).unwrap().jumps,
+        Some(vec![Jump::Server {
+            server: found,
+            user: None,
+            port: None
+        }])
+    );
+    // Its old name still designates it, opened with the keys of the directory.
+    let hop = route("main database", "", "", &world.defaults())
+        .unwrap()
+        .pop()
+        .unwrap();
+    assert_eq!(hop.account(), "dba@db.sgkterm.test:2222");
+    assert_eq!(hop.directory_keys, ["ssh-ed25519 db.sgkterm.test"]);
+    // A server merged once is not proposed for another merge.
+    world.manual("again", "db.sgkterm.test", FolderId::ROOT);
+    assert!(world.duplicates().is_empty());
+    assert_eq!(
+        world.organisation.merge(old, "db.sgkterm.test"),
+        Err(OrganisationError::NoSuchServer)
+    );
+}
+
+#[test]
+fn a_linked_server_stays_linked_once_merged() {
+    let mut world = World::new();
+    fs::write(
+        world.home.path().join(".ssh/config"),
+        "Host old\n  HostName web.sgkterm.test\n  User deploy\n  Port 2222\n",
+    )
+    .unwrap();
+    world.found(&[("web.sgkterm.test", &[])]);
+    let old = world
+        .organisation
+        .add_server(NewServer {
+            name: "old".to_owned(),
+            link: Some("old".to_owned()),
+            ..NewServer::default()
+        })
+        .unwrap();
+    world.organisation.merge(old, "web.sgkterm.test").unwrap();
+    for written in ["web.sgkterm.test", "old"] {
+        let hop = route(written, "", "", &world.defaults())
+            .unwrap()
+            .pop()
+            .unwrap();
+        assert_eq!(hop.account(), "deploy@web.sgkterm.test:2222", "{written}");
+    }
+}
+
+#[test]
+fn rules_are_added_from_their_list_and_applied() {
+    let mut world = World::new();
+    world.found(&[("a.sgkterm.test", &["front"])]);
+    let web = world.folder("web");
+    let form = world.form(BrowserAction::Rules).unwrap();
+    // Nothing to order yet.
+    assert_eq!(roles(&form), [Role::AddRule, Role::Cancel]);
+    assert!(form.table.is_none());
+
+    let mut rule = world.opened(&form, Role::AddRule).unwrap();
+    choose(&mut rule, 0, "Those of a directory group");
+    choose(&mut rule, 1, "front (1)");
+    choose(&mut rule, 2, "web");
+    assert!(world.apply(&mut rule), "{:?}", rule.error);
+    assert_eq!(world.place_of("a.sgkterm.test"), web);
+
+    // Put back among those waiting, it is filed on request.
+    let back = ServerId::Discovered("a.sgkterm.test".to_owned());
+    world
+        .organisation
+        .place(&[back], FolderId::UNSORTED)
+        .unwrap();
+    let mut form = world.form(BrowserAction::Rules).unwrap();
+    assert_eq!(world.act(&mut form, Role::FileNow), None);
+    assert!(form.preview.as_deref().unwrap().contains('1'));
+    assert_eq!(world.place_of("a.sgkterm.test"), web);
+}
+
+#[test]
+fn a_rule_needs_a_folder_of_the_user() {
+    let world = World::new();
+    assert!(world.form(BrowserAction::AddRule).is_none());
+    let form = world.form(BrowserAction::Rules).unwrap();
+    assert!(form.body.len() > 1, "{:?}", form.body);
+}
+
+#[test]
+fn a_duplicate_is_proposed_with_what_the_merge_changes() {
+    let mut world = World::new();
+    world.found(&[("db.sgkterm.test", &[])]);
+    assert!(world.form(BrowserAction::Duplicates).is_none());
+    // By its short name, which says nothing of the account of the realm.
+    let old = world.manual("database", "db", FolderId::ROOT);
+    for language in Language::ALL {
+        let browser = world.browser_in(language);
+        assert!(
+            browser
+                .buttons
+                .iter()
+                .any(|button| button.action == BrowserAction::Duplicates
+                    && button.label.contains('1'))
+        );
+        let form = browser
+            .form(BrowserAction::Duplicates, language, &world.defaults())
+            .unwrap();
+        let body = form.body.join(" ");
+        // Both, and the accounts before and after.
+        for expected in ["database", "db.sgkterm.test", "local", "realmuser"] {
+            assert!(body.contains(expected), "{expected} not in {body}");
+        }
+        assert_eq!(roles(&form), [Role::Accept, Role::KeepApart, Role::Cancel]);
+    }
+    let mut form = world.form(BrowserAction::Duplicates).unwrap();
+    // Return alone merges nothing.
+    assert_eq!(form.submit(), Some(Role::Cancel));
+    assert!(world.apply(&mut form), "{:?}", form.error);
+    assert!(world.organisation.server(old).is_none());
+    assert!(world.form(BrowserAction::Duplicates).is_none());
+
+    world.found(&[("db.sgkterm.test", &[]), ("www.sgkterm.test", &[])]);
+    world.manual("front", "www.sgkterm.test", FolderId::ROOT);
+    let mut form = world.form(BrowserAction::Duplicates).unwrap();
+    world.act(&mut form, Role::KeepApart);
+    assert!(world.form(BrowserAction::Duplicates).is_none());
+    assert_eq!(world.organisation.servers().count(), 1);
+}
+
+#[test]
+fn what_follows_a_form_is_said_by_it() {
+    let mut world = World::new();
+    world.folder("web");
+    world.found(&[("db.sgkterm.test", &[])]);
+    world.manual("db", "db.sgkterm.test", FolderId::ROOT);
+    let followed = |action, role| world.form(action).unwrap().followed_by(role);
+    assert_eq!(
+        followed(BrowserAction::Duplicates, Role::Accept),
+        Some(BrowserAction::Duplicates)
+    );
+    for action in [
+        BrowserAction::Rules,
+        BrowserAction::AddRule,
+        BrowserAction::NewFolder,
+    ] {
+        assert_eq!(followed(action, Role::Accept), None);
+    }
+    assert_eq!(followed(BrowserAction::Duplicates, Role::Cancel), None);
+}
+
+/// Web servers of two groups, one of them filed already.
+fn grouped() -> World {
+    let mut world = World::new();
+    world.found(&[
+        ("web1.sgkterm.test", &["front", "all"]),
+        ("web2.sgkterm.test", &["front", "all"]),
+        ("db1.sgkterm.test", &["databases", "all"]),
+    ]);
+    let kept = world.folder("kept");
+    world
+        .organisation
+        .place(
+            &[ServerId::Discovered("web1.sgkterm.test".to_owned())],
+            kept,
+        )
+        .unwrap();
+    world
+}
+
+#[test]
+fn a_rule_asks_what_to_match_then_only_what_that_needs() {
+    let world = grouped();
+    let mut rule = world.form(BrowserAction::AddRule).unwrap();
+    // What to match, the group, the folder.
+    assert_eq!(
+        rule.widgets(),
+        [Target::Choice(0), Target::Choice(1), Target::Choice(2)]
+    );
+    assert_eq!(
+        rule.choices[1].options,
+        ["all (3)", "databases (1)", "front (2)"]
+    );
+    assert_eq!(rule.target(), Target::Choice(0));
+    rule.next();
+    assert_eq!(rule.target(), Target::Choice(1));
+    choose(&mut rule, 0, "Those whose name matches a pattern");
+    assert_eq!(
+        rule.widgets(),
+        [Target::Choice(0), Target::Field(0), Target::Choice(2)]
+    );
+    rule.focus(Target::Choice(0));
+    rule.next();
+    assert_eq!(rule.target(), Target::Field(0));
+    rule.next();
+    assert_eq!(rule.target(), Target::Choice(2));
+    rule.next();
+    assert!(matches!(rule.target(), Target::Button(0)));
+    // The example says how a pattern is written.
+    assert!(rule.fields[0].hint.as_deref().unwrap().contains("web*"));
+}
+
+#[test]
+fn a_rule_shows_which_servers_it_matches() {
+    let world = grouped();
+    let mut rule = world.form(BrowserAction::AddRule).unwrap();
+    let said = |rule: &Dialog| rule.preview.clone().unwrap();
+    // The first group: three servers, two of them still to file.
+    assert!(said(&rule).contains('3') && said(&rule).contains('2'));
+    choose(&mut rule, 1, "front (2)");
+    let preview = said(&rule);
+    assert!(
+        preview.contains("web1") && preview.contains("web2"),
+        "{preview}"
+    );
+    assert!(!preview.contains("db1"), "{preview}");
+    choose(&mut rule, 0, "Those whose name matches a pattern");
+    // Nothing typed matches nothing yet.
+    assert!(!said(&rule).contains("web1"));
+    rule.focus(Target::Field(0));
+    rule.field_mut().unwrap().insert("db*");
+    rule.edited();
+    assert!(said(&rule).contains("db1") && !said(&rule).contains("web1"));
+    let listed: std::collections::BTreeSet<String> = Language::ALL
+        .iter()
+        .map(|&language| {
+            let browser = world.browser_in(language);
+            let form = browser
+                .form(BrowserAction::AddRule, language, &world.defaults())
+                .unwrap();
+            form.preview.unwrap()
+        })
+        .collect();
+    assert_eq!(listed.len(), 3);
+}
+
+#[test]
+fn without_any_known_group_a_rule_matches_names() {
+    let mut world = World::new();
+    world.folder("web");
+    let rule = world.form(BrowserAction::AddRule).unwrap();
+    assert_eq!(rule.choices[0].options.len(), 1);
+    assert_eq!(
+        rule.widgets(),
+        [Target::Choice(0), Target::Field(0), Target::Choice(2)]
+    );
+}

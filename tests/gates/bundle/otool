@@ -1,0 +1,4 @@
+#!/bin/sh
+# Stands for `otool -l`: the "program" is a file saying which macOS it requires.
+sed -n 's/^minos=\(.*\)/      cmd LC_BUILD_VERSION\n    minos \1/p' "$2" |
+    awk '{ gsub(/\\n/, "\n"); print }'

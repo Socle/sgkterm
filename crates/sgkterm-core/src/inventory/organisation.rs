@@ -1,0 +1,1491 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! What the user does with the inventory: folders, manual servers, tags, and
+//! what they note of discovered servers. It is kept in a file of its own,
+//! written by their actions alone, so that the list of discovered servers can be
+//! read anew without losing any of it.
+
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs,
+    io::{self, Read},
+    net::Ipv6Addr,
+    path::Path,
+};
+
+use serde::{Deserialize, Serialize};
+
+use super::{FolderId, Inventory, Jump, ServerId, ServerSettings, query};
+use crate::{
+    ServerAddress, files,
+    ssh::{matches_pattern, printable},
+};
+
+/// The newest version of the file this one reads: that of an organisation
+/// filling the prompts of `sudo` everywhere, which the ones before cannot read. A file
+/// stays in the oldest version that holds all it says.
+const VERSION: u32 = 9;
+/// That of an organisation reaching servers through a proxy.
+const WITH_PROXY: u32 = 8;
+/// That of an organisation recording sessions.
+const WITH_RECORD: u32 = 7;
+/// That of an organisation joining `tmux` sessions.
+const WITH_RESUME: u32 = 6;
+/// That of an organisation holding opening scripts or filling passwords.
+const WITH_SCRIPTS: u32 = 5;
+/// That of an organisation asking for the summary of machines.
+const WITH_SUMMARY: u32 = 4;
+/// That of an organisation lending the agent to servers.
+const WITH_LENDING: u32 = 3;
+/// That of an organisation marking servers sensitive.
+const WITH_MARKS: u32 = 2;
+const WITHOUT_MARKS: u32 = 1;
+/// A larger file is something else.
+const LARGEST: u64 = 16 * 1024 * 1024;
+/// The first identifier the user's folders and servers can take.
+const FIRST: u64 = 2;
+
+/// A folder of the user.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Folder {
+    /// What designates it, whatever its name.
+    pub id: FolderId,
+    /// Its name, unique among its neighbours.
+    pub name: String,
+    /// The folder holding it.
+    pub parent: FolderId,
+    /// The tags everything in it carries.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<String>,
+    /// What its content inherits.
+    #[serde(default, skip_serializing_if = "ServerSettings::is_default")]
+    pub settings: ServerSettings,
+}
+
+/// A server the user added.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ManualServer {
+    /// What designates it, whatever its name.
+    pub id: u64,
+    /// Its name, unique in its folder.
+    pub name: String,
+    /// Its host name or IP address; empty when it is linked.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub address: String,
+    /// The name of the SSH configuration that says where and how to open it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<String>,
+    /// The folder holding it.
+    pub folder: FolderId,
+    /// Its tags.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<String>,
+    /// Its own settings.
+    #[serde(default, skip_serializing_if = "ServerSettings::is_default")]
+    pub settings: ServerSettings,
+}
+
+/// What the user noted of a discovered server.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Note {
+    /// The full name of the server.
+    pub name: String,
+    /// The folder holding it.
+    pub folder: FolderId,
+    /// The tags of the user, beside the groups of the directory.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<String>,
+    /// Names it also answers to, from the manual servers merged into it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub aliases: Vec<String>,
+    /// The name of the SSH configuration whose options apply to it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<String>,
+    /// Whether a manual server was merged into it: no other is then proposed.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub merged: bool,
+    /// Its own settings.
+    #[serde(default, skip_serializing_if = "ServerSettings::is_default")]
+    pub settings: ServerSettings,
+}
+
+/// A saved search.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SmartView {
+    /// What designates it, whatever its name.
+    pub id: u64,
+    /// Its name, unique among the views.
+    pub name: String,
+    /// What it asks of the servers.
+    pub query: String,
+}
+
+/// What a filing rule looks at.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Criterion {
+    /// A host group of the directory, whatever its case.
+    Group(String),
+    /// The full name, where `*` stands for any text and `?` for one character.
+    Name(String),
+}
+
+impl Criterion {
+    /// The group or pattern looked for.
+    pub fn text(&self) -> &str {
+        match self {
+            Self::Group(text) | Self::Name(text) => text,
+        }
+    }
+
+    /// Whether a server of this name, in these groups, is one looked for.
+    pub(crate) fn fits(&self, name: &str, groups: &[String]) -> bool {
+        match self {
+            Self::Group(wanted) => groups.iter().any(|group| same(group, wanted)),
+            Self::Name(pattern) => matches_pattern(&pattern.to_lowercase(), &name.to_lowercase()),
+        }
+    }
+
+    /// Trimmed, when it looks for something.
+    fn checked(&self) -> Result<Self, OrganisationError> {
+        let text = self.text().trim();
+        if text.is_empty() || text.chars().any(char::is_control) {
+            return Err(OrganisationError::BadPattern);
+        }
+        Ok(match self {
+            Self::Group(_) => Self::Group(text.to_owned()),
+            Self::Name(_) => Self::Name(text.to_owned()),
+        })
+    }
+}
+
+/// A rule placing a discovered server in a folder when it arrives.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FilingRule {
+    /// What designates it.
+    pub id: u64,
+    /// The folder it files into.
+    pub folder: FolderId,
+    /// The servers it applies to.
+    pub criterion: Criterion,
+}
+
+/// A manual server and the discovered one that designates the same machine.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Duplicate {
+    /// The manual server.
+    pub manual: u64,
+    /// The full name of the discovered one.
+    pub discovered: String,
+}
+
+/// A merge the user does not want.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Refused {
+    server: u64,
+    discovered: String,
+}
+
+/// A manual server to be added or saved.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct NewServer {
+    /// Its name.
+    pub name: String,
+    /// Its host name or IP address; empty when it is linked.
+    pub address: String,
+    /// The name of the SSH configuration it is linked to.
+    pub link: Option<String>,
+    /// The folder to put it in.
+    pub folder: FolderId,
+    /// Its tags.
+    pub tags: Vec<String>,
+    /// Its own settings.
+    pub settings: ServerSettings,
+}
+
+/// Why the organisation was not changed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum OrganisationError {
+    /// This name cannot be used.
+    BadName(String),
+    /// This name is taken where it would go.
+    NameTaken(String),
+    /// This is neither a host name nor an IP address.
+    BadAddress(String),
+    /// This account cannot be used.
+    BadAccount(String),
+    /// A port is between 1 and 65535.
+    BadPort,
+    /// This jump host cannot be read.
+    BadJump(String),
+    /// A key file is a path.
+    BadKeyFile,
+    /// An opening script is lines of text, without control characters.
+    BadScript,
+    /// This proxy cannot be used, for this reason.
+    BadProxy(String),
+    /// At least one way of signing in is needed, each named once.
+    NoMethod,
+    /// This tag cannot be used.
+    BadTag(String),
+    /// The folder is gone.
+    NoSuchFolder,
+    /// The server is gone.
+    NoSuchServer,
+    /// The folder to file into, and the whole inventory, cannot be changed that
+    /// way.
+    FixedFolder,
+    /// A folder cannot hold itself.
+    FolderCycle,
+    /// A view needs something to search.
+    BadQuery,
+    /// The view is gone.
+    NoSuchView,
+    /// A rule needs a group or a pattern.
+    BadPattern,
+    /// The rule is gone.
+    NoSuchRule,
+}
+
+/// Why the file of the organisation was not read. It is then never written over.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LoadError {
+    /// The file exists and cannot be read.
+    Unreadable(String),
+    /// The file does not describe an organisation.
+    Damaged(String),
+    /// The file comes from a newer version.
+    Newer,
+}
+
+/// The file as written.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Stored {
+    version: u32,
+    #[serde(default)]
+    next_id: u64,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    fill_passwords_everywhere: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    unsorted_tags: Vec<String>,
+    #[serde(default)]
+    unsorted: ServerSettings,
+    #[serde(default, rename = "folder")]
+    folders: Vec<Folder>,
+    #[serde(default, rename = "server")]
+    servers: Vec<ManualServer>,
+    #[serde(default, rename = "discovered")]
+    notes: Vec<Note>,
+    #[serde(default, rename = "view")]
+    views: Vec<SmartView>,
+    #[serde(default, rename = "rule")]
+    rules: Vec<FilingRule>,
+    #[serde(default)]
+    refused: Vec<Refused>,
+}
+
+/// The folders and servers of the user.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Organisation {
+    next_id: u64,
+    /// Whether the prompts of `sudo` and `su` are filled wherever no folder or
+    /// server says otherwise.
+    fill_everywhere: bool,
+    /// Settings of the folder discovered servers arrive in.
+    unsorted: ServerSettings,
+    /// And its tags.
+    unsorted_tags: Vec<String>,
+    folders: BTreeMap<FolderId, Folder>,
+    servers: BTreeMap<u64, ManualServer>,
+    /// By name in lower case.
+    notes: BTreeMap<String, Note>,
+    views: BTreeMap<u64, SmartView>,
+    /// In the order they are tried.
+    rules: Vec<FilingRule>,
+    refused: Vec<Refused>,
+}
+
+impl Default for Organisation {
+    fn default() -> Self {
+        Self {
+            next_id: FIRST,
+            fill_everywhere: false,
+            unsorted: ServerSettings::default(),
+            unsorted_tags: Vec::new(),
+            folders: BTreeMap::new(),
+            servers: BTreeMap::new(),
+            notes: BTreeMap::new(),
+            views: BTreeMap::new(),
+            rules: Vec::new(),
+            refused: Vec::new(),
+        }
+    }
+}
+
+/// A name of a view, trimmed.
+fn view_name(name: &str) -> Result<String, OrganisationError> {
+    let trimmed = name.trim();
+    if trimmed.is_empty() || disguised(trimmed) {
+        return Err(OrganisationError::BadName(name.to_owned()));
+    }
+    Ok(trimmed.to_owned())
+}
+
+/// What a view searches, trimmed.
+fn view_query(query: &str) -> Result<String, OrganisationError> {
+    let trimmed = query.trim();
+    if trimmed.is_empty() || trimmed.chars().any(char::is_control) {
+        return Err(OrganisationError::BadQuery);
+    }
+    Ok(trimmed.to_owned())
+}
+
+/// Whether a text would not be shown as it is: it holds control characters or
+/// characters reversing the reading order, or is too long to be read.
+fn disguised(text: &str) -> bool {
+    printable(text) != text
+}
+
+/// Whether two names differ by their case only, if at all.
+fn same(a: &str, b: &str) -> bool {
+    a.to_lowercase() == b.to_lowercase()
+}
+
+/// A name of a discovered server, as its note is kept under.
+fn key(name: &str) -> String {
+    name.to_ascii_lowercase()
+}
+
+/// A name of a server, trimmed: it must be typable as a destination.
+fn server_name(name: &str) -> Result<String, OrganisationError> {
+    let trimmed = name.trim();
+    if trimmed.starts_with('-')
+        || trimmed.contains(['/', '@', ',', ':'])
+        || trimmed.is_empty()
+        || disguised(trimmed)
+    {
+        return Err(OrganisationError::BadName(name.to_owned()));
+    }
+    Ok(trimmed.to_owned())
+}
+
+/// A name of a folder, trimmed: it is a part of a path.
+fn folder_name(name: &str) -> Result<String, OrganisationError> {
+    let trimmed = name.trim();
+    // A quote would break the search criterion naming the folder.
+    if trimmed.is_empty() || trimmed.contains(['/', '@', ',', ':', '"']) || disguised(trimmed) {
+        return Err(OrganisationError::BadName(name.to_owned()));
+    }
+    Ok(trimmed.to_owned())
+}
+
+/// A host name or IP address, without a port.
+fn address(text: &str) -> Result<String, OrganisationError> {
+    let trimmed = text.trim();
+    let alone = trimmed.parse::<Ipv6Addr>().is_ok()
+        || trimmed
+            .parse::<ServerAddress>()
+            .is_ok_and(|parsed| parsed.host() == trimmed);
+    if alone {
+        Ok(trimmed.to_owned())
+    } else {
+        Err(OrganisationError::BadAddress(text.to_owned()))
+    }
+}
+
+/// Whether a connection accepts this account.
+pub(super) fn is_account(user: &str) -> bool {
+    !user.is_empty()
+        && !user.starts_with('-')
+        && !user.chars().any(|c| c.is_whitespace() || c.is_control())
+}
+
+/// Whether a text is written `[account@]name[:port]`.
+pub(super) fn is_destination(text: &str) -> bool {
+    let (user, address) = match text.rsplit_once('@') {
+        Some((user, address)) => (Some(user), address),
+        None => (None, text),
+    };
+    user.is_none_or(is_account)
+        && !text.contains(',')
+        && !address.chars().any(char::is_whitespace)
+        && address.parse::<ServerAddress>().is_ok()
+}
+
+/// Whether a text, once trimmed, can be a tag.
+pub(crate) fn is_tag(text: &str) -> bool {
+    let trimmed = text.trim();
+    !trimmed.is_empty() && !trimmed.contains([',', '|']) && !disguised(trimmed)
+}
+
+/// Tags trimmed, sorted and without doubles, whatever their case.
+fn tags(written: &[String]) -> Result<Vec<String>, OrganisationError> {
+    let mut seen = BTreeSet::new();
+    let mut tags = Vec::new();
+    for tag in written {
+        let trimmed = tag.trim();
+        if !is_tag(trimmed) {
+            return Err(OrganisationError::BadTag(tag.clone()));
+        }
+        if seen.insert(trimmed.to_lowercase()) {
+            tags.push(trimmed.to_owned());
+        }
+    }
+    tags.sort_by_key(|tag| tag.to_lowercase());
+    Ok(tags)
+}
+
+/// The names leading to a folder, separated by `/`.
+pub(super) fn path_of(folders: &BTreeMap<FolderId, Folder>, folder: FolderId) -> String {
+    let mut names = Vec::new();
+    let mut next = folder;
+    while let Some(folder) = folders.get(&next) {
+        names.push(folder.name.as_str());
+        next = folder.parent;
+    }
+    names.reverse();
+    names.join("/")
+}
+
+/// The folder a path leads to, whatever its case; the root for an empty one.
+pub(super) fn find_in(folders: &BTreeMap<FolderId, Folder>, path: &str) -> Option<FolderId> {
+    path.split('/')
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .try_fold(FolderId::ROOT, |parent, name| child(folders, parent, name))
+}
+
+fn child(folders: &BTreeMap<FolderId, Folder>, parent: FolderId, name: &str) -> Option<FolderId> {
+    folders
+        .values()
+        .find(|folder| folder.parent == parent && same(&folder.name, name))
+        .map(|folder| folder.id)
+}
+
+impl Organisation {
+    /// Reads the organisation; its absence gives an empty one.
+    pub fn load(file: &Path) -> Result<Self, LoadError> {
+        let unreadable = |error: io::Error| LoadError::Unreadable(error.to_string());
+        let mut content = String::new();
+        match fs::File::open(file) {
+            Ok(opened) => {
+                let read = opened
+                    .take(LARGEST + 1)
+                    .read_to_string(&mut content)
+                    .map_err(unreadable)?;
+                if read as u64 > LARGEST {
+                    return Err(LoadError::Damaged("the file is too large".to_owned()));
+                }
+            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Self::default()),
+            Err(error) => return Err(unreadable(error)),
+        }
+        Self::parse(&content)
+    }
+
+    fn parse(content: &str) -> Result<Self, LoadError> {
+        let damaged = |error: toml::de::Error| LoadError::Damaged(error.message().to_owned());
+        // A newer file may hold what this version cannot even read.
+        let table: toml::Table = toml::from_str(content).map_err(damaged)?;
+        if table
+            .get("version")
+            .and_then(toml::Value::as_integer)
+            .is_some_and(|version| version > i64::from(VERSION))
+        {
+            return Err(LoadError::Newer);
+        }
+        let stored: Stored = toml::from_str(content).map_err(damaged)?;
+        let wrong = |reason: &str| LoadError::Damaged(reason.to_owned());
+        if !(WITHOUT_MARKS..=VERSION).contains(&stored.version) {
+            return Err(wrong("unknown version"));
+        }
+        let mut organisation = Self {
+            next_id: stored.next_id.max(FIRST),
+            fill_everywhere: stored.fill_passwords_everywhere,
+            unsorted: stored.unsorted,
+            unsorted_tags: stored.unsorted_tags,
+            rules: stored.rules,
+            refused: stored.refused,
+            ..Self::default()
+        };
+        for folder in stored.folders {
+            let id = folder.id;
+            if id.0 < FIRST || organisation.folders.insert(id, folder).is_some() {
+                return Err(wrong("a folder identifier is given twice or reserved"));
+            }
+        }
+        for server in stored.servers {
+            if organisation.servers.insert(server.id, server).is_some() {
+                return Err(wrong("a server identifier is given twice"));
+            }
+        }
+        for note in stored.notes {
+            if organisation.notes.insert(key(&note.name), note).is_some() {
+                return Err(wrong("a discovered server is noted twice"));
+            }
+        }
+        for view in stored.views {
+            if organisation.views.insert(view.id, view).is_some() {
+                return Err(wrong("a view identifier is given twice"));
+            }
+        }
+        let highest = organisation
+            .folders
+            .keys()
+            .map(|id| id.0)
+            .chain(organisation.servers.keys().copied())
+            .chain(organisation.views.keys().copied())
+            .chain(organisation.rules.iter().map(|rule| rule.id))
+            .max()
+            .unwrap_or(0);
+        organisation.next_id = organisation.next_id.max(highest.saturating_add(1));
+        organisation
+            .check()
+            .map_err(|error| LoadError::Damaged(format!("{error:?}")))?;
+        Ok(organisation)
+    }
+
+    /// Whether what was read holds together, as what the application writes.
+    fn check(&self) -> Result<(), OrganisationError> {
+        self.unsorted.validate()?;
+        tags(&self.unsorted_tags)?;
+        let mut names = BTreeSet::new();
+        for folder in self.folders.values() {
+            folder_name(&folder.name)?;
+            folder.settings.validate()?;
+            tags(&folder.tags)?;
+            // Going up must reach the root.
+            let mut above = folder.parent;
+            for _ in 0..=self.folders.len() {
+                if above == FolderId::ROOT {
+                    break;
+                }
+                above = self
+                    .folders
+                    .get(&above)
+                    .ok_or(OrganisationError::NoSuchFolder)?
+                    .parent;
+            }
+            if above != FolderId::ROOT {
+                return Err(OrganisationError::FolderCycle);
+            }
+            if !names.insert((folder.parent, folder.name.to_lowercase())) {
+                return Err(OrganisationError::NameTaken(folder.name.clone()));
+            }
+        }
+        let mut names = BTreeSet::new();
+        for server in self.servers.values() {
+            server_name(&server.name)?;
+            if server.link.is_none() {
+                address(&server.address)?;
+            }
+            self.holds_manual(server.folder)?;
+            tags(&server.tags)?;
+            server.settings.validate()?;
+            if !names.insert((server.folder, server.name.to_lowercase())) {
+                return Err(OrganisationError::NameTaken(server.name.clone()));
+            }
+        }
+        let mut ids = BTreeSet::new();
+        for rule in &self.rules {
+            rule.criterion.checked()?;
+            self.made(rule.folder)?;
+            if !ids.insert(rule.id) {
+                return Err(OrganisationError::NoSuchRule);
+            }
+        }
+        let mut names = BTreeSet::new();
+        for view in self.views.values() {
+            view_name(&view.name)?;
+            view_query(&view.query)?;
+            if !names.insert(view.name.to_lowercase()) {
+                return Err(OrganisationError::NameTaken(view.name.clone()));
+            }
+        }
+        for note in self.notes.values() {
+            if note.name.is_empty() {
+                return Err(OrganisationError::BadName(String::new()));
+            }
+            self.exists(note.folder)?;
+            tags(&note.tags)?;
+            note.settings.validate()?;
+        }
+        Ok(())
+    }
+
+    /// The oldest version of the file holding all the organisation says.
+    fn version(&self) -> u32 {
+        if self.fill_everywhere {
+            return VERSION;
+        }
+        std::iter::once(&self.unsorted)
+            .chain(self.folders.values().map(|folder| &folder.settings))
+            .chain(self.servers.values().map(|server| &server.settings))
+            .chain(self.notes.values().map(|note| &note.settings))
+            .map(|settings| {
+                if settings.proxy.is_some() {
+                    WITH_PROXY
+                } else if settings.record.is_some() {
+                    WITH_RECORD
+                } else if settings.resume.is_some() {
+                    WITH_RESUME
+                } else if settings.script.is_some() || settings.fill_passwords.is_some() {
+                    WITH_SCRIPTS
+                } else if settings.summary.is_some() {
+                    WITH_SUMMARY
+                } else if settings.forward_agent.is_some() {
+                    WITH_LENDING
+                } else if settings.sensitive.is_some() {
+                    WITH_MARKS
+                } else {
+                    WITHOUT_MARKS
+                }
+            })
+            .max()
+            .unwrap_or(WITHOUT_MARKS)
+    }
+
+    /// Writes the organisation, readable by its owner only.
+    pub fn save(&self, file: &Path) -> io::Result<()> {
+        let stored = Stored {
+            version: self.version(),
+            next_id: self.next_id,
+            fill_passwords_everywhere: self.fill_everywhere,
+            unsorted_tags: self.unsorted_tags.clone(),
+            unsorted: self.unsorted.clone(),
+            folders: self.folders.values().cloned().collect(),
+            servers: self.servers.values().cloned().collect(),
+            notes: self.notes.values().cloned().collect(),
+            views: self.views.values().cloned().collect(),
+            rules: self.rules.clone(),
+            refused: self.refused.clone(),
+        };
+        let text = toml::to_string(&stored).map_err(io::Error::other)?;
+        files::replace(file, text.as_bytes())
+    }
+
+    /// Whether the prompts of `sudo` and `su` are filled wherever no folder or
+    /// server says otherwise.
+    pub fn fills_everywhere(&self) -> bool {
+        self.fill_everywhere
+    }
+
+    /// Asks, or no longer asks, for those prompts to be filled everywhere.
+    pub fn set_fill_everywhere(&mut self, everywhere: bool) {
+        self.fill_everywhere = everywhere;
+    }
+
+    /// The folders of the user, in the order they were made.
+    pub fn folders(&self) -> impl Iterator<Item = &Folder> {
+        self.folders.values()
+    }
+
+    /// A folder of the user.
+    pub fn folder(&self, id: FolderId) -> Option<&Folder> {
+        self.folders.get(&id)
+    }
+
+    /// The manual servers, in the order they were added.
+    pub fn servers(&self) -> impl Iterator<Item = &ManualServer> {
+        self.servers.values()
+    }
+
+    /// A manual server.
+    pub fn server(&self, id: u64) -> Option<&ManualServer> {
+        self.servers.get(&id)
+    }
+
+    /// What was noted of discovered servers.
+    pub fn notes(&self) -> impl Iterator<Item = &Note> {
+        self.notes.values()
+    }
+
+    /// What was noted of a discovered server.
+    pub fn note(&self, name: &str) -> Option<&Note> {
+        self.notes.get(&key(name))
+    }
+
+    /// The folder holding a server.
+    pub fn folder_of(&self, server: &ServerId) -> FolderId {
+        match server {
+            ServerId::Manual(id) => self
+                .server(*id)
+                .map_or(FolderId::ROOT, |server| server.folder),
+            ServerId::Discovered(name) => self
+                .note(name)
+                .map_or(FolderId::UNSORTED, |note| note.folder),
+        }
+    }
+
+    /// The names leading to a folder of the user, separated by `/`; empty for
+    /// the others.
+    pub fn path(&self, folder: FolderId) -> String {
+        path_of(&self.folders, folder)
+    }
+
+    /// The folder a path leads to, whatever its case; the root for an empty one.
+    pub fn find_folder(&self, path: &str) -> Option<FolderId> {
+        find_in(&self.folders, path)
+    }
+
+    /// A folder that exists, fixed or not.
+    fn exists(&self, folder: FolderId) -> Result<(), OrganisationError> {
+        if folder == FolderId::ROOT
+            || folder == FolderId::UNSORTED
+            || self.folders.contains_key(&folder)
+        {
+            Ok(())
+        } else {
+            Err(OrganisationError::NoSuchFolder)
+        }
+    }
+
+    /// A folder that can hold folders and manual servers.
+    fn holds_manual(&self, folder: FolderId) -> Result<(), OrganisationError> {
+        if folder == FolderId::UNSORTED {
+            return Err(OrganisationError::FixedFolder);
+        }
+        self.exists(folder)
+    }
+
+    /// A folder the user made.
+    fn made(&self, folder: FolderId) -> Result<&Folder, OrganisationError> {
+        if folder == FolderId::ROOT || folder == FolderId::UNSORTED {
+            return Err(OrganisationError::FixedFolder);
+        }
+        self.folders
+            .get(&folder)
+            .ok_or(OrganisationError::NoSuchFolder)
+    }
+
+    /// Refuses a folder name already used under `parent` by another than
+    /// `except`.
+    fn free_folder(
+        &self,
+        parent: FolderId,
+        name: &str,
+        except: Option<FolderId>,
+    ) -> Result<(), OrganisationError> {
+        match child(&self.folders, parent, name) {
+            Some(found) if Some(found) != except => {
+                Err(OrganisationError::NameTaken(name.to_owned()))
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// Refuses a server name already used in `folder` by another than `except`.
+    fn free_server(
+        &self,
+        folder: FolderId,
+        name: &str,
+        except: Option<u64>,
+    ) -> Result<(), OrganisationError> {
+        let taken = self.servers.values().any(|server| {
+            server.folder == folder && Some(server.id) != except && same(&server.name, name)
+        });
+        if taken {
+            Err(OrganisationError::NameTaken(name.to_owned()))
+        } else {
+            Ok(())
+        }
+    }
+
+    fn take_id(&mut self) -> u64 {
+        let id = self.next_id;
+        self.next_id += 1;
+        id
+    }
+
+    /// Makes a folder under `parent`.
+    pub fn add_folder(
+        &mut self,
+        parent: FolderId,
+        name: &str,
+    ) -> Result<FolderId, OrganisationError> {
+        self.holds_manual(parent)?;
+        let name = folder_name(name)?;
+        self.free_folder(parent, &name, None)?;
+        let id = FolderId(self.take_id());
+        let folder = Folder {
+            id,
+            name,
+            parent,
+            tags: Vec::new(),
+            settings: ServerSettings::default(),
+        };
+        self.folders.insert(id, folder);
+        Ok(id)
+    }
+
+    /// Renames a folder.
+    pub fn rename_folder(&mut self, id: FolderId, name: &str) -> Result<(), OrganisationError> {
+        let parent = self.made(id)?.parent;
+        let name = folder_name(name)?;
+        self.free_folder(parent, &name, Some(id))?;
+        let before = self.folders.clone();
+        if let Some(folder) = self.folders.get_mut(&id) {
+            folder.name = name;
+        }
+        self.follow(&before, None);
+        Ok(())
+    }
+
+    /// Whether a folder is `ancestor` or lies under it.
+    pub fn is_within(&self, folder: FolderId, ancestor: FolderId) -> bool {
+        let mut next = folder;
+        loop {
+            if next == ancestor {
+                return true;
+            }
+            match self.folders.get(&next) {
+                Some(folder) => next = folder.parent,
+                None => return false,
+            }
+        }
+    }
+
+    /// Puts a folder under another.
+    pub fn move_folder(&mut self, id: FolderId, parent: FolderId) -> Result<(), OrganisationError> {
+        let name = self.made(id)?.name.clone();
+        self.holds_manual(parent)?;
+        if self.is_within(parent, id) {
+            return Err(OrganisationError::FolderCycle);
+        }
+        self.free_folder(parent, &name, Some(id))?;
+        let before = self.folders.clone();
+        if let Some(folder) = self.folders.get_mut(&id) {
+            folder.parent = parent;
+        }
+        self.follow(&before, None);
+        Ok(())
+    }
+
+    /// Renames a folder and puts it under `parent`, both or neither.
+    pub fn update_folder(
+        &mut self,
+        id: FolderId,
+        parent: FolderId,
+        name: &str,
+    ) -> Result<(), OrganisationError> {
+        self.made(id)?;
+        self.holds_manual(parent)?;
+        if self.is_within(parent, id) {
+            return Err(OrganisationError::FolderCycle);
+        }
+        let name = folder_name(name)?;
+        self.free_folder(parent, &name, Some(id))?;
+        let before = self.folders.clone();
+        if let Some(folder) = self.folders.get_mut(&id) {
+            folder.name = name;
+            folder.parent = parent;
+        }
+        self.follow(&before, None);
+        Ok(())
+    }
+
+    /// Removes a folder; what it held goes to the folder that held it.
+    pub fn remove_folder(&mut self, id: FolderId) -> Result<(), OrganisationError> {
+        let parent = self.made(id)?.parent;
+        // Nothing changes unless everything finds room.
+        let below: Vec<FolderId> = self
+            .folders
+            .values()
+            .filter(|folder| folder.parent == id)
+            .map(|folder| folder.id)
+            .collect();
+        for child in &below {
+            let name = &self.made(*child)?.name;
+            self.free_folder(parent, name, Some(id))?;
+        }
+        let held: Vec<u64> = self
+            .servers
+            .values()
+            .filter(|server| server.folder == id)
+            .map(|server| server.id)
+            .collect();
+        for server in held.iter().filter_map(|id| self.server(*id)) {
+            self.free_server(parent, &server.name, None)?;
+        }
+        let before = self.folders.clone();
+        for child in below {
+            if let Some(folder) = self.folders.get_mut(&child) {
+                folder.parent = parent;
+            }
+        }
+        for server in held {
+            if let Some(server) = self.servers.get_mut(&server) {
+                server.folder = parent;
+            }
+        }
+        for note in self.notes.values_mut() {
+            if note.folder == id {
+                note.folder = parent;
+            }
+        }
+        self.folders.remove(&id);
+        self.follow(&before, Some((id, parent)));
+        for rule in &mut self.rules {
+            if rule.folder == id {
+                rule.folder = parent;
+            }
+        }
+        // Filing at the top would file nothing.
+        self.rules.retain(|rule| rule.folder != FolderId::ROOT);
+        Ok(())
+    }
+
+    /// Rewrites the folders the views name, after the folders changed from
+    /// `before`; one removed is followed to where its content went.
+    fn follow(
+        &mut self,
+        before: &BTreeMap<FolderId, Folder>,
+        removed: Option<(FolderId, FolderId)>,
+    ) {
+        let folders = &self.folders;
+        let moved = |path: &str| {
+            let old = find_in(before, path).filter(|&folder| folder != FolderId::ROOT)?;
+            let now = match removed {
+                Some((gone, into)) if gone == old => into,
+                _ => old,
+            };
+            let new = path_of(folders, now);
+            // The top has no path to name.
+            (!new.is_empty() && new != path_of(before, old)).then_some(new)
+        };
+        for view in self.views.values_mut() {
+            view.query = query::retarget(&view.query, moved);
+        }
+    }
+
+    /// The saved searches, in the order they were made.
+    pub fn views(&self) -> impl Iterator<Item = &SmartView> {
+        self.views.values()
+    }
+
+    /// Saves a search under a name, in place of the view bearing it.
+    pub fn save_view(&mut self, name: &str, query: &str) -> Result<u64, OrganisationError> {
+        let (name, query) = (view_name(name)?, view_query(query)?);
+        let kept = self.views.values().find(|view| same(&view.name, &name));
+        let id = match kept {
+            Some(view) => view.id,
+            None => self.take_id(),
+        };
+        self.views.insert(id, SmartView { id, name, query });
+        Ok(id)
+    }
+
+    /// Removes a saved search.
+    pub fn remove_view(&mut self, id: u64) -> Result<(), OrganisationError> {
+        self.views
+            .remove(&id)
+            .map(|_| ())
+            .ok_or(OrganisationError::NoSuchView)
+    }
+
+    /// The tags of a folder; the root has none.
+    pub fn folder_tags(&self, folder: FolderId) -> Option<&[String]> {
+        if folder == FolderId::UNSORTED {
+            return Some(&self.unsorted_tags);
+        }
+        self.folders
+            .get(&folder)
+            .map(|folder| folder.tags.as_slice())
+    }
+
+    /// Replaces the tags everything in a folder carries.
+    pub fn set_folder_tags(
+        &mut self,
+        folder: FolderId,
+        written: &[String],
+    ) -> Result<(), OrganisationError> {
+        let tags = tags(written)?;
+        if folder == FolderId::UNSORTED {
+            self.unsorted_tags = tags;
+            return Ok(());
+        }
+        self.made(folder)?;
+        if let Some(folder) = self.folders.get_mut(&folder) {
+            folder.tags = tags;
+        }
+        Ok(())
+    }
+
+    /// The settings of a folder; the root has none.
+    pub fn folder_settings(&self, folder: FolderId) -> Option<&ServerSettings> {
+        if folder == FolderId::UNSORTED {
+            return Some(&self.unsorted);
+        }
+        self.folders.get(&folder).map(|folder| &folder.settings)
+    }
+
+    /// Sets what the content of a folder inherits.
+    pub fn set_folder_settings(
+        &mut self,
+        folder: FolderId,
+        settings: ServerSettings,
+    ) -> Result<(), OrganisationError> {
+        settings.validate()?;
+        if folder == FolderId::UNSORTED {
+            self.unsorted = settings;
+            return Ok(());
+        }
+        self.made(folder)?;
+        if let Some(folder) = self.folders.get_mut(&folder) {
+            folder.settings = settings;
+        }
+        Ok(())
+    }
+
+    /// A server as it will be kept, once checked.
+    fn checked(&self, new: NewServer, id: u64) -> Result<ManualServer, OrganisationError> {
+        let name = server_name(&new.name)?;
+        let address = match &new.link {
+            Some(_) => String::new(),
+            None => address(&new.address)?,
+        };
+        self.holds_manual(new.folder)?;
+        new.settings.validate()?;
+        self.free_server(new.folder, &name, Some(id))?;
+        Ok(ManualServer {
+            id,
+            name,
+            address,
+            link: new.link,
+            folder: new.folder,
+            tags: tags(&new.tags)?,
+            settings: new.settings,
+        })
+    }
+
+    /// Adds a server, and gives what designates it.
+    pub fn add_server(&mut self, new: NewServer) -> Result<u64, OrganisationError> {
+        let id = self.next_id;
+        let server = self.checked(new, id)?;
+        self.take_id();
+        self.servers.insert(id, server);
+        Ok(id)
+    }
+
+    /// Saves a server anew.
+    pub fn update_server(&mut self, id: u64, new: NewServer) -> Result<(), OrganisationError> {
+        if !self.servers.contains_key(&id) {
+            return Err(OrganisationError::NoSuchServer);
+        }
+        let server = self.checked(new, id)?;
+        self.servers.insert(id, server);
+        Ok(())
+    }
+
+    /// Removes a server. Where it was a jump host, its address is written
+    /// instead, so that the way stays.
+    pub fn remove_server(&mut self, id: u64) -> Result<(), OrganisationError> {
+        let removed = self
+            .servers
+            .remove(&id)
+            .ok_or(OrganisationError::NoSuchServer)?;
+        self.refused.retain(|refused| refused.server != id);
+        let gone = ServerId::Manual(id);
+        self.each_jump(|jump| {
+            let Jump::Server { server, user, port } = jump else {
+                return;
+            };
+            if *server != gone {
+                return;
+            }
+            let host = removed.link.as_deref().unwrap_or(&removed.address);
+            let port = port.or(removed.settings.port);
+            let mut written = match port {
+                Some(port) if host.contains(':') => format!("[{host}]:{port}"),
+                Some(port) => format!("{host}:{port}"),
+                None => host.to_owned(),
+            };
+            if let Some(user) = user.as_ref().or(removed.settings.user.as_ref()) {
+                written = format!("{user}@{written}");
+            }
+            *jump = Jump::Written(written);
+        });
+        Ok(())
+    }
+
+    /// Visits every jump host written in a setting.
+    pub(super) fn each_jump(&mut self, mut visit: impl FnMut(&mut Jump)) {
+        let folders = self.folders.values_mut().map(|folder| &mut folder.settings);
+        let servers = self.servers.values_mut().map(|server| &mut server.settings);
+        let notes = self.notes.values_mut().map(|note| &mut note.settings);
+        std::iter::once(&mut self.unsorted)
+            .chain(folders)
+            .chain(servers)
+            .chain(notes)
+            .flat_map(|settings| settings.jumps.iter_mut().flatten())
+            .for_each(&mut visit);
+    }
+
+    /// The note of a discovered server, made if there is none.
+    fn noted(&mut self, name: &str) -> &mut Note {
+        self.notes.entry(key(name)).or_insert_with(|| Note {
+            name: name.to_owned(),
+            folder: FolderId::UNSORTED,
+            tags: Vec::new(),
+            aliases: Vec::new(),
+            link: None,
+            merged: false,
+            settings: ServerSettings::default(),
+        })
+    }
+
+    /// Applies a change to several servers, all of them or none.
+    fn together(
+        &mut self,
+        servers: &[ServerId],
+        mut change: impl FnMut(&mut Self, &ServerId) -> Result<(), OrganisationError>,
+    ) -> Result<(), OrganisationError> {
+        let mut changed = self.clone();
+        for server in servers {
+            change(&mut changed, server)?;
+        }
+        *self = changed;
+        Ok(())
+    }
+
+    /// Puts servers in a folder.
+    pub fn place(
+        &mut self,
+        servers: &[ServerId],
+        folder: FolderId,
+    ) -> Result<(), OrganisationError> {
+        self.exists(folder)?;
+        self.together(servers, |organisation, server| match server {
+            ServerId::Manual(id) => {
+                organisation.holds_manual(folder)?;
+                let name = organisation
+                    .server(*id)
+                    .ok_or(OrganisationError::NoSuchServer)?
+                    .name
+                    .clone();
+                organisation.free_server(folder, &name, Some(*id))?;
+                if let Some(server) = organisation.servers.get_mut(id) {
+                    server.folder = folder;
+                }
+                Ok(())
+            }
+            ServerId::Discovered(name) => {
+                organisation.noted(name).folder = folder;
+                Ok(())
+            }
+        })
+    }
+
+    /// The tags the user gave a server.
+    fn tags_of(&mut self, server: &ServerId) -> Result<&mut Vec<String>, OrganisationError> {
+        match server {
+            ServerId::Manual(id) => self
+                .servers
+                .get_mut(id)
+                .map(|server| &mut server.tags)
+                .ok_or(OrganisationError::NoSuchServer),
+            ServerId::Discovered(name) => Ok(&mut self.noted(name).tags),
+        }
+    }
+
+    /// Replaces the tags the user gave a server.
+    pub fn set_tags(
+        &mut self,
+        server: &ServerId,
+        written: &[String],
+    ) -> Result<(), OrganisationError> {
+        let tags = tags(written)?;
+        *self.tags_of(server)? = tags;
+        Ok(())
+    }
+
+    /// Puts a tag on servers.
+    pub fn add_tag(&mut self, servers: &[ServerId], tag: &str) -> Result<(), OrganisationError> {
+        self.together(servers, |organisation, server| {
+            let held = organisation.tags_of(server)?;
+            let mut all = held.clone();
+            all.push(tag.to_owned());
+            *held = tags(&all)?;
+            Ok(())
+        })
+    }
+
+    /// Takes a tag off servers.
+    pub fn remove_tag(&mut self, servers: &[ServerId], tag: &str) -> Result<(), OrganisationError> {
+        self.together(servers, |organisation, server| {
+            organisation
+                .tags_of(server)?
+                .retain(|held| !same(held, tag.trim()));
+            Ok(())
+        })
+    }
+
+    /// Sets the settings of a server.
+    pub fn set_settings(
+        &mut self,
+        server: &ServerId,
+        settings: ServerSettings,
+    ) -> Result<(), OrganisationError> {
+        settings.validate()?;
+        match server {
+            ServerId::Manual(id) => {
+                self.servers
+                    .get_mut(id)
+                    .ok_or(OrganisationError::NoSuchServer)?
+                    .settings = settings;
+            }
+            ServerId::Discovered(name) => self.noted(name).settings = settings,
+        }
+        Ok(())
+    }
+
+    /// The filing rules, in the order they are tried.
+    pub fn rules(&self) -> &[FilingRule] {
+        &self.rules
+    }
+
+    /// Adds a rule filing into a folder of the user, tried after the others.
+    pub fn add_rule(
+        &mut self,
+        criterion: Criterion,
+        folder: FolderId,
+    ) -> Result<u64, OrganisationError> {
+        let criterion = criterion.checked()?;
+        self.made(folder)?;
+        let id = self.take_id();
+        self.rules.push(FilingRule {
+            id,
+            folder,
+            criterion,
+        });
+        Ok(id)
+    }
+
+    fn rule_rank(&self, id: u64) -> Result<usize, OrganisationError> {
+        self.rules
+            .iter()
+            .position(|rule| rule.id == id)
+            .ok_or(OrganisationError::NoSuchRule)
+    }
+
+    /// Changes what a rule says, leaving it where it stands.
+    pub fn update_rule(
+        &mut self,
+        id: u64,
+        criterion: Criterion,
+        folder: FolderId,
+    ) -> Result<(), OrganisationError> {
+        let rank = self.rule_rank(id)?;
+        let criterion = criterion.checked()?;
+        self.made(folder)?;
+        if let Some(rule) = self.rules.get_mut(rank) {
+            *rule = FilingRule {
+                id,
+                folder,
+                criterion,
+            };
+        }
+        Ok(())
+    }
+
+    /// Refuses rules that are gone.
+    fn all_rules(&self, ids: &[u64]) -> Result<(), OrganisationError> {
+        ids.iter()
+            .try_for_each(|&id| self.rule_rank(id).map(|_| ()))
+    }
+
+    /// Tries rules before the ones preceding them, their order kept among
+    /// themselves.
+    pub fn raise_rules(&mut self, ids: &[u64]) -> Result<(), OrganisationError> {
+        self.all_rules(ids)?;
+        for rank in 1..self.rules.len() {
+            if ids.contains(&self.rules[rank].id) && !ids.contains(&self.rules[rank - 1].id) {
+                self.rules.swap(rank - 1, rank);
+            }
+        }
+        Ok(())
+    }
+
+    /// Tries rules after the ones following them.
+    pub fn lower_rules(&mut self, ids: &[u64]) -> Result<(), OrganisationError> {
+        self.all_rules(ids)?;
+        for rank in (1..self.rules.len()).rev() {
+            if ids.contains(&self.rules[rank - 1].id) && !ids.contains(&self.rules[rank].id) {
+                self.rules.swap(rank - 1, rank);
+            }
+        }
+        Ok(())
+    }
+
+    /// Removes rules; what they filed stays.
+    pub fn remove_rules(&mut self, ids: &[u64]) -> Result<(), OrganisationError> {
+        self.all_rules(ids)?;
+        self.rules.retain(|rule| !ids.contains(&rule.id));
+        Ok(())
+    }
+
+    /// Places a discovered server where the first rule fitting it says.
+    fn file(&mut self, name: &str, groups: &[String]) -> bool {
+        let fitting = self
+            .rules
+            .iter()
+            .find(|rule| rule.criterion.fits(name, groups));
+        let Some(folder) = fitting.map(|rule| rule.folder) else {
+            return false;
+        };
+        self.noted(name).folder = folder;
+        true
+    }
+
+    /// Files the servers a discovery just added. One the user already noted
+    /// something of keeps its place.
+    pub fn file_arrivals(&mut self, inventory: &Inventory, added: &[String]) {
+        let added: BTreeSet<&str> = added.iter().map(String::as_str).collect();
+        for server in inventory.servers() {
+            if added.contains(server.name.as_str()) && self.note(&server.name).is_none() {
+                self.file(&server.name, &server.groups);
+            }
+        }
+    }
+
+    /// Files at once the servers still waiting that a rule just saved fits,
+    /// each where the first rule fitting it says, and says how many moved.
+    pub(crate) fn file_matching<'a>(
+        &mut self,
+        rule: u64,
+        waiting: impl Iterator<Item = (&'a str, &'a [String])>,
+    ) -> usize {
+        let Some(criterion) = self
+            .rules
+            .iter()
+            .find(|held| held.id == rule)
+            .map(|held| held.criterion.clone())
+        else {
+            return 0;
+        };
+        waiting
+            .filter(|(name, groups)| criterion.fits(name, groups) && self.file(name, groups))
+            .count()
+    }
+
+    /// Files every discovered server still waiting, and says how many moved.
+    pub fn file_unsorted(&mut self, inventory: &Inventory) -> usize {
+        inventory
+            .servers()
+            .iter()
+            .filter(|server| {
+                self.note(&server.name)
+                    .is_none_or(|note| note.folder == FolderId::UNSORTED)
+                    && self.file(&server.name, &server.groups)
+            })
+            .count()
+    }
+
+    /// The manual servers naming a discovered one, by its full name or by its
+    /// short name when it alone bears it; `host` says where the SSH
+    /// configuration places a linked server. A discovered server is merged once.
+    pub fn duplicates(
+        &self,
+        inventory: &Inventory,
+        host: impl Fn(&str) -> Option<String>,
+    ) -> Vec<Duplicate> {
+        let mut full = BTreeMap::new();
+        // The full name of a short one, unless several bear it.
+        let mut short: BTreeMap<String, Option<&str>> = BTreeMap::new();
+        for server in inventory.servers() {
+            let name = key(&server.name);
+            if let Some((first, _)) = name.split_once('.') {
+                short
+                    .entry(first.to_owned())
+                    .and_modify(|only| *only = None)
+                    .or_insert(Some(&server.name));
+            }
+            full.insert(name, server.name.as_str());
+        }
+        self.servers
+            .values()
+            .filter_map(|server| {
+                let address = match &server.link {
+                    Some(link) => host(link)?,
+                    None => server.address.clone(),
+                };
+                let address = key(address.trim_end_matches('.'));
+                let found = full
+                    .get(&address)
+                    .copied()
+                    .or_else(|| short.get(&address).copied().flatten())?;
+                let merged = self.note(found).is_some_and(|note| note.merged);
+                let refused = self
+                    .refused
+                    .iter()
+                    .any(|refused| refused.server == server.id && same(&refused.discovered, found));
+                (!merged && !refused).then(|| Duplicate {
+                    manual: server.id,
+                    discovered: found.to_owned(),
+                })
+            })
+            .collect()
+    }
+
+    /// Keeps two servers apart: they are not proposed again.
+    pub fn refuse_merge(&mut self, manual: u64, discovered: &str) -> Result<(), OrganisationError> {
+        if !self.servers.contains_key(&manual) {
+            return Err(OrganisationError::NoSuchServer);
+        }
+        self.refused.push(Refused {
+            server: manual,
+            discovered: discovered.to_owned(),
+        });
+        Ok(())
+    }
+
+    /// Merges a manual server into a discovered one: it takes the folder, the
+    /// tags, the settings and the SSH link of the manual server, and answers to
+    /// its name too. Where the manual server was a jump host, the discovered
+    /// one now is.
+    pub fn merge(&mut self, manual: u64, discovered: &str) -> Result<(), OrganisationError> {
+        let server = self
+            .servers
+            .remove(&manual)
+            .ok_or(OrganisationError::NoSuchServer)?;
+        self.refused.retain(|refused| refused.server != manual);
+        let note = self.noted(discovered);
+        note.folder = server.folder;
+        note.tags.extend(server.tags);
+        let mut seen = BTreeSet::new();
+        note.tags.retain(|tag| seen.insert(tag.to_lowercase()));
+        note.tags.sort_by_key(|tag| tag.to_lowercase());
+        note.settings = server.settings.over(&note.settings);
+        if !same(&server.name, discovered) {
+            note.aliases.push(server.name);
+        }
+        note.link = server.link.or(note.link.take());
+        note.merged = true;
+        let gone = ServerId::Manual(manual);
+        let now = ServerId::Discovered(discovered.to_owned());
+        self.each_jump(|jump| {
+            if let Jump::Server { server, .. } = jump
+                && *server == gone
+            {
+                *server = now.clone();
+            }
+        });
+        Ok(())
+    }
+
+    /// Drops what was noted of discovered servers the inventory forgot.
+    pub fn forget(&mut self, names: &[String]) {
+        for name in names {
+            self.notes.remove(&key(name));
+        }
+    }
+}

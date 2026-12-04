@@ -1,0 +1,40 @@
+# The few object classes and attributes of FreeIPA that a discovery reads, under
+# the identifiers reserved for examples (RFC 5612). Not those of FreeIPA.
+attributetype ( 1.3.6.1.4.1.32473.1.1 NAME 'fqdn'
+    EQUALITY caseIgnoreMatch SYNTAX 1.3.6.1.4.1.1466.115.121.1.15 )
+attributetype ( 1.3.6.1.4.1.32473.1.2 NAME 'ipaSshPubKey'
+    EQUALITY caseExactMatch SYNTAX 1.3.6.1.4.1.1466.115.121.1.15 )
+attributetype ( 1.3.6.1.4.1.32473.1.3 NAME 'ipaEnabledFlag'
+    EQUALITY caseIgnoreMatch SYNTAX 1.3.6.1.4.1.1466.115.121.1.15 SINGLE-VALUE )
+attributetype ( 1.3.6.1.4.1.32473.1.4 NAME 'accessRuleType'
+    EQUALITY caseIgnoreMatch SYNTAX 1.3.6.1.4.1.1466.115.121.1.15 SINGLE-VALUE )
+attributetype ( 1.3.6.1.4.1.32473.1.5 NAME 'userCategory'
+    EQUALITY caseIgnoreMatch SYNTAX 1.3.6.1.4.1.1466.115.121.1.15 )
+attributetype ( 1.3.6.1.4.1.32473.1.6 NAME 'hostCategory'
+    EQUALITY caseIgnoreMatch SYNTAX 1.3.6.1.4.1.1466.115.121.1.15 )
+attributetype ( 1.3.6.1.4.1.32473.1.7 NAME 'serviceCategory'
+    EQUALITY caseIgnoreMatch SYNTAX 1.3.6.1.4.1.1466.115.121.1.15 )
+attributetype ( 1.3.6.1.4.1.32473.1.8 NAME 'memberUser'
+    EQUALITY distinguishedNameMatch SYNTAX 1.3.6.1.4.1.1466.115.121.1.12 )
+attributetype ( 1.3.6.1.4.1.32473.1.9 NAME 'memberHost'
+    EQUALITY distinguishedNameMatch SYNTAX 1.3.6.1.4.1.1466.115.121.1.12 )
+attributetype ( 1.3.6.1.4.1.32473.1.10 NAME 'memberService'
+    EQUALITY distinguishedNameMatch SYNTAX 1.3.6.1.4.1.1466.115.121.1.12 )
+attributetype ( 1.3.6.1.4.1.32473.1.11 NAME 'memberOf'
+    EQUALITY distinguishedNameMatch SYNTAX 1.3.6.1.4.1.1466.115.121.1.12 )
+
+objectclass ( 1.3.6.1.4.1.32473.2.1 NAME 'ipaHost' SUP top STRUCTURAL
+    MUST fqdn MAY ( ipaSshPubKey $ memberOf ) )
+objectclass ( 1.3.6.1.4.1.32473.2.2 NAME 'ipaHostGroup' SUP top STRUCTURAL
+    MUST cn MAY ( member $ memberOf ) )
+objectclass ( 1.3.6.1.4.1.32473.2.3 NAME 'ipaUserGroup' SUP top STRUCTURAL
+    MUST cn MAY ( member $ memberOf ) )
+objectclass ( 1.3.6.1.4.1.32473.2.4 NAME 'ipaMember' SUP top AUXILIARY
+    MAY memberOf )
+objectclass ( 1.3.6.1.4.1.32473.2.5 NAME 'ipaHBACRule' SUP top STRUCTURAL
+    MUST cn MAY ( ipaEnabledFlag $ accessRuleType $ userCategory $ hostCategory $
+    serviceCategory $ memberUser $ memberHost $ memberService ) )
+objectclass ( 1.3.6.1.4.1.32473.2.6 NAME 'ipaHBACService' SUP top STRUCTURAL
+    MUST cn MAY memberOf )
+objectclass ( 1.3.6.1.4.1.32473.2.7 NAME 'ipaHBACServiceGroup' SUP top STRUCTURAL
+    MUST cn MAY member )

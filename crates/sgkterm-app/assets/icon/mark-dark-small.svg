@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="34 89 361 361" role="img" aria-labelledby="title">
+  <title id="title">SGKterm — the mark without its prompt, for the smallest sizes</title>
+  <defs>
+    <linearGradient id="panel" x1="0" y1="1" x2="1" y2="0">
+      <stop stop-color="#101D35"/>
+      <stop offset="1" stop-color="#22495E"/>
+    </linearGradient>
+    <linearGradient id="fold" x1="0" y1="0.8" x2="1" y2="0.2">
+      <stop stop-color="#1676A5"/>
+      <stop offset="1" stop-color="#64C7DB"/>
+    </linearGradient>
+    <linearGradient id="upper" x1="0" y1="1" x2="1" y2="0">
+      <stop stop-color="#187EB3"/>
+      <stop offset="1" stop-color="#36D4BC"/>
+    </linearGradient>
+    <linearGradient id="tip" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#19A7AA"/>
+      <stop offset="1" stop-color="#51E0BB"/>
+    </linearGradient>
+    <linearGradient id="tail" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#2278AF"/>
+      <stop offset="1" stop-color="#125280"/>
+    </linearGradient>
+    <linearGradient id="lower" x1="0" y1="1" x2="1" y2="0.4">
+      <stop stop-color="#27A7D6"/>
+      <stop offset="1" stop-color="#176395"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#panel)" d="m144 221 53-30 162 92v75l-126 7-89-54z"/>
+  <path fill="url(#fold)" d="m70 180 70 19v107l-70-40z"/>
+  <path fill="url(#upper)" d="M70 180 216 95l57 32-168 98c-24 14-35 26-35 41z"/>
+  <path fill="url(#tip)" d="m228 169 59-34 72 41v67z"/>
+  <path fill="url(#tail)" d="M70 301 197 375l-53 31-74-43z"/>
+  <path fill="url(#lower)" d="M359 283v75l-143 86-60-34 170-101c15-9 26-17 33-26z"/>
+</svg>

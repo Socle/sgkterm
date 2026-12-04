@@ -1,0 +1,33 @@
+# Prepares versions and release notes. Nothing is signed nor published here.
+#
+# Needs the organisation and repository setting "Allow GitHub Actions to create
+# and approve pull requests", then the repository variable
+# RELEASE_PLEASE_ENABLED set to true.
+#
+# The release pull request opens as a draft: marking it ready for review runs
+# the CI, which a pull request opened with GITHUB_TOKEN would not trigger.
+name: release-please
+
+on:
+  push:
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: release-please
+
+jobs:
+  release-please:
+    if: vars.RELEASE_PLEASE_ENABLED == 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+    steps:
+      - uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
+        with:
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json

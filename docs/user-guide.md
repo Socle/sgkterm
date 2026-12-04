@@ -1,0 +1,181 @@
+# SGKterm user guide
+
+SGKterm is an SSH client. It keeps your servers in one place and signs you in,
+with Kerberos if you have it.
+
+Shortcuts are written macOS / Linux. You can change them in *Shortcuts…*.
+A right click shows what you can do with almost anything.
+
+## Connect to a server
+
+1. Press ⌘N / Ctrl+Shift+N.
+2. Type `account@server`. Add `:port` if needed.
+3. Press Return.
+
+SGKterm tries your Kerberos ticket, then your SSH keys, then asks for a password.
+
+The first time, you may be asked to accept the server's key. If a known key has
+changed, SGKterm refuses to connect.
+
+SGKterm reads `~/.ssh/config` and never changes it. Some options are not
+supported, such as `ProxyCommand`.
+
+**It does not work?** Use *Diagnose Connection…* in the *Tools* menu. It shows
+each step. *Copy report* hides names and addresses; read it before you share it.
+
+## Keep your servers
+
+Press ⌘O / Ctrl+Shift+O to open the home page.
+
+- Add servers one by one, or use *Import…* (SSH config or CSV file).
+- Put them in folders and add tags.
+- Set the account, port or jump host on a folder: its servers use it.
+- Give a folder a warning colour, so you notice where you are.
+- Mark a server *sensitive* to be asked before acting on it with others.
+
+If you have a Kerberos ticket and a FreeIPA or Active Directory realm, SGKterm
+finds your servers by itself. New ones arrive in *Unsorted*.
+
+Press ⌘K / Ctrl+Shift+P to search everything: servers, commands, themes.
+
+## Passwords and tickets
+
+- **Ticket:** press ⇧⌘K / Ctrl+Shift+K to see it or get one.
+- **Vault:** it keeps passwords, encrypted. It opens only when you ask, and locks
+  on sleep or after 15 minutes without activity.
+- **Add a password by hand:** *Security* → *Vault…* → *Add a password…*.
+  To **log in** with it, write the server too, exactly as SGKterm connects to it
+  (name or address). With the server left empty, it only answers `sudo`, on every
+  server, and is never used to log in.
+- **A lost master password cannot be recovered.**
+
+## Kerberos configuration
+
+Only needed when this computer has no suitable `krb5.conf`. *Security* →
+*Kerberos configuration…* opens a text read before that of the computer, with
+templates for FreeIPA and Active Directory (replace the example names).
+
+- *Certificates…* adds the certificates of your realm: *Add* reads a file,
+  *Download* asks a FreeIPA server, *Read directory* uses your ticket. Compare
+  the fingerprint with the one your administrator gives, above all after a
+  download, which nothing protects. Write `@cert:name` in the text where a
+  certificate is meant.
+- A warning is shown before saving when the text names a file by its path, or
+  moves the ticket cache (`default_ccache_name`): terminals and other programs
+  do not read this text.
+- *The computer alone* leaves your text aside on this computer.
+- A configuration coming from another computer is not used until you open this
+  window and agree.
+
+## Work with terminals
+
+| To do this | macOS | Linux |
+|---|---|---|
+| New local terminal | ⌘T | Ctrl+Shift+T |
+| Split side by side | ⌘D | Ctrl+Shift+D |
+| Split top and bottom | ⇧⌘D | Ctrl+Shift+E |
+| Close a pane | ⌘W | Ctrl+Shift+W |
+| Search the output | ⌘F | Ctrl+Shift+F |
+| Open a link | ⌘-click | Ctrl-click |
+
+- **Type in several panes at once:** ⇧⌘I / Ctrl+Shift+I. Careful: passwords are
+  repeated too.
+- **Save a layout:** *Workspaces* (⇧⌘O / Ctrl+Shift+Alt+O).
+- **Reuse commands:** *Snippets* (⇧⌘S / Ctrl+Shift+S). Write `{{name}}` where a
+  value should be asked.
+- **Tunnels:** ⇧⌘T / Ctrl+Shift+Alt+T. None starts by itself.
+- **Run one command on many servers:** right click a folder or a tag, then
+  *Run a command*.
+
+## Files
+
+Press ⇧⌘F / Ctrl+Alt+Shift+F to see the files of the current server.
+
+- Drop files on the panel to send them.
+- Right click to fetch, send, rename, copy, delete or make a folder.
+- *Edit* opens a file in your editor and sends it back when you save.
+- **Deleting on a server is final.**
+
+You cannot drag files from SGKterm to your desktop. Use the fetch command.
+
+## Options for a server or a folder
+
+All are off until you set them.
+
+| Option | What it does |
+|---|---|
+| Commands on opening | Types your line when the session opens |
+| Offer the kept password at sudo and su | Proposes it; you confirm with ⌘↩ / Ctrl+↩. If the vault is locked, the same key offers to open it. If it holds none, a banner under the terminal says so. With synchronized panes, one ⌘↩ fills each with its own |
+| Resume in tmux on the server | Brings your session back when you reconnect |
+| Record the session in a file | Saves the output. It may contain secrets |
+| Proxy | Connects through a SOCKS 5 or HTTP proxy |
+
+To offer the password on **every** server, open *Security* → *Vault…* and tick
+*Offer at sudo and su on every server*. A server or folder set to *No* stays off.
+
+On Linux, if SGKterm says there is no window to choose files, install
+`xdg-desktop-portal` and the portal of your desktop, then log in again. For
+notifications, install `libnotify` (`libnotify-bin` on Debian and Ubuntu).
+
+## Use several computers
+
+*Synchronize Configuration…* copies your servers, snippets and settings, encrypted,
+through a folder you pick with *Choose…*. The vault goes only if you ask.
+Tickets never go.
+
+Pick a folder that another program keeps the same on your computers, for example
+a new *SGKterm* folder in iCloud Drive or Google Drive. SGKterm does not connect
+to these services itself.
+
+- Nothing happens until you run it, unless you tick *Synchronize
+  automatically*. Then your changes are sent within a few seconds, and changes
+  from another computer are taken when SGKterm starts. SGKterm tells you when
+  some are waiting.
+- Once it is on, *Synchronize Configuration…* says so. *Change…* picks another folder or
+  passphrase; *Turn off* stops it.
+- To change the passphrase, use *Change…*, type the new one twice and tick
+  *Replace what the folder holds*. Then do *Change…* on each other computer and
+  type the new passphrase (without ticking that box).
+- Choose a passphrase of at least 8 characters.
+- Changes are **not merged**. If both sides changed, you choose which one to keep.
+  The other is saved next to it.
+- Restart SGKterm after receiving files.
+
+## Settings
+
+Open the *SGKterm* menu and choose **Settings…**. **Highlighted words…** adds,
+changes or removes the words coloured in terminals. Nothing is written before
+**Save**. A new language applies after a restart.
+
+The window writes the file `settings.toml`, which you may also edit by hand:
+
+- macOS: `~/Library/Application Support/SGKterm`
+- Linux: `~/.config/sgkterm`
+
+```toml
+language = "en"        # "en", "fr" or "es"
+history_lines = 3000   # lines kept in each terminal
+notify_after = 30      # tell me when a command over 30 s ends
+
+[[highlight]]          # colour a word in the output
+text = "ERROR"
+colour = "red"
+```
+
+To be told when a long command ends, write a number of seconds in the settings.
+SGKterm then prepares each new bash or zsh terminal by itself, without showing
+anything and without changing a file. The bash that comes with macOS is too old
+for this: use zsh.
+
+While a command runs, its tab shows a turning sign and the name of the session
+(not with `tmux`). A tab you are not looking at shows `●` for new lines, `✓` or `✗` for a long
+command that ended. Clicking the notification opens that terminal. The Dock icon also
+bounces on macOS; on Ubuntu and KDE the icon is marked urgent. On servers,
+check that your rules allow the line SGKterm types: it is not shown, and bash
+removes it from its history.
+
+Themes are in the *View* menu. You can import iTerm2 themes.
+
+## More
+
+The [README](../README.md) has the exact rules and limits.

@@ -1,0 +1,48 @@
+[package]
+name = "sgkterm-core"
+description = "SGKterm domain logic, independent from any user interface"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+alacritty_terminal = "=0.26.0"
+argon2 = { version = "0.6", default-features = false, features = ["alloc", "zeroize"] }
+async-channel = "2"
+chacha20poly1305 = { version = "0.11", default-features = false, features = ["alloc", "zeroize"] }
+csv = "1"
+data-encoding = "2"
+futures-util = "0.3"
+getrandom = "0.4"
+hmac = "0.13"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif"] }
+libgssapi = "0.11"
+ldap3 = { version = "0.12.1", default-features = false, features = ["gssapi"] }
+plist = "1"
+portable-pty = "0.9"
+rand = "0.10"
+russh = "0.65.4"
+# Names of files as the server gives them, which need not be UTF-8.
+russh-sftp = { version = "4.0.0", features = ["raw-string"] }
+serde = { version = "1", features = ["derive"] }
+sha1 = "0.11"
+sha2 = "0.11"
+tokio = { version = "1", features = ["rt-multi-thread", "net", "time", "sync", "macros", "io-util", "fs"] }
+toml = "1"
+# To write the settings without losing what the user wrote around them.
+toml_edit = "0.25"
+sgkterm-dns = { path = "../sgkterm-dns" }
+sgkterm-krb5 = { path = "../sgkterm-krb5" }
+zeroize = "1"
+
+[dev-dependencies]
+rand = "0.10"
+tempfile = "3"
+# A clock the tests move, to wait without waiting.
+tokio = { version = "1", features = ["test-util"] }
+tokio-stream = { version = "0.1", features = ["net"] }

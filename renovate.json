@@ -1,0 +1,107 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "Renovate is the only dependency manager: Dependabot stays disabled.",
+  "extends": [
+    "config:best-practices",
+    "customManagers:dockerfileVersions",
+    "schedule:weekly"
+  ],
+  "minimumReleaseAge": "3 days",
+  "osvVulnerabilityAlerts": true,
+  "semanticCommits": "enabled",
+  "customManagers": [
+    {
+      "description": "Trivy image run by the scan script",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^scripts/scan\\.sh$/"
+      ],
+      "matchStrings": [
+        "image=(?<depName>[^:\\s]+):(?<currentValue>[^@\\s]+)@(?<currentDigest>sha256:[a-f0-9]{64})"
+      ],
+      "datasourceTemplate": "docker"
+    },
+    {
+      "description": "Archives fetched by scripts; their fingerprints are written by hand",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^scripts/build-kerberos\\.sh$/",
+        "/^scripts/fetch-sparkle\\.sh$/"
+      ],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>[a-z-]+) depName=(?<depName>\\S+) extractVersion=(?<extractVersion>\\S+)\\n[A-Z0-9_]+_VERSION=(?<currentValue>\\S+)"
+      ]
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "One request a week for all but major updates. The rules below set their own groups apart",
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "digest",
+        "pin",
+        "pinDigest"
+      ],
+      "groupName": "all non-major dependencies"
+    },
+    {
+      "description": "OpenSSL stays on its long term support release, 3.5",
+      "matchDepNames": [
+        "openssl/openssl"
+      ],
+      "allowedVersions": "<3.6"
+    },
+    {
+      "description": "Their fingerprints are written by hand: they must not hold other updates back",
+      "matchDepNames": [
+        "krb5/krb5",
+        "openssl/openssl"
+      ],
+      "groupName": "Embedded Kerberos sources"
+    },
+    {
+      "description": "Its fingerprint is written by hand: it must not hold other updates back",
+      "matchDepNames": [
+        "sparkle-project/Sparkle"
+      ],
+      "groupName": "Update engine"
+    },
+    {
+      "description": "The Rust version is written in rust-toolchain.toml and tools/dev.Dockerfile",
+      "matchDepNames": [
+        "rust"
+      ],
+      "groupName": "Rust toolchain"
+    },
+    {
+      "description": "GPUI follows the stable tags of the Zed repository; both crates move together",
+      "matchDepNames": [
+        "gpui",
+        "gpui_platform"
+      ],
+      "groupName": "GPUI"
+    },
+    {
+      "description": "Images built from tests/containers and tools, published nowhere",
+      "matchPackageNames": [
+        "sgkterm-dev",
+        "sgkterm-test-servers",
+        "sgkterm-test-el9",
+        "sgkterm-test-el8"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "Each Enterprise Linux server keeps its major version",
+      "matchFileNames": [
+        "tests/containers/el9.Dockerfile",
+        "tests/containers/el8.Dockerfile"
+      ],
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "enabled": false
+    }
+  ]
+}

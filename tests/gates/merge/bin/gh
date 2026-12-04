@@ -1,0 +1,13 @@
+#!/bin/sh
+# Stand-in for the GitHub CLI: serves a recorded pull request, records merges.
+case "$1 $2" in
+    "pr view") cat "$FAKE_PR" ;;
+    "pr merge")
+        shift 2
+        echo "$*" >>"$FAKE_MERGES"
+        ;;
+    *)
+        echo "unexpected gh call: $*" >&2
+        exit 99
+        ;;
+esac

@@ -1,0 +1,11 @@
+# Fixture: the licence gate must reject this workspace.
+[workspace]
+
+[package]
+name = "app-with-gpl-dependency"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+gpl-lib = { path = "../gpl-lib" }

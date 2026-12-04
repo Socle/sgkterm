@@ -1,0 +1,26 @@
+[package]
+name = "sgkterm-macos"
+description = "What SGKterm asks the system: Touch ID, sleep, secure input, file marks, updates"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+zeroize = "1"
+
+# The bus of a Linux desktop, which tells of sleep. The interface brings it
+# already.
+[target.'cfg(target_os = "linux")'.dependencies]
+zbus = "5"
+
+# The workspace forbids `unsafe`; calling the system needs it, here only.
+[lints.rust]
+unsafe_code = "allow"
+unsafe_op_in_unsafe_fn = "deny"
+missing_docs = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+undocumented_unsafe_blocks = "warn"

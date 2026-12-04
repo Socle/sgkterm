@@ -1,0 +1,53 @@
+# Dependency policy.
+
+[graph]
+all-features = true
+
+[advisories]
+yanked = "deny"
+
+[licenses]
+# Permissive or file-level copyleft only, never GPL nor AGPL.
+# Add a licence only when a dependency needs it, and say why next to it.
+allow = [
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    # Public domain dedication: tiny-keccak and hexf-parse, through GPUI.
+    "CC0-1.0",
+    "ISC",
+    "MIT",
+    "MPL-2.0",
+    # Unicode data tables: unicode-ident and the ICU4X crates.
+    "Unicode-3.0",
+    # Permissive: foldhash, slotmap and nanorand, through GPUI.
+    "Zlib",
+]
+unused-allowed-license = "allow"
+confidence-threshold = 0.9
+# The workspace's own crates are under MPL-2.0 (LICENSE) and not published.
+private = { ignore = true }
+
+[bans]
+# Two versions of a crate come from the trees of GPUI and russh, which only they
+# can bring together: listing them hid the warnings that call for something.
+multiple-versions = "allow"
+wildcards = "deny"
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+# GPUI, the repositories its own manifest pins, and the fixes listed
+# in the root Cargo.toml.
+allow-git = [
+    "https://github.com/zed-industries/zed",
+    "https://github.com/gfx-rs/wgpu",
+    "https://github.com/zed-industries/font-kit",
+    "https://github.com/zed-industries/khronos-egl",
+    "https://github.com/zed-industries/oo7",
+    "https://github.com/zed-industries/wasm_thread",
+    "https://github.com/zed-industries/xim-rs.git",
+    "https://github.com/smol-rs/async-task",
+]

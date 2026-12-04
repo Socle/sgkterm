@@ -1,0 +1,7 @@
+target/
+.DS_Store
+__pycache__/
+tests/containers/.state/
+tests/containers/freeipa/.state/
+.kerberos/
+.sparkle/

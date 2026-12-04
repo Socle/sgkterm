@@ -1,0 +1,50 @@
+# Installing FreeIPA takes minutes: only for a pull request that changes its
+# files or the code that talks to it, or on demand.
+name: FreeIPA
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - tests/containers/freeipa/**
+      # What signs in to the realm, reads its directory and trusts its keys.
+      - crates/sgkterm-core/Cargo.toml
+      - crates/sgkterm-core/src/discovery/**
+      - crates/sgkterm-core/src/kerberos.rs
+      - crates/sgkterm-core/src/ssh/client.rs
+      - crates/sgkterm-core/src/ssh/kerberos.rs
+      - crates/sgkterm-core/tests/freeipa.rs
+      - crates/sgkterm-core/tests/support/**
+      - crates/sgkterm-krb5/**
+      - crates/sgkterm-dns/**
+      - .github/workflows/freeipa.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: freeipa-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  freeipa:
+    name: FreeIPA
+    runs-on: ubuntu-26.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/ci-tools
+          key: ci-tools-${{ runner.os }}-${{ hashFiles('tools/dev.Dockerfile', 'rust-toolchain.toml') }}
+      - name: Install the toolchain
+        run: |
+          scripts/install-ci-tools.sh "$HOME/ci-tools"
+          echo "$HOME/ci-tools/bin" >>"$GITHUB_PATH"
+      - name: Name the test server
+        run: echo "127.0.0.1 web1.ipa.sgkterm.test" | sudo tee -a /etc/hosts
+      - name: Test FreeIPA
+        run: tests/containers/freeipa/test.sh

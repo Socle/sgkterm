@@ -1,0 +1,15 @@
+# Debian and Ubuntu packages needed to build SGKterm on Linux: the user
+# interface, Kerberos with the PKINIT plugin that one-time codes need, and
+# libclang, which reads the headers of Kerberos.
+# Read by tools/dev.Dockerfile and scripts/install-ci-tools.sh.
+libfontconfig-dev
+libfreetype-dev
+krb5-pkinit
+libclang-dev
+libkrb5-dev
+libwayland-dev
+libx11-xcb-dev
+libxcb1-dev
+libxkbcommon-dev
+libxkbcommon-x11-dev
+pkg-config

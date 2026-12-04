@@ -1,0 +1,11 @@
+# Fixture: the core independence gate must reject this crate.
+[workspace]
+
+[package]
+name = "core-with-ui"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+gpui = { path = "../gpui" }

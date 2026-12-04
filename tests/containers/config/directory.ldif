@@ -1,0 +1,147 @@
+# The directory of the test realm: alice may open the web servers, nothing else.
+dn: dc=sgkterm,dc=test
+objectClass: organization
+objectClass: dcObject
+dc: sgkterm
+o: SGKterm test
+
+dn: cn=accounts,dc=sgkterm,dc=test
+objectClass: organizationalRole
+cn: accounts
+
+dn: cn=users,cn=accounts,dc=sgkterm,dc=test
+objectClass: organizationalRole
+cn: users
+
+dn: cn=groups,cn=accounts,dc=sgkterm,dc=test
+objectClass: organizationalRole
+cn: groups
+
+dn: cn=computers,cn=accounts,dc=sgkterm,dc=test
+objectClass: organizationalRole
+cn: computers
+
+dn: cn=hostgroups,cn=accounts,dc=sgkterm,dc=test
+objectClass: organizationalRole
+cn: hostgroups
+
+dn: cn=hbac,dc=sgkterm,dc=test
+objectClass: organizationalRole
+cn: hbac
+
+dn: cn=hbacservices,cn=hbac,dc=sgkterm,dc=test
+objectClass: organizationalRole
+cn: hbacservices
+
+dn: cn=hbacservicegroups,cn=hbac,dc=sgkterm,dc=test
+objectClass: organizationalRole
+cn: hbacservicegroups
+
+dn: uid=alice,cn=users,cn=accounts,dc=sgkterm,dc=test
+objectClass: account
+objectClass: posixAccount
+objectClass: ipaMember
+uid: alice
+cn: alice
+uidNumber: 1000
+gidNumber: 1000
+homeDirectory: /home/alice
+memberOf: cn=admins,cn=groups,cn=accounts,dc=sgkterm,dc=test
+
+dn: cn=admins,cn=groups,cn=accounts,dc=sgkterm,dc=test
+objectClass: ipaUserGroup
+cn: admins
+member: uid=alice,cn=users,cn=accounts,dc=sgkterm,dc=test
+
+dn: uid=bob,cn=users,cn=accounts,dc=sgkterm,dc=test
+objectClass: account
+objectClass: posixAccount
+objectClass: ipaMember
+uid: bob
+cn: bob
+uidNumber: 1001
+gidNumber: 1001
+homeDirectory: /home/bob
+memberOf: cn=guests,cn=groups,cn=accounts,dc=sgkterm,dc=test
+
+dn: cn=guests,cn=groups,cn=accounts,dc=sgkterm,dc=test
+objectClass: ipaUserGroup
+cn: guests
+member: uid=bob,cn=users,cn=accounts,dc=sgkterm,dc=test
+
+dn: fqdn=localhost,cn=computers,cn=accounts,dc=sgkterm,dc=test
+objectClass: ipaHost
+fqdn: localhost
+memberOf: cn=web,cn=hostgroups,cn=accounts,dc=sgkterm,dc=test
+
+dn: fqdn=inner.sgkterm.test,cn=computers,cn=accounts,dc=sgkterm,dc=test
+objectClass: ipaHost
+fqdn: inner.sgkterm.test
+memberOf: cn=web,cn=hostgroups,cn=accounts,dc=sgkterm,dc=test
+
+dn: fqdn=el9.sgkterm.test,cn=computers,cn=accounts,dc=sgkterm,dc=test
+objectClass: ipaHost
+fqdn: el9.sgkterm.test
+memberOf: cn=databases,cn=hostgroups,cn=accounts,dc=sgkterm,dc=test
+
+dn: fqdn=db1.sgkterm.test,cn=computers,cn=accounts,dc=sgkterm,dc=test
+objectClass: ipaHost
+fqdn: db1.sgkterm.test
+memberOf: cn=databases,cn=hostgroups,cn=accounts,dc=sgkterm,dc=test
+
+dn: cn=web,cn=hostgroups,cn=accounts,dc=sgkterm,dc=test
+objectClass: ipaHostGroup
+cn: web
+member: fqdn=localhost,cn=computers,cn=accounts,dc=sgkterm,dc=test
+member: fqdn=inner.sgkterm.test,cn=computers,cn=accounts,dc=sgkterm,dc=test
+
+dn: cn=databases,cn=hostgroups,cn=accounts,dc=sgkterm,dc=test
+objectClass: ipaHostGroup
+cn: databases
+member: fqdn=el9.sgkterm.test,cn=computers,cn=accounts,dc=sgkterm,dc=test
+member: fqdn=db1.sgkterm.test,cn=computers,cn=accounts,dc=sgkterm,dc=test
+
+dn: cn=sshd,cn=hbacservices,cn=hbac,dc=sgkterm,dc=test
+objectClass: ipaHBACService
+cn: sshd
+
+dn: cn=sudo,cn=hbacservicegroups,cn=hbac,dc=sgkterm,dc=test
+objectClass: ipaHBACServiceGroup
+cn: sudo
+
+dn: cn=web_admins,cn=hbac,dc=sgkterm,dc=test
+objectClass: ipaHBACRule
+cn: web_admins
+ipaEnabledFlag: TRUE
+accessRuleType: allow
+memberUser: cn=admins,cn=groups,cn=accounts,dc=sgkterm,dc=test
+memberHost: cn=web,cn=hostgroups,cn=accounts,dc=sgkterm,dc=test
+memberService: cn=sshd,cn=hbacservices,cn=hbac,dc=sgkterm,dc=test
+
+dn: cn=allow_all,cn=hbac,dc=sgkterm,dc=test
+objectClass: ipaHBACRule
+cn: allow_all
+ipaEnabledFlag: FALSE
+accessRuleType: allow
+userCategory: all
+hostCategory: all
+serviceCategory: all
+
+# The authorities of the realm, where FreeIPA publishes them.
+dn: cn=etc,dc=sgkterm,dc=test
+objectClass: organizationalRole
+cn: etc
+
+dn: cn=ipa,cn=etc,dc=sgkterm,dc=test
+objectClass: organizationalRole
+cn: ipa
+
+dn: cn=certificates,cn=ipa,cn=etc,dc=sgkterm,dc=test
+objectClass: organizationalRole
+cn: certificates
+
+dn: cn=SGKTERM.TEST IPA CA,cn=certificates,cn=ipa,cn=etc,dc=sgkterm,dc=test
+objectClass: organizationalRole
+objectClass: pkiCA
+cn: SGKTERM.TEST IPA CA
+cACertificate;binary:: MIIBfjCCASSgAwIBAgIULmlgm8aKAnDdj7F0xXs3dehZyf8wCgYIKoZIzj0EAwIwJDEiMCAGA1UEAwwZc2drdGVybS10ZXN0LWRpcmVjdG9yeS1jYTAgFw0yNjEyMDMyMTE3MTNaGA8yMTI2MTEwOTIxMTcxM1owJDEiMCAGA1UEAwwZc2drdGVybS10ZXN0LWRpcmVjdG9yeS1jYTBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABK9lMDC8RsSXaNESh1EJFNCRJ4dUc0y2j7ld3cs1o62Kp1avMPllYHY1OyPku3aXjYyStkshrlf4JAj6tWTchpqjMjAwMB0GA1UdDgQWBBRM9YO9Awsuj6VM3vT2AC6/eSpjHzAPBgNVHRMBAf8EBTADAQH/MAoGCCqGSM49BAMCA0gAMEUCIQCSEkJzOMOSO/8kef4bc+sgS+5D0tpz1KHHLsGgU9YHtwIgRL+w4VLRSXhBDZUT9FHaUhv4b3p6GNErc9RBsO3fPWU=

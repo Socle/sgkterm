@@ -1,0 +1,24 @@
+[package]
+name = "sgkterm-krb5"
+description = "The calls of SGKterm to MIT Kerberos"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+zeroize = "1"
+
+[build-dependencies]
+bindgen = { version = "0.71", default-features = false, features = ["runtime"] }
+
+# The workspace forbids `unsafe`; calling the C library needs it, here only.
+[lints.rust]
+unsafe_code = "allow"
+unsafe_op_in_unsafe_fn = "deny"
+missing_docs = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+undocumented_unsafe_blocks = "warn"

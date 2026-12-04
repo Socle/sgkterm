@@ -1,0 +1,5 @@
+# Keep this version in step with tools/dev.Dockerfile.
+[toolchain]
+channel = "1.100.0"
+components = ["rustfmt", "clippy"]
+profile = "minimal"

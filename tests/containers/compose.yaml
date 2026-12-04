@@ -1,0 +1,232 @@
+# Disposable test realm SGKTERM.TEST. Use up.sh, down.sh and test.sh.
+name: sgkterm-test
+
+x-image: &image
+  image: sgkterm-test-servers
+  pull_policy: never
+
+x-sshd: &sshd
+  <<: *image
+  command: [/scripts/sshd.sh]
+  depends_on:
+    kdc:
+      condition: service_healthy
+  healthcheck:
+    test: [CMD-SHELL, "ssh-keyscan -T 2 -p 2222 localhost 2>/dev/null | grep -q ssh-"]
+    interval: 1s
+    retries: 60
+
+services:
+  kdc:
+    <<: *image
+    build: .
+    pull_policy: build
+    command: [/scripts/kdc.sh]
+    hostname: kdc.sgkterm.test
+    environment: [ALICE_PASSWORD, BOB_PASSWORD]
+    volumes: [keytabs:/keytabs]
+    ports:
+      - "127.0.0.1:${KDC_PORT:-18088}:8088/tcp"
+      - "127.0.0.1:${KDC_PORT:-18088}:8088/udp"
+    networks:
+      front:
+        aliases: [kdc.sgkterm.test]
+      back:
+        aliases: [kdc.sgkterm.test]
+    healthcheck:
+      test: [CMD-SHELL, 'echo "$$ALICE_PASSWORD" | kinit -c MEMORY: alice']
+      interval: 1s
+      retries: 60
+
+  bastion:
+    <<: *sshd
+    hostname: bastion.sgkterm.test
+    environment:
+      SERVER: bastion
+      AUTHORIZED_KEYS:
+    volumes: ["keytabs:/keytabs:ro", "shared:/shared"]
+    ports: ["127.0.0.1:${BASTION_PORT:-18022}:2222"]
+    networks:
+      front:
+        aliases: [bastion.sgkterm.test]
+      back:
+
+  # Reachable only through the bastion.
+  inner:
+    <<: *sshd
+    hostname: inner.sgkterm.test
+    environment:
+      SERVER: inner
+      AUTHORIZED_KEYS:
+    volumes: ["keytabs:/keytabs:ro", "shared:/shared"]
+    networks:
+      back:
+        aliases: [inner.sgkterm.test]
+
+  el9:
+    <<: *sshd
+    image: sgkterm-test-el9
+    pull_policy: build
+    build:
+      context: .
+      dockerfile: el9.Dockerfile
+    hostname: el9.sgkterm.test
+    environment:
+      SERVER: el9
+      AUTHORIZED_KEYS:
+    volumes: ["keytabs:/keytabs:ro", "shared:/shared"]
+    ports: ["127.0.0.1:${EL9_PORT:-18023}:2222"]
+    networks:
+      front:
+        aliases: [el9.sgkterm.test]
+
+  el8:
+    <<: *sshd
+    image: sgkterm-test-el8
+    pull_policy: build
+    build:
+      context: .
+      dockerfile: el8.Dockerfile
+    hostname: el8.sgkterm.test
+    environment:
+      SERVER: el8
+      AUTHORIZED_KEYS:
+    volumes: ["keytabs:/keytabs:ro", "shared:/shared"]
+    ports: ["127.0.0.1:${EL8_PORT:-18025}:2222"]
+    networks:
+      front:
+        aliases: [el8.sgkterm.test]
+
+  # The only server accepting passwords, which sshd can only check as root.
+  password:
+    <<: *image
+    user: root
+    command: [/scripts/password-sshd.sh]
+    hostname: password.sgkterm.test
+    environment: [SSH_PASSWORD]
+    volumes: ["shared:/shared"]
+    ports: ["127.0.0.1:${PASSWORD_PORT:-18024}:2222"]
+    healthcheck:
+      test: [CMD-SHELL, "ssh-keyscan -T 2 -p 2222 localhost 2>/dev/null | grep -q ssh-"]
+      interval: 1s
+      retries: 60
+    # Built with the image of the other servers.
+    depends_on:
+      kdc:
+        condition: service_healthy
+    networks:
+      front:
+        aliases: [password.sgkterm.test]
+
+  # Independent proxies: HTTP without account, SOCKS 5 with one.
+  http-proxy:
+    <<: *image
+    command: [tinyproxy, -d, -c, /etc/sgkterm/tinyproxy.conf]
+    ports: ["127.0.0.1:${HTTP_PROXY_PORT:-18128}:3128"]
+    depends_on:
+      kdc:
+        condition: service_healthy
+    networks:
+      front:
+
+  socks-proxy:
+    <<: *image
+    command: [sh, -c, 'exec microsocks -p 1080 -u alice -P "$$SSH_PASSWORD"']
+    environment: [SSH_PASSWORD]
+    ports: ["127.0.0.1:${SOCKS_PROXY_PORT:-18108}:1080"]
+    depends_on:
+      kdc:
+        condition: service_healthy
+    networks:
+      front:
+
+  # Entries shaped as those of FreeIPA, opened with a ticket of the realm.
+  ldap:
+    <<: *image
+    image: sgkterm-test-ldap
+    pull_policy: build
+    build:
+      context: .
+      dockerfile: ldap.Dockerfile
+    command: [/scripts/ldap.sh]
+    hostname: ldap.sgkterm.test
+    volumes: ["keytabs:/keytabs:ro", "shared:/shared:ro"]
+    ports: ["127.0.0.1:${LDAP_PORT:-18390}:1389"]
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - ldapsearch -x -H ldap://localhost:1389 -s base -b "" namingContexts >/dev/null
+      interval: 1s
+      retries: 60
+    depends_on:
+      kdc:
+        condition: service_healthy
+    networks:
+      front:
+
+  # An Active Directory domain served by Samba, which samba-test.sh alone
+  # starts, with a server joined to it.
+  samba:
+    image: sgkterm-test-samba
+    pull_policy: build
+    build:
+      context: .
+      dockerfile: samba.Dockerfile
+    profiles: [samba]
+    user: root
+    command: [/scripts/samba.sh]
+    hostname: dc.ad.sgkterm.test
+    environment: [AD_ADMIN_PASSWORD, ALICE_PASSWORD]
+    volumes: [samba-keytabs:/keytabs]
+    ports:
+      - "127.0.0.1:${AD_LDAP_PORT:-18391}:389"
+      - "127.0.0.1:${AD_KDC_PORT:-18089}:88/tcp"
+      - "127.0.0.1:${AD_KDC_PORT:-18089}:88/udp"
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          test -f /keytabs/ready && python3 -c "import socket;
+          [socket.create_connection(('localhost', port), 2) for port in (88, 389)]"
+      interval: 2s
+      retries: 90
+    networks:
+      front:
+        aliases: [dc.ad.sgkterm.test]
+
+  member:
+    <<: *sshd
+    profiles: [samba]
+    hostname: member.ad.sgkterm.test
+    environment:
+      SERVER: member
+      AUTHORIZED_KEYS:
+    volumes:
+      - samba-keytabs:/keytabs:ro
+      - shared:/shared
+      - ./config/samba-member.krb5.conf:/etc/krb5.conf:ro
+    depends_on:
+      samba:
+        condition: service_healthy
+    ports: ["127.0.0.1:${MEMBER_PORT:-18027}:2222"]
+    networks:
+      front:
+        aliases: [member.ad.sgkterm.test]
+
+  client:
+    <<: *image
+    profiles: [test]
+    command: [/scripts/client-test.sh]
+    environment: [ALICE_PASSWORD, BOB_PASSWORD]
+    volumes: ["shared:/shared:ro"]
+    networks: [front]
+
+volumes:
+  keytabs:
+  samba-keytabs:
+  shared:
+
+networks:
+  front:
+  back:
+    internal: true

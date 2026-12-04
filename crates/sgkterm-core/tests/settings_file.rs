@@ -1,0 +1,156 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! Writing the settings file.
+
+use std::fs;
+
+use sgkterm_core::{
+    i18n::Language,
+    patterns::{Colour, Pattern},
+    settings::{Settings, TicketDelegation},
+};
+
+fn pattern(text: &str, colour: Colour) -> Pattern {
+    Pattern {
+        text: text.to_owned(),
+        colour,
+    }
+}
+
+#[test]
+fn what_was_chosen_is_read_back() {
+    let settings = Settings {
+        history_lines: 500,
+        language: Some(Language::French),
+        option_as_meta: true,
+        ticket_delegation: TicketDelegation::TrustedServers,
+        kerberos_ca_file: Some("/etc/test/ca.pem".into()),
+        notify_after: Some(10),
+        shell_marks: false,
+        highlight: vec![pattern("error", Colour::Red), pattern("ok", Colour::Green)],
+    };
+    let text = settings.rewritten("").unwrap();
+    assert_eq!(Settings::parse(&text).unwrap(), settings);
+}
+
+#[test]
+fn nothing_changed_leaves_the_file_as_it_was() {
+    let text =
+        "# mine\nhistory_lines = 200000 # a lot\n\n[[highlight]]\ntext = 'x'\ncolour = \"red\"\n";
+    let settings = Settings::parse(text).unwrap();
+    assert_eq!(settings.rewritten(text).unwrap(), text);
+}
+
+#[test]
+fn a_change_keeps_the_comments() {
+    let text = "# my settings\nhistory_lines = 100 # short\n# told after\nnotify_after = 10\noption_as_meta = false\n\n# words\n[[highlight]]\n# the bad one\ntext = \"error\"\ncolour = \"red\"\n";
+    let mut settings = Settings::parse(text).unwrap();
+    settings.history_lines = 900;
+    settings.notify_after = None;
+    settings.highlight.push(pattern("warn", Colour::Yellow));
+    let new = settings.rewritten(text).unwrap();
+    for kept in [
+        "# my settings",
+        "history_lines = 900 # short",
+        "# told after",
+        "# words",
+        "# the bad one",
+    ] {
+        assert!(new.contains(kept), "{kept} lost in:\n{new}");
+    }
+    assert!(!new.contains("notify_after"), "{new}");
+    assert_eq!(Settings::parse(&new).unwrap(), settings);
+}
+
+#[test]
+fn removed_words_and_the_system_language_leave_the_file() {
+    let text = "language = \"fr\"\nhighlight = [{ text = \"a\", colour = \"blue\" }]\n";
+    let new = Settings::default().rewritten(text).unwrap();
+    assert!(
+        !new.contains("language") && !new.contains("highlight"),
+        "{new}"
+    );
+    assert_eq!(Settings::parse(&new).unwrap(), Settings::default());
+}
+
+#[test]
+fn a_file_that_cannot_be_applied_is_not_written_over() {
+    let folder = tempfile::tempdir().unwrap();
+    let file = folder.path().join("settings.toml");
+    fs::write(&file, "unknown = 1\n").unwrap();
+    assert!(Settings::default().save(&file).is_err());
+    assert_eq!(fs::read_to_string(&file).unwrap(), "unknown = 1\n");
+}
+
+#[test]
+fn what_would_be_refused_at_reading_is_not_written() {
+    let settings = Settings {
+        highlight: vec![pattern("", Colour::Red)],
+        ..Settings::default()
+    };
+    assert!(settings.rewritten("").is_err());
+}
+
+#[test]
+fn saving_makes_the_folder_and_the_file() {
+    let folder = tempfile::tempdir().unwrap();
+    let file = folder.path().join("new/settings.toml");
+    let settings = Settings {
+        notify_after: Some(30),
+        ..Settings::default()
+    };
+    settings.save(&file).unwrap();
+    assert_eq!(Settings::load(&file).unwrap(), settings);
+}
+
+#[test]
+fn shells_signal_their_commands_only_when_one_is_to_be_told() {
+    assert!(!Settings::default().signals_commands());
+    let told = Settings::parse("notify_after = 10").unwrap();
+    assert!(told.signals_commands());
+    let own = Settings::parse("notify_after = 10\nshell_marks = false").unwrap();
+    assert!(!own.signals_commands());
+}
+
+/// A writing cut short must not leave half a file: the new one takes the place
+/// of the old at once. What the user made of the file stays: a link to a file
+/// kept elsewhere, and who may read it.
+#[cfg(unix)]
+#[test]
+fn saving_replaces_the_file_at_once_and_keeps_its_link_and_mode() {
+    use std::{fs, os::unix::fs::PermissionsExt};
+
+    use sgkterm_core::settings::Settings;
+
+    let folder = tempfile::tempdir().unwrap();
+    let kept = folder.path().join("dotfiles.toml");
+    let link = folder.path().join("settings.toml");
+    let before = folder.path().join("before.toml");
+    fs::write(&kept, "# mine\nhistory_lines = 100\n").unwrap();
+    fs::set_permissions(&kept, fs::Permissions::from_mode(0o640)).unwrap();
+    std::os::unix::fs::symlink(&kept, &link).unwrap();
+    // A second name of the old file, which a writing in place would change too.
+    fs::hard_link(&kept, &before).unwrap();
+
+    let mut settings = Settings::load(&link).unwrap();
+    settings.history_lines = 200;
+    settings.save(&link).unwrap();
+
+    assert!(fs::symlink_metadata(&link).unwrap().is_symlink());
+    let written = fs::read_to_string(&kept).unwrap();
+    assert_eq!(written, "# mine\nhistory_lines = 200\n");
+    let mode = fs::metadata(&kept).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o640);
+    let old = fs::read_to_string(&before).unwrap();
+    assert_eq!(old, "# mine\nhistory_lines = 100\n");
+}
+
+#[test]
+fn alt_is_meta_wherever_no_option_key_types_characters() {
+    let mut settings = Settings::default();
+    assert_eq!(settings.alt_is_meta(), !cfg!(target_os = "macos"));
+    settings.option_as_meta = true;
+    assert!(settings.alt_is_meta());
+}

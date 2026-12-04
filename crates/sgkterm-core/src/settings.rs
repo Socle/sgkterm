@@ -1,0 +1,281 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! Settings the user may change, read from `settings.toml`.
+
+use std::{
+    fmt, fs, io,
+    path::{Path, PathBuf},
+};
+
+use serde::{Deserialize, Serialize};
+use toml_edit::{ArrayOfTables, DocumentMut, Item, Table, value};
+
+use crate::{
+    i18n::Language,
+    patterns::{self, Pattern},
+    ssh::Delegation,
+};
+
+const MAXIMUM_HISTORY: usize = 100_000;
+/// The longest wait before a command is told of, in seconds: a day.
+const LONGEST_NOTICE: u64 = 86_400;
+
+/// The settings of the application.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Settings {
+    /// Lines kept above the screen of each terminal.
+    pub history_lines: usize,
+    /// Language of the interface; that of the system when absent.
+    pub language: Option<Language>,
+    /// Whether Option sends Meta instead of typing the character of the layout.
+    pub option_as_meta: bool,
+    /// Which servers receive the Kerberos ticket, when the SSH configuration
+    /// does not say.
+    pub ticket_delegation: TicketDelegation,
+    /// File of the authority of the Kerberos realm, for a computer that is not
+    /// configured with it; only one-time codes need it.
+    pub kerberos_ca_file: Option<PathBuf>,
+    /// The seconds a command must run to be told of when it ends and the
+    /// application is not in front; nothing is told when absent. Only shells
+    /// that signal their commands can be followed.
+    pub notify_after: Option<u64>,
+    /// Whether, when a command is to be told of, SGKterm types in the bash and
+    /// zsh shells it opens what makes them signal it. Only the file can say no,
+    /// for shells that already do.
+    pub shell_marks: bool,
+    /// Words coloured in the output of terminals.
+    pub highlight: Vec<Pattern>,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            history_lines: 3000,
+            language: None,
+            option_as_meta: false,
+            ticket_delegation: TicketDelegation::Never,
+            kerberos_ca_file: None,
+            notify_after: None,
+            shell_marks: true,
+            highlight: Vec::new(),
+        }
+    }
+}
+
+/// The delegation of the Kerberos ticket the settings can ask for. Giving it to
+/// any server is only for the SSH configuration to say.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum TicketDelegation {
+    /// No server.
+    Never,
+    /// The servers the realm marks as safe for it.
+    TrustedServers,
+}
+
+impl From<TicketDelegation> for Delegation {
+    fn from(setting: TicketDelegation) -> Self {
+        match setting {
+            TicketDelegation::Never => Self::Never,
+            TicketDelegation::TrustedServers => Self::IfTrusted,
+        }
+    }
+}
+
+/// Why the settings file cannot be applied.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SettingsError {
+    /// The file exists but cannot be read.
+    Unreadable(String),
+    /// The file does not describe settings.
+    Invalid(String),
+}
+
+impl fmt::Display for SettingsError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Unreadable(reason) | Self::Invalid(reason) => formatter.write_str(reason),
+        }
+    }
+}
+
+impl std::error::Error for SettingsError {}
+
+impl Settings {
+    /// Whether the shells opened are made to signal their commands.
+    pub fn signals_commands(&self) -> bool {
+        self.shell_marks && self.notify_after.is_some()
+    }
+
+    /// Whether Alt with a character sends Meta. Only the Option key of macOS
+    /// types characters of its own, so only there is it a choice.
+    pub fn alt_is_meta(&self) -> bool {
+        !cfg!(target_os = "macos") || self.option_as_meta
+    }
+
+    /// Reads a settings file; its absence gives the default settings.
+    pub fn load(path: &Path) -> Result<Self, SettingsError> {
+        match fs::read_to_string(path) {
+            Ok(text) => Self::parse(&text),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Self::default()),
+            Err(error) => Err(SettingsError::Unreadable(error.to_string())),
+        }
+    }
+
+    /// Reads settings written in TOML.
+    pub fn parse(text: &str) -> Result<Self, SettingsError> {
+        let mut settings: Self = toml::from_str(text)
+            .map_err(|error| SettingsError::Invalid(error.message().to_owned()))?;
+        patterns::check(&settings.highlight).map_err(SettingsError::Invalid)?;
+        settings.history_lines = settings.history_lines.min(MAXIMUM_HISTORY);
+        settings.notify_after = settings
+            .notify_after
+            .map(|seconds| seconds.clamp(1, LONGEST_NOTICE));
+        Ok(settings)
+    }
+
+    /// The settings file saying these settings, made from what it holds now:
+    /// only what changed is written, the rest stays as the user wrote it. A
+    /// file that cannot be applied is not rewritten.
+    pub fn rewritten(&self, text: &str) -> Result<String, SettingsError> {
+        let before = Self::parse(text)?;
+        patterns::check(&self.highlight).map_err(SettingsError::Invalid)?;
+        let mut file: DocumentMut = text.parse().map_err(|error: toml_edit::TomlError| {
+            SettingsError::Invalid(error.message().to_owned())
+        })?;
+        if self.history_lines != before.history_lines {
+            let lines = self.history_lines.min(MAXIMUM_HISTORY);
+            set(&mut file, "history_lines", Some(lines as i64));
+        }
+        if self.language != before.language {
+            let code = self.language.map(Language::code);
+            set(&mut file, "language", code);
+        }
+        if self.option_as_meta != before.option_as_meta {
+            set(&mut file, "option_as_meta", Some(self.option_as_meta));
+        }
+        if self.ticket_delegation != before.ticket_delegation {
+            let delegation = match self.ticket_delegation {
+                TicketDelegation::Never => "never",
+                TicketDelegation::TrustedServers => "trusted-servers",
+            };
+            set(&mut file, "ticket_delegation", Some(delegation));
+        }
+        if self.kerberos_ca_file != before.kerberos_ca_file {
+            let path =
+                match &self.kerberos_ca_file {
+                    Some(path) => Some(path.to_str().ok_or_else(|| {
+                        SettingsError::Invalid("a path that is not text".to_owned())
+                    })?),
+                    None => None,
+                };
+            set(&mut file, "kerberos_ca_file", path);
+        }
+        if self.notify_after != before.notify_after {
+            let seconds = self
+                .notify_after
+                .map(|seconds| seconds.clamp(1, LONGEST_NOTICE) as i64);
+            set(&mut file, "notify_after", seconds);
+        }
+        if self.shell_marks != before.shell_marks {
+            set(&mut file, "shell_marks", Some(self.shell_marks));
+        }
+        if self.highlight != before.highlight {
+            set_highlight(&mut file, &self.highlight);
+        }
+        Ok(file.to_string())
+    }
+
+    /// Writes these settings in the file at `path`, keeping its comments.
+    pub fn save(&self, path: &Path) -> Result<(), SettingsError> {
+        let unreadable = |error: io::Error| SettingsError::Unreadable(error.to_string());
+        let text = match fs::read_to_string(path) {
+            Ok(text) => text,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => String::new(),
+            Err(error) => return Err(unreadable(error)),
+        };
+        let new = self.rewritten(&text)?;
+        crate::files::rewrite(path, new.as_bytes()).map_err(unreadable)
+    }
+}
+
+/// Gives a key its value, or takes it out; the comments around it stay.
+fn set<V: Into<toml_edit::Value>>(file: &mut DocumentMut, key: &str, new: Option<V>) {
+    let Some(new) = new else {
+        remove(file, key);
+        return;
+    };
+    let mut item = value(new);
+    if let (Some(old), Some(new)) = (file.get(key).and_then(Item::as_value), item.as_value_mut()) {
+        *new.decor_mut() = old.decor().clone();
+    }
+    file[key] = item;
+}
+
+/// Takes a key out; what was written above it goes to what follows.
+fn remove(file: &mut DocumentMut, key: &str) {
+    let above = file
+        .key(key)
+        .and_then(|key| key.leaf_decor().prefix())
+        .and_then(|prefix| prefix.as_str())
+        .unwrap_or_default()
+        .to_owned();
+    let following = file
+        .iter()
+        .skip_while(|(name, _)| *name != key)
+        .skip(1)
+        .find(|(_, item)| item.is_value())
+        .map(|(name, _)| name.to_owned());
+    file.remove(key);
+    if !above.contains('#') {
+        return;
+    }
+    let text = |raw: Option<&toml_edit::RawString>| {
+        raw.and_then(|raw| raw.as_str())
+            .unwrap_or_default()
+            .to_owned()
+    };
+    match following {
+        Some(next) => {
+            if let Some(mut next) = file.key_mut(&next) {
+                let own = text(next.leaf_decor().prefix());
+                next.leaf_decor_mut().set_prefix(above + &own);
+            }
+        }
+        None => {
+            let own = text(Some(file.trailing()));
+            file.set_trailing(above + &own);
+        }
+    }
+}
+
+/// Writes the highlighted words, keeping the entry of each word already there.
+fn set_highlight(file: &mut DocumentMut, patterns: &[Pattern]) {
+    if patterns.is_empty() {
+        remove(file, "highlight");
+        return;
+    }
+    let mut old: Vec<Table> = file
+        .get("highlight")
+        .and_then(Item::as_array_of_tables)
+        .map(|tables| tables.iter().cloned().collect())
+        .unwrap_or_default();
+    let mut tables = ArrayOfTables::new();
+    for pattern in patterns {
+        let known = old.iter().position(|table| {
+            table.get("text").and_then(Item::as_str) == Some(pattern.text.as_str())
+        });
+        let mut table = known.map(|rank| old.remove(rank)).unwrap_or_default();
+        if table.get("text").is_none() {
+            table["text"] = value(pattern.text.as_str());
+        }
+        if table.get("colour").and_then(Item::as_str) != Some(pattern.colour.name()) {
+            table["colour"] = value(pattern.colour.name());
+        }
+        tables.push(table);
+    }
+    file.insert("highlight", Item::ArrayOfTables(tables));
+}

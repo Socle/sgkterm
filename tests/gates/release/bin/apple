@@ -1,0 +1,36 @@
+#!/bin/sh
+# Stands, in the tests of scripts/release.sh, for the tools of macOS it calls: it
+# notes each call in $FAKE_LOG, by the names of the files, and does what the
+# script then expects.
+set -eu
+
+tool=${0##*/}
+line=$tool
+last=
+for argument; do
+    case $argument in
+    */*) line="$line ${argument##*/}" ;;
+    *) line="$line $argument" ;;
+    esac
+    last=$argument
+done
+echo "$line" >>"$FAKE_LOG"
+
+case "$tool ${1:-} ${2:-}" in
+"xcrun notarytool submit")
+    sent=${3##*/}
+    status=Accepted
+    [ "${FAKE_REJECTS:-}" != "$sent" ] || status=Invalid
+    printf '{"id":"0000-%s","status":"%s","message":"done"}\n' "$sent" "$status"
+    ;;
+"xcrun notarytool log") echo "the log of the rejection" ;;
+"spctl "*)
+    if [ -n "${FAKE_BLOCKED:-}" ]; then
+        echo "$last: rejected" >&2
+        exit 3
+    fi
+    ;;
+"ditto -c -k") : >"$last" ;;
+"ditto "*) cp -R "$1" "$2" ;;
+"hdiutil create "*) : >"$last" ;;
+esac

@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=SGKterm
+GenericName=SSH client
+Comment=SSH client with Kerberos, for many servers
+Exec=sgkterm
+Icon=com.sgkterm.desktop
+Terminal=false
+Categories=Network;RemoteAccess;System;TerminalEmulator;
+Keywords=ssh;sftp;kerberos;terminal;
+StartupWMClass=com.sgkterm.desktop

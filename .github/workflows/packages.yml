@@ -1,0 +1,65 @@
+# The Linux packages and their repositories, proved on machines with nothing on
+# them, for both processors; the packages made are given back, unsigned, to be
+# signed on the maintainer's computer. On demand only: it builds the application in release mode and pulls
+# three distributions, which is long. The repositories published are
+# signed with the key of the maintainer, never in CI.
+name: Linux packages
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version of the packages, such as 1.0.0 (empty gives none)
+        required: false
+        default: ""
+      maintainer:
+        description: 'Public maintainer, "Name <address>"'
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  packages:
+    name: Packages (${{ matrix.runner }})
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-26.04, ubuntu-26.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/ci-tools
+          key: ci-tools-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/dev.Dockerfile', 'rust-toolchain.toml') }}
+      - name: Install the toolchain
+        run: |
+          scripts/install-ci-tools.sh "$HOME/ci-tools"
+          echo "$HOME/ci-tools/bin" >>"$GITHUB_PATH"
+      - name: Build
+        run: |
+          cargo build --release --locked --package sgkterm-app
+          mkdir -p target/linux-release
+          cp target/release/sgkterm target/linux-release/sgkterm
+      - name: Install, update and remove on each family
+        run: scripts/package-linux.sh check
+      # The inputs reach the script as variables, never as part of its text.
+      - name: Make the packages to publish
+        if: inputs.version != '' && inputs.maintainer != ''
+        env:
+          SGKTERM_VERSION: ${{ inputs.version }}
+          SGKTERM_MAINTAINER: ${{ inputs.maintainer }}
+        run: scripts/package-linux.sh build
+      - name: Give the packages back, to be signed elsewhere
+        if: inputs.version != '' && inputs.maintainer != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sgkterm-${{ inputs.version }}-${{ matrix.runner }}
+          path: target/dist-linux/${{ inputs.version }}/
+          if-no-files-found: error
+          retention-days: 7

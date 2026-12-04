@@ -1,0 +1,40 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+# Gate fixtures are separate workspaces; what is
+# vendored is a dependency, not a part of the project.
+exclude = ["tests/gates", "vendor"]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.100"
+license = "MPL-2.0"
+repository = "https://github.com/Socle/sgkterm"
+publish = false
+
+# GPUI comes from the Zed repository, frozen on a stable release.
+[workspace.dependencies]
+gpui = { git = "https://github.com/zed-industries/zed", tag = "v1.30.2" }
+gpui_platform = { git = "https://github.com/zed-industries/zed", tag = "v1.30.2", features = ["font-kit", "wayland", "x11"] }
+
+# Fixes that Zed patches in, which a dependency on GPUI does not inherit.
+[patch.crates-io]
+async-task = { git = "https://github.com/smol-rs/async-task", rev = "41fd3359c75e221bd8b187a8ee361aa309c1714c" }
+khronos-egl = { git = "https://github.com/zed-industries/khronos-egl", rev = "42214b36347b108fd9630ca6254b96dde59e04fe" }
+# Without its correction, a long reply of a directory loses messages.
+ldap3 = { path = "vendor/ldap3" }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+
+# Deriving a key from the master password is far too slow without optimisation.
+[profile.dev.package.argon2]
+opt-level = 3
+
+[profile.dev.package.blake2]
+opt-level = 3

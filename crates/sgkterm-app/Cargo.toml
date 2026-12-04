@@ -1,0 +1,25 @@
+[package]
+name = "sgkterm-app"
+description = "SGKterm desktop user interface"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "sgkterm"
+path = "src/main.rs"
+
+[dependencies]
+async-channel = "2"
+gpui.workspace = true
+gpui_platform.workspace = true
+# To give GPUI the pixels of the pictures a program shows; the version it uses.
+image = { version = "0.25", default-features = false }
+sys-locale = "0.3"
+sgkterm-core = { path = "../sgkterm-core" }
+sgkterm-macos = { path = "../sgkterm-macos" }
+
+[lints]
+workspace = true

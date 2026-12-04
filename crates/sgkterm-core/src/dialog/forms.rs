@@ -1,0 +1,1686 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! The forms of the inventory: what they ask, and what they change.
+
+use super::{Chip, Choice, Dialog, Kept, Kind, Role, Table, TagInput, Target, tags::distinct};
+use crate::{
+    browser::BrowserAction,
+    discovery::DirectoryKind,
+    i18n::{Language, Text},
+    import::ImportPlan,
+    inventory::DirectorySettings,
+    inventory::{
+        AlertColour, Catalog, Criterion, Duplicate, Entry, FilingRule, FolderId, Inventory,
+        JumpError, MethodGroup, NewServer, Organisation, OrganisationError, ServerId,
+        ServerSettings,
+    },
+    recording::Record,
+    settings::TicketDelegation,
+    ssh::{Applied, Defaults, ProxySpec, RouteError, applied, printable},
+};
+
+/// What typed for jump hosts or a key file means there is none.
+const NONE: &str = "none";
+
+/// The orders of signing in that can be chosen.
+const ORDERS: [&[MethodGroup]; 15] = {
+    use MethodGroup::{Kerberos as T, Keys as K, Password as P};
+    [
+        &[T, K, P],
+        &[T, P, K],
+        &[K, T, P],
+        &[K, P, T],
+        &[P, T, K],
+        &[P, K, T],
+        &[T, K],
+        &[T, P],
+        &[K, T],
+        &[K, P],
+        &[P, T],
+        &[P, K],
+        &[T],
+        &[K],
+        &[P],
+    ]
+};
+
+const DELEGATIONS: [TicketDelegation; 2] =
+    [TicketDelegation::Never, TicketDelegation::TrustedServers];
+
+/// What a server may be marked, in the order offered.
+const MARKS: [bool; 2] = [true, false];
+/// What a session may record, in the order offered.
+const RECORDS: [Record; 3] = [Record::Off, Record::Text, Record::Replay];
+const COLOURS: [AlertColour; 7] = [
+    AlertColour::Off,
+    AlertColour::Red,
+    AlertColour::Orange,
+    AlertColour::Yellow,
+    AlertColour::Green,
+    AlertColour::Blue,
+    AlertColour::Violet,
+];
+
+/// What a field or a choice of a form is read as.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Key {
+    Name,
+    Address,
+    User,
+    Port,
+    Jumps,
+    File,
+    Folder,
+    Methods,
+    Delegation,
+    ForwardAgent,
+    Summary,
+    Script,
+    Proxy,
+    Fill,
+    Resume,
+    Record,
+    DirectoryKind,
+    Windows,
+    Colour,
+    Sensitive,
+    Kind,
+    Group,
+    Pattern,
+    Setting,
+}
+
+/// What is said under each setting of a form, of what it inherits.
+#[derive(Debug, Clone)]
+pub(super) struct Hints {
+    texts: Vec<(Key, String)>,
+    /// The tags the folder gives.
+    tags: Vec<String>,
+}
+
+impl Hints {
+    fn new(language: Language, inherited: &Applied, catalog: &Catalog) -> Self {
+        let hint = |value: &str, origin| language.if_empty(value, origin, catalog);
+        let jumps = hint(
+            &language.jumps(&inherited.jumps.value),
+            inherited.jumps.origin,
+        );
+        let key_file = hint(
+            &language.key_files(inherited.key_file.value.as_deref()),
+            inherited.key_file.origin,
+        );
+        let port = inherited.port.value.to_string();
+        let texts = vec![
+            (
+                Key::User,
+                hint(&inherited.user.value, inherited.user.origin),
+            ),
+            (Key::Port, hint(&port, inherited.port.origin)),
+            (Key::Jumps, language.or_none(&jumps)),
+            (Key::File, language.or_none(&key_file)),
+            (
+                Key::Methods,
+                hint(
+                    &language.methods(&inherited.methods.value),
+                    inherited.methods.origin,
+                ),
+            ),
+            (
+                Key::Delegation,
+                hint(
+                    language.delegation(inherited.delegation.value),
+                    inherited.delegation.origin,
+                ),
+            ),
+            (
+                Key::ForwardAgent,
+                hint(
+                    language.yes_or_no(inherited.forward_agent.value),
+                    inherited.forward_agent.origin,
+                ),
+            ),
+            (
+                Key::Colour,
+                hint(
+                    language.colour(inherited.colour.value),
+                    inherited.colour.origin,
+                ),
+            ),
+            (
+                Key::Sensitive,
+                hint(
+                    language.yes_or_no(inherited.sensitive.value),
+                    inherited.sensitive.origin,
+                ),
+            ),
+            (
+                Key::Summary,
+                format!(
+                    "{}. {}",
+                    hint(
+                        language.yes_or_no(inherited.summary.value),
+                        inherited.summary.origin,
+                    ),
+                    language.text(Text::SummaryLogged)
+                ),
+            ),
+        ];
+        Self {
+            texts,
+            tags: Vec::new(),
+        }
+    }
+}
+
+/// What applying a form did beyond what it asked.
+#[derive(Debug, Clone, Default)]
+pub(super) struct Outcome {
+    /// What there is to say of it.
+    said: Option<String>,
+    /// The rule just changed, with how many waiting servers it filed.
+    changed: Option<(u64, usize)>,
+}
+
+/// What a form changes.
+#[derive(Debug, Clone)]
+pub(super) enum Form {
+    /// A server, or a new manual one.
+    Server {
+        id: Option<ServerId>,
+        folders: Vec<FolderId>,
+    },
+    /// A folder, or a new one.
+    Folder {
+        id: Option<FolderId>,
+        folders: Vec<FolderId>,
+    },
+    Move {
+        servers: Vec<ServerId>,
+        folders: Vec<FolderId>,
+    },
+    DeleteServers {
+        servers: Vec<u64>,
+    },
+    DeleteFolder {
+        id: FolderId,
+    },
+    Tags {
+        servers: Vec<ServerId>,
+        /// The chips the form opened with.
+        before: Vec<Chip>,
+    },
+    SaveView {
+        query: String,
+    },
+    DeleteView {
+        id: u64,
+    },
+    DeleteRules {
+        ids: Vec<u64>,
+    },
+    /// The list of the filing rules.
+    Rules,
+    /// A filing rule, new or changed.
+    Rule {
+        editing: Option<u64>,
+        folders: Vec<FolderId>,
+        /// The host groups known, in the order of their choice.
+        groups: Vec<String>,
+        /// The discovered servers: name, groups, and whether it waits to be
+        /// filed.
+        servers: Vec<(String, Vec<String>, bool)>,
+        language: Language,
+    },
+    /// A duplicate proposed for a merge.
+    Merge {
+        manual: u64,
+        discovered: String,
+    },
+    Import {
+        plan: Box<ImportPlan>,
+    },
+    /// Servers filed elsewhere to be moved where a rule says.
+    MoveFiled {
+        servers: Vec<ServerId>,
+        folder: FolderId,
+        /// How many waiting servers saving the rule filed.
+        filed: usize,
+    },
+}
+
+/// The folders that can be chosen: the top, where asked the one to file into,
+/// then those of the user by path, leaving out `without` and what it holds.
+fn folders(
+    language: Language,
+    catalog: &Catalog,
+    unsorted: bool,
+    without: Option<FolderId>,
+) -> (Vec<FolderId>, Vec<String>) {
+    let inside = |mut folder: FolderId| {
+        while let Some(found) = catalog.folder(folder) {
+            if Some(folder) == without {
+                return true;
+            }
+            folder = found.parent;
+        }
+        false
+    };
+    let mut made: Vec<(String, FolderId)> = catalog
+        .folders()
+        .filter(|folder| !inside(folder.id))
+        .map(|folder| (catalog.path(folder.id), folder.id))
+        .collect();
+    made.sort_by_cached_key(|(path, _)| path.to_lowercase());
+    let mut all = vec![(language.text(Text::TopFolder).to_owned(), FolderId::ROOT)];
+    if unsorted {
+        let name = language.text(Text::Unsorted).to_owned();
+        all.push((name, FolderId::UNSORTED));
+    }
+    all.extend(made);
+    all.into_iter().map(|(name, id)| (id, name)).unzip()
+}
+
+/// The first lines of a list: a long one would push the buttons out of sight.
+fn shortened(mut lines: Vec<String>) -> Vec<String> {
+    const SHOWN: usize = 8;
+    if lines.len() > SHOWN {
+        let more = lines.len() - SHOWN;
+        lines.truncate(SHOWN);
+        lines.push(format!("+{more}"));
+    }
+    lines
+}
+
+/// The rank of a value among options, the first standing for none.
+fn rank<T: PartialEq>(options: &[T], value: Option<&T>) -> usize {
+    value
+        .and_then(|value| options.iter().position(|option| option == value))
+        .map_or(0, |rank| rank + 1)
+}
+
+impl Dialog {
+    fn form(title: &str, form: Form) -> Self {
+        let mut dialog = Self::new(Kind::Form, title);
+        dialog.form = Some(form);
+        dialog
+    }
+
+    fn asking(mut self, language: Language, label: Text, key: Key, text: &str) -> Self {
+        self = self.field(language.text(label).to_owned(), false);
+        if let Some(field) = self.fields.last_mut() {
+            field.key = Some(key);
+            field.input.preset(text);
+        }
+        self
+    }
+
+    pub(super) fn choosing(
+        mut self,
+        label: &str,
+        key: Key,
+        options: Vec<String>,
+        chosen: usize,
+    ) -> Self {
+        self.choices.push(Choice {
+            label: label.to_owned(),
+            options,
+            chosen,
+            hint: None,
+            key,
+        });
+        self
+    }
+
+    /// The choices saying what kind of directory is read, and how.
+    pub(super) fn asking_kind(self, language: Language, settings: &DirectorySettings) -> Self {
+        let mut kinds = vec![language.text(Text::RecognisedKind).to_owned()];
+        kinds.extend(DirectoryKind::ALL.map(|kind| kind.name().to_owned()));
+        let chosen = rank(&DirectoryKind::ALL, settings.kind.as_ref());
+        let windows = [false, true];
+        self.choosing(
+            language.text(Text::KindLabel),
+            Key::DirectoryKind,
+            kinds,
+            chosen,
+        )
+        .choosing(
+            language.text(Text::WindowsLabel),
+            Key::Windows,
+            windows
+                .map(|listed| language.yes_or_no(listed).to_owned())
+                .to_vec(),
+            usize::from(settings.windows),
+        )
+    }
+
+    /// The kind chosen, none leaving it to be recognised, and whether Windows
+    /// computers are listed.
+    pub(super) fn chosen_kind(&self) -> (Option<DirectoryKind>, bool) {
+        let kind = self
+            .chosen(Key::DirectoryKind)
+            .and_then(|rank| rank.checked_sub(1))
+            .and_then(|rank| DirectoryKind::ALL.get(rank).copied());
+        (kind, self.chosen(Key::Windows) == Some(1))
+    }
+
+    /// The fields and choices of the settings.
+    fn asking_settings(self, language: Language, own: &ServerSettings, catalog: &Catalog) -> Self {
+        let user = own.user.clone().unwrap_or_default();
+        let port = own.port.map(|port| port.to_string()).unwrap_or_default();
+        let jumps = match &own.jumps {
+            None => String::new(),
+            Some(jumps) if jumps.is_empty() => NONE.to_owned(),
+            Some(jumps) => {
+                let written: Vec<String> = jumps.iter().map(|jump| catalog.written(jump)).collect();
+                written.join(", ")
+            }
+        };
+        let key_file = match own.key_file.as_deref() {
+            None => String::new(),
+            Some("") => NONE.to_owned(),
+            Some(file) => file.to_owned(),
+        };
+        let proxy = match own.proxy.as_deref() {
+            None => String::new(),
+            Some("") => NONE.to_owned(),
+            Some(proxy) => proxy.to_owned(),
+        };
+        let script = match own.script.as_deref() {
+            None => String::new(),
+            Some("") => NONE.to_owned(),
+            Some(line) => line.to_owned(),
+        };
+        let inherit = language.text(Text::Inherited).to_owned();
+        let options = |texts: Vec<String>| {
+            let mut options = vec![inherit.clone()];
+            options.extend(texts);
+            options
+        };
+        let orders = ORDERS.iter().map(|order| language.order(order)).collect();
+        let chosen = rank(&ORDERS.map(<[MethodGroup]>::to_vec), own.methods.as_ref());
+        let delegations = DELEGATIONS
+            .iter()
+            .map(|&delegation| language.delegation(delegation.into()).to_owned())
+            .collect();
+        let colours = COLOURS
+            .iter()
+            .map(|&colour| language.colour(Some(colour)).to_owned())
+            .collect();
+        self.asking(language, Text::AccountLabel, Key::User, &user)
+            .asking(language, Text::PortLabel, Key::Port, &port)
+            .asking(language, Text::JumpHostsLabel, Key::Jumps, &jumps)
+            .asking(language, Text::KeyFileLabel, Key::File, &key_file)
+            .asking(language, Text::ScriptLabel, Key::Script, &script)
+            .asking(language, Text::ProxyLabel, Key::Proxy, &proxy)
+            .choosing(
+                language.text(Text::SignInOrder),
+                Key::Methods,
+                options(orders),
+                chosen,
+            )
+            .choosing(
+                language.text(Text::DelegationLabel),
+                Key::Delegation,
+                options(delegations),
+                rank(&DELEGATIONS, own.delegation.as_ref()),
+            )
+            .choosing(
+                language.text(Text::AgentForwardingLabel),
+                Key::ForwardAgent,
+                options(
+                    MARKS
+                        .map(|lent| language.yes_or_no(lent).to_owned())
+                        .to_vec(),
+                ),
+                rank(&MARKS, own.forward_agent.as_ref()),
+            )
+            .choosing(
+                language.text(Text::ColourLabel),
+                Key::Colour,
+                options(colours),
+                rank(&COLOURS, own.colour.as_ref()),
+            )
+            .choosing(
+                language.text(Text::SensitiveLabel),
+                Key::Sensitive,
+                options(
+                    MARKS
+                        .map(|mark| language.yes_or_no(mark).to_owned())
+                        .to_vec(),
+                ),
+                rank(&MARKS, own.sensitive.as_ref()),
+            )
+            .choosing(
+                language.text(Text::FillLabel),
+                Key::Fill,
+                options(
+                    MARKS
+                        .map(|fill| language.yes_or_no(fill).to_owned())
+                        .to_vec(),
+                ),
+                rank(&MARKS, own.fill_passwords.as_ref()),
+            )
+            .choosing(
+                language.text(Text::ResumeLabel),
+                Key::Resume,
+                options(
+                    MARKS
+                        .map(|resume| language.yes_or_no(resume).to_owned())
+                        .to_vec(),
+                ),
+                rank(&MARKS, own.resume.as_ref()),
+            )
+            .choosing(
+                language.text(Text::RecordLabel),
+                Key::Record,
+                options(
+                    RECORDS
+                        .map(|record| language.record(record).to_owned())
+                        .to_vec(),
+                ),
+                rank(&RECORDS, own.record.as_ref()),
+            )
+            .choosing(
+                language.text(Text::SummaryLabel),
+                Key::Summary,
+                options(
+                    MARKS
+                        .map(|asked| language.yes_or_no(asked).to_owned())
+                        .to_vec(),
+                ),
+                rank(&MARKS, own.summary.as_ref()),
+            )
+    }
+
+    /// Says under each setting what it inherits.
+    fn hinted(mut self, hints: &Hints) -> Self {
+        self.say(hints);
+        self
+    }
+
+    fn say(&mut self, hints: &Hints) {
+        for (key, hint) in &hints.texts {
+            for field in &mut self.fields {
+                if field.key == Some(*key) {
+                    field.hint = Some(hint.clone());
+                }
+            }
+            for choice in &mut self.choices {
+                if choice.key == *key {
+                    choice.hint = Some(hint.clone());
+                }
+            }
+        }
+    }
+
+    /// Says what the folder now chosen passes on, in a form choosing one.
+    pub(super) fn inherit(&mut self) {
+        let chosen = self.chosen(Key::Folder);
+        if let Some(hints) = chosen.and_then(|rank| self.inheritance.get(rank)).cloned() {
+            self.say(&hints);
+            if let Some(tags) = &mut self.tags {
+                tags.receive_all(hints.tags);
+            }
+        }
+    }
+
+    fn with_field_hint(mut self, hint: String) -> Self {
+        if let Some(field) = self.fields.last_mut() {
+            field.hint = Some(hint);
+        }
+        self
+    }
+
+    fn saving(self, language: Language) -> Self {
+        self.buttons(
+            language,
+            &[(Text::Save, Role::Accept), (Text::Cancel, Role::Cancel)],
+        )
+    }
+
+    /// The form of a server of the inventory, or of a new manual one put in
+    /// `folder`; `None` when the server is gone.
+    pub(crate) fn server_form(
+        language: Language,
+        id: Option<&ServerId>,
+        folder: FolderId,
+        defaults: &Defaults,
+    ) -> Option<Self> {
+        let catalog = &defaults.catalog;
+        let entry = match id {
+            Some(id) => catalog.entry(id)?.clone(),
+            None => new_entry(folder),
+        };
+        let without = Entry {
+            settings: ServerSettings::default(),
+            ..entry.clone()
+        };
+        let inherited = applied(&without, defaults);
+        let (ids, names) = folders(language, catalog, false, None);
+        let title = match id {
+            Some(_) => Text::EditServer,
+            None => Text::NewServer,
+        };
+        let form = Form::Server {
+            id: id.cloned(),
+            folders: ids.clone(),
+        };
+        let mut dialog = Self::form(language.text(title), form);
+        if let Some(ServerId::Discovered(_)) = id {
+            dialog.body.push(crate::ssh::printable(&entry.name));
+        } else {
+            dialog = dialog.asking(language, Text::NameLabel, Key::Name, &entry.name);
+            if let Some(link) = &entry.link {
+                dialog.body.push(language.linked_to(link));
+            } else {
+                dialog = dialog.asking(language, Text::AddressLabel, Key::Address, &entry.address);
+            }
+        }
+        dialog = dialog
+            .asking_settings(language, &entry.settings, catalog)
+            .hinted(&Hints::new(language, &inherited, catalog));
+        let chips = entry
+            .tags
+            .iter()
+            .map(|tag| Chip {
+                name: tag.clone(),
+                partial: None,
+            })
+            .collect();
+        let mut tags = tag_input(language, chips, entry.groups.clone(), catalog);
+        // A server yet to be made receives what the folder chosen gives.
+        let given = match id {
+            Some(_) => entry.inherited.clone(),
+            None => catalog.passed_tags(folder),
+        };
+        let passed = Kept {
+            label: language.text(Text::FolderTags).to_owned(),
+            tags: given.clone(),
+        };
+        tags.receive(passed, given);
+        dialog.tags = Some(tags);
+        if id.is_none() {
+            let chosen = ids.iter().position(|&id| id == folder).unwrap_or(0);
+            // Chosen first: it changes what is inherited.
+            dialog = dialog.choosing(language.text(Text::FolderLabel), Key::Folder, names, chosen);
+            dialog.choices.rotate_right(1);
+            dialog.inheritance = inheritance(language, &ids, defaults);
+        }
+        Some(dialog.saving(language))
+    }
+
+    /// The form of a folder, or of a new one put under `parent`; `None` when the
+    /// folder is gone.
+    pub(crate) fn folder_form(
+        language: Language,
+        id: Option<FolderId>,
+        parent: FolderId,
+        defaults: &Defaults,
+    ) -> Option<Self> {
+        let catalog = &defaults.catalog;
+        let unsorted = id == Some(FolderId::UNSORTED);
+        let (name, parent, own) = match id {
+            Some(id) if unsorted => {
+                let own = catalog.unsorted_settings().clone();
+                (String::new(), id, own)
+            }
+            Some(id) => {
+                let folder = catalog.folder(id)?;
+                (folder.name.clone(), folder.parent, folder.settings.clone())
+            }
+            None => (String::new(), parent, ServerSettings::default()),
+        };
+        let above = if unsorted { FolderId::ROOT } else { parent };
+        let inherited = applied(&new_entry(above), defaults);
+        let (ids, names) = folders(language, catalog, false, id);
+        let title = match id {
+            Some(_) => Text::EditFolder,
+            None => Text::NewFolder,
+        };
+        let form = Form::Folder {
+            id,
+            folders: ids.clone(),
+        };
+        let mut dialog = Self::form(language.text(title), form);
+        if unsorted {
+            dialog.body.push(language.text(Text::Unsorted).to_owned());
+        } else {
+            dialog = dialog.asking(language, Text::NameLabel, Key::Name, &name);
+        }
+        dialog = dialog
+            .asking_settings(language, &own, catalog)
+            .hinted(&Hints::new(language, &inherited, catalog));
+        let chips = id
+            .map_or_else(Vec::new, |id| catalog.folder_tags(id).to_vec())
+            .into_iter()
+            .map(|name| Chip {
+                name,
+                partial: None,
+            })
+            .collect();
+        let mut tags = tag_input(language, chips, Vec::new(), catalog);
+        let given = catalog.passed_tags(above);
+        let passed = Kept {
+            label: language.text(Text::FolderTagsAbove).to_owned(),
+            tags: given.clone(),
+        };
+        tags.receive(passed, given);
+        dialog.tags = Some(tags);
+        if !unsorted {
+            let chosen = ids.iter().position(|&id| id == parent).unwrap_or(0);
+            dialog = dialog.choosing(
+                language.text(Text::ParentFolder),
+                Key::Folder,
+                names,
+                chosen,
+            );
+            dialog.choices.rotate_right(1);
+            dialog.inheritance = inheritance(language, &ids, defaults);
+        }
+        Some(dialog.saving(language))
+    }
+
+    /// Asks which folder servers go to.
+    pub(crate) fn move_form(
+        language: Language,
+        servers: Vec<ServerId>,
+        catalog: &Catalog,
+    ) -> Option<Self> {
+        let entries: Vec<&Entry> = servers.iter().filter_map(|id| catalog.entry(id)).collect();
+        let first = entries.first()?.folder;
+        let discovered = servers
+            .iter()
+            .all(|id| matches!(id, ServerId::Discovered(_)));
+        let (ids, names) = folders(language, catalog, discovered, None);
+        let chosen = ids.iter().position(|&id| id == first).unwrap_or(0);
+        let listed: Vec<&str> = entries.iter().map(|entry| entry.name.as_str()).collect();
+        let form = Form::Move {
+            servers,
+            folders: ids,
+        };
+        let mut dialog = Self::form(language.text(Text::MoveButton), form)
+            .choosing(language.text(Text::FolderLabel), Key::Folder, names, chosen)
+            .buttons(
+                language,
+                &[
+                    (Text::MoveButton, Role::Accept),
+                    (Text::Cancel, Role::Cancel),
+                ],
+            );
+        dialog.body.push(language.listed(&listed));
+        Some(dialog)
+    }
+
+    /// Asks before removing the manual servers among `servers`.
+    pub(crate) fn delete_servers_form(
+        language: Language,
+        servers: &[ServerId],
+        catalog: &Catalog,
+    ) -> Option<Self> {
+        let manual: Vec<u64> = servers
+            .iter()
+            .filter_map(|id| match id {
+                ServerId::Manual(id) => Some(*id),
+                ServerId::Discovered(_) => None,
+            })
+            .collect();
+        let listed: Vec<&str> = manual
+            .iter()
+            .filter_map(|&id| catalog.entry(&ServerId::Manual(id)))
+            .map(|entry| entry.name.as_str())
+            .collect();
+        if listed.is_empty() {
+            return None;
+        }
+        let kept = servers.len() - manual.len();
+        let body = language.delete_servers(&listed, kept);
+        let form = Form::DeleteServers { servers: manual };
+        Some(Self::form(language.text(Text::DeleteButton), form).confirming(language, body))
+    }
+
+    /// Asks before removing a folder.
+    pub(crate) fn delete_folder_form(
+        language: Language,
+        id: FolderId,
+        catalog: &Catalog,
+    ) -> Option<Self> {
+        let parent = catalog.folder(id)?.parent;
+        let into = match catalog.path(parent) {
+            path if path.is_empty() => language.text(Text::TopFolder).to_owned(),
+            path => path,
+        };
+        let body = language.delete_folder(&catalog.path(id), &into);
+        let form = Form::DeleteFolder { id };
+        Some(Self::form(language.text(Text::DeleteFolder), form).confirming(language, body))
+    }
+
+    /// The tags of servers, to put on and take off.
+    pub(crate) fn tags_form(
+        language: Language,
+        servers: Vec<ServerId>,
+        catalog: &Catalog,
+    ) -> Option<Self> {
+        let entries: Vec<&Entry> = servers.iter().filter_map(|id| catalog.entry(id)).collect();
+        if entries.is_empty() {
+            return None;
+        }
+        let carried = distinct(entries.iter().flat_map(|entry| &entry.tags));
+        let chips: Vec<Chip> = carried
+            .into_iter()
+            .map(|name| {
+                let lowered = name.to_lowercase();
+                let held = entries
+                    .iter()
+                    .filter(|entry| entry.tags.iter().any(|tag| tag.to_lowercase() == lowered))
+                    .count();
+                Chip {
+                    name,
+                    partial: (held < entries.len()).then_some((held, entries.len())),
+                }
+            })
+            .collect();
+        let groups = distinct(entries.iter().flat_map(|entry| &entry.groups));
+        let listed: Vec<&str> = entries.iter().map(|entry| entry.name.as_str()).collect();
+        let said = language.listed(&listed);
+        let mut tags = tag_input(language, chips.clone(), groups, catalog);
+        let passed = distinct(entries.iter().flat_map(|entry| &entry.inherited));
+        let given = passed
+            .iter()
+            .filter(|tag| {
+                let lowered = tag.to_lowercase();
+                let has = |entry: &&Entry| {
+                    entry
+                        .inherited
+                        .iter()
+                        .any(|held| held.to_lowercase() == lowered)
+                };
+                entries.iter().all(has)
+            })
+            .cloned()
+            .collect();
+        let passed = Kept {
+            label: language.text(Text::FolderTags).to_owned(),
+            tags: passed,
+        };
+        tags.receive(passed, given);
+        let form = Form::Tags {
+            servers,
+            before: chips,
+        };
+        let mut dialog = Self::form(language.text(Text::TagsButton), form);
+        dialog.tags = Some(tags);
+        dialog.body.push(said);
+        Some(dialog.saving(language))
+    }
+
+    /// Asks the name to keep a search under.
+    pub(crate) fn save_view_form(language: Language, query: String) -> Self {
+        let body = crate::ssh::printable(&query);
+        let form = Form::SaveView { query };
+        let mut dialog = Self::form(language.text(Text::SaveView), form)
+            .asking(language, Text::NameLabel, Key::Name, "")
+            .saving(language);
+        dialog.body.push(body);
+        dialog
+    }
+
+    /// Asks before removing a view.
+    pub(crate) fn delete_view_form(language: Language, id: u64, catalog: &Catalog) -> Option<Self> {
+        let view = catalog.views().iter().find(|view| view.id == id)?;
+        let body = language.delete_view(&view.name);
+        let form = Form::DeleteView { id };
+        Some(Self::form(language.text(Text::DeleteView), form).confirming(language, body))
+    }
+
+    /// The filing rules, to be selected, changed, ordered and applied.
+    pub(crate) fn rules_form(language: Language, catalog: &Catalog) -> Self {
+        let mut dialog = Self::form(language.text(Text::RulesButton), Form::Rules);
+        dialog
+            .body
+            .push(language.text(Text::RulesExplanation).to_owned());
+        let rules = catalog.rules();
+        if rules.is_empty() {
+            let missing = if catalog.folders().next().is_none() {
+                Text::RuleNeedsFolder
+            } else {
+                Text::NoRulesYet
+            };
+            dialog.body.push(language.text(missing).to_owned());
+            dialog.set_buttons(
+                language,
+                &[(Text::AddRule, Role::AddRule), (Text::Close, Role::Cancel)],
+            );
+            return dialog;
+        }
+        let headings = [
+            Text::ColumnRank,
+            Text::ColumnMatch,
+            Text::ColumnValue,
+            Text::FolderLabel,
+            Text::ColumnServers,
+        ]
+        .map(|heading| language.text(heading).to_owned())
+        .to_vec();
+        let servers = discovered(catalog);
+        let rows = rules
+            .iter()
+            .enumerate()
+            .map(|(rank, rule)| {
+                let kind = match rule.criterion {
+                    Criterion::Group(_) => Text::GroupLabel,
+                    Criterion::Name(_) => Text::PatternLabel,
+                };
+                let count = servers
+                    .iter()
+                    .filter(|(name, groups, _)| rule.criterion.fits(name, groups))
+                    .count();
+                let cells = vec![
+                    (rank + 1).to_string(),
+                    language.text(kind).to_owned(),
+                    crate::ssh::printable(rule.criterion.text()),
+                    crate::ssh::printable(&catalog.path(rule.folder)),
+                    count.to_string(),
+                ];
+                (rule.id, cells)
+            })
+            .collect();
+        let mut table = Table::new(language, headings, rows);
+        table.fileable = discovered(catalog).iter().any(|(name, groups, waiting)| {
+            let fits = |rule: &FilingRule| rule.criterion.fits(name, groups);
+            *waiting && catalog.rules().iter().any(fits)
+        });
+        dialog.table = Some(table);
+        dialog.offer_rows();
+        dialog
+    }
+
+    /// Offers the buttons that can act on the selected rules. The keyboard
+    /// stays on its button.
+    pub(super) fn offer_rows(&mut self) {
+        let Some(table) = &self.table else {
+            return;
+        };
+        let (language, selected) = (table.language, table.acted_on().len());
+        let focused = match self.target() {
+            Target::Button(rank) => self.buttons.get(rank).map(|button| button.role),
+            _ => None,
+        };
+        let mut buttons = vec![(Text::AddRule, Role::AddRule)];
+        if selected == 1 {
+            buttons.push((Text::EditButton, Role::EditRule));
+        }
+        if selected > 0 {
+            buttons.extend([
+                (Text::DeleteButton, Role::RemoveRule),
+                (Text::RaiseRule, Role::RaiseRule),
+                (Text::LowerRule, Role::LowerRule),
+            ]);
+        }
+        if table.fileable {
+            buttons.push((Text::FileNow, Role::FileNow));
+        }
+        buttons.push((Text::Close, Role::Cancel));
+        self.set_buttons(language, &buttons);
+        if let Some(focused) = focused {
+            let kept = self.buttons.iter().position(|b| b.role == focused);
+            self.focus(kept.map_or(Target::Table, Target::Button));
+        }
+    }
+
+    /// Draws the list of rules anew, keeping what is selected.
+    pub fn refresh_rules(&mut self, language: Language, catalog: &Catalog) {
+        if !matches!(self.form, Some(Form::Rules)) {
+            return;
+        }
+        let focused = match self.target() {
+            Target::Button(rank) => self.buttons.get(rank).map(|button| button.role),
+            _ => None,
+        };
+        let previous = self.table.take();
+        *self = Self::rules_form(language, catalog);
+        if let (Some(table), Some(previous)) = (&mut self.table, &previous) {
+            table.keep(previous);
+            self.offer_rows();
+        }
+        let kept = focused.and_then(|role| self.buttons.iter().position(|b| b.role == role));
+        if let Some(rank) = kept {
+            self.focus(Target::Button(rank));
+        }
+    }
+
+    /// Draws the list of rules anew once a dialog opened over it is closed, and
+    /// says what that one did.
+    pub fn resume(&mut self, closed: &Self, language: Language, catalog: &Catalog) {
+        if matches!(self.form, Some(Form::Rules)) {
+            self.refresh_rules(language, catalog);
+            self.preview.clone_from(&closed.outcome.said);
+        }
+    }
+
+    /// What is left to ask once a form was applied: whether the servers filed
+    /// elsewhere that a rule just changed fits are to move. `None` when there
+    /// is nothing to ask.
+    pub fn follow_up(&self, language: Language, catalog: &Catalog) -> Option<Self> {
+        let (id, filed) = self.outcome.changed?;
+        let rule = catalog.rules().iter().find(|rule| rule.id == id)?;
+        let named = |folder| {
+            let path = catalog.path(folder);
+            if path.is_empty() {
+                language.text(Text::TopFolder).to_owned()
+            } else {
+                path
+            }
+        };
+        // Those the rule is the first to fit.
+        let elsewhere: Vec<&Entry> = catalog
+            .entries()
+            .iter()
+            .filter(|entry| {
+                matches!(entry.id, ServerId::Discovered(_))
+                    && entry.folder != FolderId::UNSORTED
+                    && entry.folder != rule.folder
+                    && catalog
+                        .rules()
+                        .iter()
+                        .find(|rule| rule.criterion.fits(&entry.name, &entry.groups))
+                        .is_some_and(|first| first.id == id)
+            })
+            .collect();
+        if elsewhere.is_empty() {
+            return None;
+        }
+        let lines = elsewhere
+            .iter()
+            .map(|entry| printable(&format!("{} ({})", entry.name, named(entry.folder))))
+            .collect();
+        let form = Form::MoveFiled {
+            servers: elsewhere.iter().map(|entry| entry.id.clone()).collect(),
+            folder: rule.folder,
+            filed,
+        };
+        let mut dialog = Self::form(language.text(Text::MoveFiledTitle), form);
+        dialog.body = vec![language.filed_elsewhere(elsewhere.len(), &named(rule.folder))];
+        dialog.body.extend(shortened(lines));
+        dialog.set_buttons(
+            language,
+            &[
+                (Text::MoveFiledButton, Role::Accept),
+                (Text::LeaveFiled, Role::Cancel),
+            ],
+        );
+        // Return alone moves nothing.
+        dialog.focus = 1;
+        dialog.outcome.said.clone_from(&self.outcome.said);
+        Some(dialog)
+    }
+
+    /// The dialog a button opens over the list of rules; `None` for what opens
+    /// none.
+    pub fn opens(&self, role: Role, language: Language, catalog: &Catalog) -> Option<Self> {
+        if !matches!(self.form, Some(Form::Rules)) {
+            return None;
+        }
+        let selected = self.table.as_ref().map_or_else(Vec::new, Table::acted_on);
+        match (role, selected.as_slice()) {
+            (Role::AddRule, _) => Self::rule_form(language, catalog, None),
+            (Role::EditRule, [only]) => {
+                let rule = catalog.rules().iter().find(|rule| rule.id == *only)?;
+                Self::rule_form(language, catalog, Some(rule))
+            }
+            (Role::RemoveRule, [_, ..]) => {
+                let lines: Vec<String> = catalog
+                    .rules()
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, rule)| selected.contains(&rule.id))
+                    .map(|(rank, rule)| {
+                        language.rule(rank + 1, &rule.criterion, &catalog.path(rule.folder))
+                    })
+                    .collect();
+                let form = Form::DeleteRules { ids: selected };
+                let mut dialog = Self::form(language.text(Text::DeleteButton), form)
+                    .confirming(language, language.text(Text::DeleteRules).to_owned());
+                dialog.body.extend(shortened(lines));
+                Some(dialog)
+            }
+            _ => None,
+        }
+    }
+
+    /// A filing rule, new or `editing` one; `None` while there is no folder to
+    /// file into.
+    pub(crate) fn rule_form(
+        language: Language,
+        catalog: &Catalog,
+        editing: Option<&FilingRule>,
+    ) -> Option<Self> {
+        let (mut ids, mut names) = folders(language, catalog, false, None);
+        // The top is no place to file into.
+        ids.remove(0);
+        names.remove(0);
+        if ids.is_empty() {
+            return None;
+        }
+        let servers = discovered(catalog);
+        let announced = servers.iter().flat_map(|(_, groups, _)| groups);
+        // The group of a rule stays offered when no server is in it any more.
+        let own = editing.and_then(|rule| match &rule.criterion {
+            Criterion::Group(group) => Some(group),
+            Criterion::Name(_) => None,
+        });
+        let groups = distinct(announced.chain(own));
+        let counted = groups
+            .iter()
+            .map(|group| {
+                let criterion = Criterion::Group(group.clone());
+                let count = servers
+                    .iter()
+                    .filter(|(name, groups, _)| criterion.fits(name, groups))
+                    .count();
+                format!("{} ({count})", crate::ssh::printable(group))
+            })
+            .collect();
+        // Without a known group, only names can be matched.
+        let mut kinds = vec![language.text(Text::NamePattern).to_owned()];
+        if !groups.is_empty() {
+            kinds.insert(0, language.text(Text::HostGroup).to_owned());
+        }
+        let (mut kind, mut group, mut pattern) = (0, 0, "");
+        match editing.map(|rule| &rule.criterion) {
+            Some(Criterion::Group(own)) => {
+                let same = |known: &String| known.to_lowercase() == own.to_lowercase();
+                group = groups.iter().position(same).unwrap_or(0);
+            }
+            Some(Criterion::Name(own)) => {
+                kind = kinds.len() - 1;
+                pattern = own;
+            }
+            None => {}
+        }
+        let folder = editing
+            .and_then(|rule| ids.iter().position(|&id| id == rule.folder))
+            .unwrap_or(0);
+        let title = match editing {
+            Some(_) => Text::EditRule,
+            None => Text::AddRule,
+        };
+        let form = Form::Rule {
+            editing: editing.map(|rule| rule.id),
+            folders: ids,
+            groups,
+            servers,
+            language,
+        };
+        let mut dialog = Self::form(language.text(title), form)
+            .asking(language, Text::PatternLabel, Key::Pattern, pattern)
+            .with_field_hint(language.text(Text::PatternHint).to_owned())
+            .choosing(language.text(Text::RuleKind), Key::Kind, kinds, kind)
+            .choosing(language.text(Text::GroupLabel), Key::Group, counted, group)
+            .choosing(language.text(Text::RuleFolder), Key::Folder, names, folder)
+            .saving(language);
+        dialog
+            .body
+            .push(language.text(Text::RulesExplanation).to_owned());
+        dialog.refresh();
+        Some(dialog)
+    }
+
+    /// What a form being filled for a rule looks for.
+    fn criterion(&self) -> Option<Criterion> {
+        let Some(Form::Rule { groups, .. }) = &self.form else {
+            return None;
+        };
+        let by_group = !groups.is_empty() && self.chosen(Key::Kind) == Some(0);
+        if by_group {
+            let group = groups.get(self.chosen(Key::Group)?)?;
+            return Some(Criterion::Group(group.clone()));
+        }
+        let pattern = self.typed(Key::Pattern).unwrap_or_default();
+        Some(Criterion::Name(pattern.to_owned()))
+    }
+
+    /// The widgets of a form that does not show them all: a rule asks what to
+    /// match, then only what that needs, then where to file.
+    pub(super) fn form_widgets(&self) -> Option<Vec<Target>> {
+        let criterion = self.criterion()?;
+        let what = match criterion {
+            Criterion::Group(_) => Target::Choice(1),
+            Criterion::Name(_) => Target::Field(0),
+        };
+        Some(vec![Target::Choice(0), what, Target::Choice(2)])
+    }
+
+    /// Says what a form now does, as what it holds changes.
+    pub(super) fn refresh(&mut self) {
+        self.inherit();
+        let Some(Form::Rule {
+            servers, language, ..
+        }) = &self.form
+        else {
+            return;
+        };
+        let Some(criterion) = self.criterion() else {
+            return;
+        };
+        let matching: Vec<&(String, Vec<String>, bool)> = servers
+            .iter()
+            .filter(|(name, groups, _)| {
+                !criterion.text().is_empty() && criterion.fits(name, groups)
+            })
+            .collect();
+        let waiting = matching.iter().filter(|(.., waiting)| *waiting).count();
+        let names: Vec<&str> = matching.iter().map(|(name, ..)| name.as_str()).collect();
+        self.preview = Some(language.matching(&names, waiting));
+    }
+
+    /// Proposes a merge, saying what it changes.
+    pub(crate) fn merge_form(
+        language: Language,
+        duplicate: &Duplicate,
+        defaults: &Defaults,
+    ) -> Option<Self> {
+        let catalog = &defaults.catalog;
+        let manual = catalog.entry(&ServerId::Manual(duplicate.manual))?;
+        let found = ServerId::Discovered(duplicate.discovered.clone());
+        let discovered = catalog.entry(&found)?;
+        let merged = Entry {
+            id: found,
+            name: discovered.name.clone(),
+            address: discovered.address.clone(),
+            ..manual.clone()
+        };
+        let before = applied(manual, defaults).user.value;
+        let after = applied(&merged, defaults).user.value;
+        let folder = catalog.path(manual.folder);
+        let form = Form::Merge {
+            manual: duplicate.manual,
+            discovered: duplicate.discovered.clone(),
+        };
+        let mut dialog = Self::form(language.text(Text::MergeTitle), form);
+        dialog.body = vec![
+            language.duplicate(&manual.name, &folder, &discovered.name),
+            language.text(Text::MergeKeeps).to_owned(),
+            language.text(Text::MergeKeys).to_owned(),
+        ];
+        if before != after {
+            dialog.body.push(language.account_changes(&before, &after));
+        }
+        dialog.set_buttons(
+            language,
+            &[
+                (Text::MergeButton, Role::Accept),
+                (Text::KeepApart, Role::KeepApart),
+                (Text::Later, Role::Cancel),
+            ],
+        );
+        // Return alone must not merge.
+        dialog.focus = 2;
+        Some(dialog)
+    }
+
+    /// What an import will do, to be confirmed before it is done.
+    pub fn import_preview(language: Language, plan: &ImportPlan, catalog: &Catalog) -> Self {
+        let report = language.import_report(plan, &catalog.path(plan.into));
+        let form = Form::Import {
+            plan: Box::new(plan.clone()),
+        };
+        let mut dialog = Self::form(language.text(Text::ImportTitle), form);
+        dialog.body = report;
+        if plan.added().is_empty() {
+            dialog.set_buttons(language, &[(Text::Close, Role::Cancel)]);
+        } else {
+            dialog.set_buttons(
+                language,
+                &[
+                    (Text::ImportConfirm, Role::Accept),
+                    (Text::Cancel, Role::Cancel),
+                ],
+            );
+            // Return alone must not import.
+            dialog.focus = 1;
+        }
+        dialog
+    }
+
+    /// Whether applying the form acts on the servers selected in the inventory.
+    pub(crate) fn acts_on_selection(&self) -> bool {
+        matches!(
+            self.form,
+            Some(Form::Move { .. } | Form::DeleteServers { .. } | Form::Tags { .. })
+        )
+    }
+
+    /// Whether applying the form imports servers.
+    pub fn is_import(&self) -> bool {
+        matches!(self.form, Some(Form::Import { .. }))
+    }
+
+    /// Does what a button other than the main one asks, and gives what went
+    /// wrong, if anything.
+    pub fn act(
+        &mut self,
+        role: Role,
+        language: Language,
+        inventory: &Inventory,
+        organisation: &mut Organisation,
+    ) -> Option<String> {
+        let selected = self.table.as_ref().map_or_else(Vec::new, Table::acted_on);
+        let mut said = None;
+        let done = match (self.form.as_ref()?, role) {
+            (Form::Rules, Role::RaiseRule) => organisation.raise_rules(&selected),
+            (Form::Rules, Role::LowerRule) => organisation.lower_rules(&selected),
+            (Form::Rules, Role::FileNow) => {
+                said = Some(language.filed(organisation.file_unsorted(inventory)));
+                Ok(())
+            }
+            (Form::Merge { manual, discovered }, Role::KeepApart) => {
+                organisation.refuse_merge(*manual, discovered)
+            }
+            _ => return None,
+        };
+        self.refresh_rules(language, &Catalog::new(inventory, organisation));
+        if said.is_some() {
+            self.preview = said;
+        }
+        done.err().map(|error| language.organisation_error(&error))
+    }
+
+    /// What the inventory shows once a button of a form was chosen; `None` to
+    /// go back to it.
+    pub fn followed_by(&self, role: Role) -> Option<BrowserAction> {
+        match (self.form.as_ref()?, role) {
+            (Form::Merge { .. }, Role::Accept | Role::KeepApart) => Some(BrowserAction::Duplicates),
+            _ => None,
+        }
+    }
+
+    /// The chips of the form, what is still typed being one of them.
+    fn chips(&self) -> Result<Vec<Chip>, String> {
+        self.tags
+            .as_ref()
+            .map_or(Ok(Vec::new()), TagInput::finished)
+    }
+
+    /// Buttons to delete or not, Return alone deleting nothing.
+    fn confirming(mut self, language: Language, body: String) -> Self {
+        self.body.push(body);
+        self.set_buttons(
+            language,
+            &[
+                (Text::DeleteButton, Role::Accept),
+                (Text::Cancel, Role::Cancel),
+            ],
+        );
+        self.focus = 1;
+        self
+    }
+
+    /// What is typed in the field of a form, without the spaces around it.
+    fn typed(&self, key: Key) -> Option<&str> {
+        self.fields
+            .iter()
+            .find(|field| field.key == Some(key))
+            .map(|field| field.input.text().trim())
+    }
+
+    /// The rank chosen in the choice of a form.
+    fn chosen(&self, key: Key) -> Option<usize> {
+        self.choices
+            .iter()
+            .find(|choice| choice.key == key)
+            .map(|choice| choice.chosen)
+    }
+
+    /// The settings a form holds, or what is wrong with them.
+    fn settings(&self, language: Language, catalog: &Catalog) -> Result<ServerSettings, String> {
+        let wrong = |error| language.organisation_error(&error);
+        let typed = |key| self.typed(key).filter(|text| !text.is_empty());
+        let port = typed(Key::Port)
+            .map(|port| {
+                port.parse::<u16>()
+                    .ok()
+                    .filter(|port| *port > 0)
+                    .ok_or_else(|| wrong(OrganisationError::BadPort))
+            })
+            .transpose()?;
+        let jumps = typed(Key::Jumps)
+            .map(|text| {
+                if text.eq_ignore_ascii_case(NONE) {
+                    return Ok(Vec::new());
+                }
+                text.split(',')
+                    .map(|jump| {
+                        catalog.jump(jump).map_err(|error| match error {
+                            JumpError::Unreadable => {
+                                wrong(OrganisationError::BadJump(jump.trim().to_owned()))
+                            }
+                            JumpError::Ambiguous { name, candidates } => {
+                                language.route_error(&RouteError::Ambiguous { name, candidates })
+                            }
+                        })
+                    })
+                    .collect::<Result<Vec<_>, String>>()
+            })
+            .transpose()?;
+        let key_file = typed(Key::File).map(|file| {
+            if file.eq_ignore_ascii_case(NONE) {
+                String::new()
+            } else {
+                file.to_owned()
+            }
+        });
+        let proxy = typed(Key::Proxy).map(|proxy| {
+            if proxy.eq_ignore_ascii_case(NONE) {
+                String::new()
+            } else {
+                proxy.to_owned()
+            }
+        });
+        if let Some(proxy) = &proxy
+            && !proxy.is_empty()
+            && let Err(why) = proxy.parse::<ProxySpec>()
+        {
+            return Err(wrong(OrganisationError::BadProxy(why.to_string())));
+        }
+        let script = typed(Key::Script).map(|line| {
+            if line.eq_ignore_ascii_case(NONE) {
+                String::new()
+            } else {
+                line.to_owned()
+            }
+        });
+        if let Some(line) = &script
+            && line.chars().any(char::is_control)
+        {
+            return Err(wrong(OrganisationError::BadScript));
+        }
+        let at = |key| self.chosen(key).and_then(|rank| rank.checked_sub(1));
+        Ok(ServerSettings {
+            user: typed(Key::User).map(str::to_owned),
+            port,
+            jumps,
+            key_file,
+            methods: at(Key::Methods)
+                .and_then(|rank| ORDERS.get(rank))
+                .map(|order| order.to_vec()),
+            delegation: at(Key::Delegation).and_then(|rank| DELEGATIONS.get(rank).copied()),
+            colour: at(Key::Colour).and_then(|rank| COLOURS.get(rank).copied()),
+            sensitive: at(Key::Sensitive).and_then(|rank| MARKS.get(rank).copied()),
+            forward_agent: at(Key::ForwardAgent).and_then(|rank| MARKS.get(rank).copied()),
+            summary: at(Key::Summary).and_then(|rank| MARKS.get(rank).copied()),
+            script,
+            fill_passwords: at(Key::Fill).and_then(|rank| MARKS.get(rank).copied()),
+            resume: at(Key::Resume).and_then(|rank| MARKS.get(rank).copied()),
+            record: at(Key::Record).and_then(|rank| RECORDS.get(rank).copied()),
+            proxy,
+        })
+    }
+
+    /// Changes the organisation as a form says, once its main button is chosen.
+    /// When it cannot, nothing changes, the form says why and `false` is given.
+    pub fn apply(
+        &mut self,
+        language: Language,
+        catalog: &Catalog,
+        organisation: &mut Organisation,
+    ) -> bool {
+        let mut changed = organisation.clone();
+        let mut outcome = Outcome::default();
+        match self.change(language, catalog, &mut changed, &mut outcome) {
+            Ok(()) => {
+                *organisation = changed;
+                self.outcome = outcome;
+                self.error = None;
+                true
+            }
+            Err(error) => {
+                self.error = Some(error);
+                false
+            }
+        }
+    }
+
+    fn change(
+        &self,
+        language: Language,
+        catalog: &Catalog,
+        organisation: &mut Organisation,
+        outcome: &mut Outcome,
+    ) -> Result<(), String> {
+        let wrong = |error: OrganisationError| language.organisation_error(&error);
+        let Some(form) = &self.form else {
+            return Ok(());
+        };
+        let folder = |folders: &[FolderId]| {
+            self.chosen(Key::Folder)
+                .and_then(|rank| folders.get(rank).copied())
+        };
+        match form {
+            Form::Server { id, folders } => {
+                let settings = self.settings(language, catalog)?;
+                let tags: Vec<String> = self.chips()?.into_iter().map(|chip| chip.name).collect();
+                let name = self.typed(Key::Name).unwrap_or_default().to_owned();
+                let address = self.typed(Key::Address).unwrap_or_default().to_owned();
+                match id {
+                    None => {
+                        let new = NewServer {
+                            name,
+                            address,
+                            link: None,
+                            folder: folder(folders).unwrap_or_default(),
+                            tags,
+                            settings,
+                        };
+                        organisation.add_server(new).map(|_| ()).map_err(wrong)
+                    }
+                    Some(ServerId::Manual(id)) => {
+                        let old = organisation
+                            .server(*id)
+                            .ok_or_else(|| wrong(OrganisationError::NoSuchServer))?;
+                        let new = NewServer {
+                            name,
+                            address,
+                            link: old.link.clone(),
+                            folder: old.folder,
+                            tags,
+                            settings,
+                        };
+                        organisation.update_server(*id, new).map_err(wrong)
+                    }
+                    Some(server @ ServerId::Discovered(name)) => {
+                        // Nothing is noted of a server left as it was.
+                        let note = organisation.note(name);
+                        let tagged = note.map_or(&[][..], |note| &note.tags) != tags;
+                        let set = note.map(|note| &note.settings) != Some(&settings)
+                            && (note.is_some() || !settings.is_default());
+                        if tagged {
+                            organisation.set_tags(server, &tags).map_err(wrong)?;
+                        }
+                        if set {
+                            organisation.set_settings(server, settings).map_err(wrong)?;
+                        }
+                        Ok(())
+                    }
+                }
+            }
+            Form::Folder { id, folders } => {
+                let settings = self.settings(language, catalog)?;
+                let tags: Vec<String> = self.chips()?.into_iter().map(|chip| chip.name).collect();
+                let name = self.typed(Key::Name).unwrap_or_default();
+                let parent = folder(folders).unwrap_or_default();
+                let id = match id {
+                    Some(FolderId::UNSORTED) => FolderId::UNSORTED,
+                    Some(id) => {
+                        organisation
+                            .update_folder(*id, parent, name)
+                            .map_err(wrong)?;
+                        *id
+                    }
+                    None => organisation.add_folder(parent, name).map_err(wrong)?,
+                };
+                organisation.set_folder_tags(id, &tags).map_err(wrong)?;
+                organisation
+                    .set_folder_settings(id, settings)
+                    .map_err(wrong)
+            }
+            Form::Move { servers, folders } => organisation
+                .place(servers, folder(folders).unwrap_or_default())
+                .map_err(wrong),
+            Form::DeleteServers { servers } => servers
+                .iter()
+                .try_for_each(|&id| organisation.remove_server(id))
+                .map_err(wrong),
+            Form::DeleteFolder { id } => organisation.remove_folder(*id).map_err(wrong),
+            Form::Tags { servers, before } => {
+                let chips = self.chips()?;
+                let same = |a: &Chip, b: &Chip| a.name.to_lowercase() == b.name.to_lowercase();
+                // Taken off, a tag leaves every server.
+                for gone in before
+                    .iter()
+                    .filter(|old| !chips.iter().any(|chip| same(chip, old)))
+                {
+                    organisation
+                        .remove_tag(servers, &gone.name)
+                        .map_err(wrong)?;
+                }
+                // Given whole, new or no longer partial, it goes to every one.
+                let given = chips.iter().filter(|chip| {
+                    chip.partial.is_none()
+                        && !before
+                            .iter()
+                            .any(|old| same(chip, old) && old.partial.is_none())
+                });
+                for chip in given {
+                    organisation.add_tag(servers, &chip.name).map_err(wrong)?;
+                }
+                Ok(())
+            }
+            Form::SaveView { query } => organisation
+                .save_view(self.typed(Key::Name).unwrap_or_default(), query)
+                .map(|_| ())
+                .map_err(wrong),
+            Form::DeleteView { id } => organisation.remove_view(*id).map_err(wrong),
+            // Closing the rules changes nothing.
+            Form::Rules => Ok(()),
+            Form::Rule {
+                editing, folders, ..
+            } => {
+                let criterion = self
+                    .criterion()
+                    .unwrap_or_else(|| Criterion::Name(String::new()));
+                let folder = folder(folders).unwrap_or_default();
+                let held = |organisation: &Organisation, id| {
+                    organisation
+                        .rules()
+                        .iter()
+                        .find(|rule| rule.id == id)
+                        .cloned()
+                };
+                let before = editing.and_then(|id| held(organisation, id));
+                let rule = match editing {
+                    Some(id) => organisation
+                        .update_rule(*id, criterion, folder)
+                        .map(|()| *id),
+                    None => organisation.add_rule(criterion, folder),
+                }
+                .map_err(wrong)?;
+                // Saved, a rule applies to what waits for it.
+                let servers = discovered(catalog);
+                let waiting = servers
+                    .iter()
+                    .filter(|(_, _, waiting)| *waiting)
+                    .map(|(name, groups, _)| (name.as_str(), groups.as_slice()));
+                let filed = organisation.file_matching(rule, waiting);
+                outcome.said = (filed > 0).then(|| language.filed(filed));
+                // Saved as it was, a rule asks nothing of what is filed.
+                if before != held(organisation, rule) {
+                    outcome.changed = Some((rule, filed));
+                }
+                Ok(())
+            }
+            Form::MoveFiled {
+                servers,
+                folder,
+                filed,
+            } => {
+                organisation.place(servers, *folder).map_err(wrong)?;
+                outcome.said = Some(language.filed(filed + servers.len()));
+                Ok(())
+            }
+            Form::DeleteRules { ids } => organisation.remove_rules(ids).map_err(wrong),
+            Form::Merge { manual, discovered } => {
+                organisation.merge(*manual, discovered).map_err(wrong)
+            }
+            Form::Import { plan } => plan.apply(organisation).map_err(wrong),
+        }
+    }
+}
+
+/// The discovered servers: name, groups, and whether each waits to be filed.
+fn discovered(catalog: &Catalog) -> Vec<(String, Vec<String>, bool)> {
+    catalog
+        .entries()
+        .iter()
+        .filter(|entry| matches!(entry.id, ServerId::Discovered(_)))
+        .map(|entry| {
+            let waiting = entry.folder == FolderId::UNSORTED;
+            (entry.name.clone(), entry.groups.clone(), waiting)
+        })
+        .collect()
+}
+
+/// The tags of a form, with those already used to propose.
+fn tag_input(
+    language: Language,
+    chips: Vec<Chip>,
+    groups: Vec<String>,
+    catalog: &Catalog,
+) -> TagInput {
+    let own = catalog
+        .entries()
+        .iter()
+        .flat_map(|entry| entry.tags.iter().chain(&entry.inherited));
+    // A folder may hold nothing yet and still have tags worth proposing.
+    let folders = catalog.folders().flat_map(|folder| &folder.tags);
+    let known = distinct(own.chain(folders));
+    let label = language.text(Text::TagsLabel);
+    let groups = Kept {
+        label: language.text(Text::GroupsKept).to_owned(),
+        tags: groups,
+    };
+    let mut tags = TagInput::new(language, label, chips, groups, known);
+    tags.placeholder = language.text(Text::TagsPlaceholder).to_owned();
+    tags
+}
+
+/// What each of the folders passes on to what it holds.
+fn inheritance(language: Language, folders: &[FolderId], defaults: &Defaults) -> Vec<Hints> {
+    folders
+        .iter()
+        .map(|&folder| {
+            let inherited = applied(&new_entry(folder), defaults);
+            let mut hints = Hints::new(language, &inherited, &defaults.catalog);
+            hints.tags = defaults.catalog.passed_tags(folder);
+            hints
+        })
+        .collect()
+}
+
+/// A server yet to be made, in a folder.
+fn new_entry(folder: FolderId) -> Entry {
+    Entry {
+        id: ServerId::Manual(0),
+        name: String::new(),
+        address: String::new(),
+        link: None,
+        folder,
+        tags: Vec::new(),
+        inherited: Vec::new(),
+        groups: Vec::new(),
+        aliases: Vec::new(),
+        access: None,
+        settings: ServerSettings::default(),
+    }
+}

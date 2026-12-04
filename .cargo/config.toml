@@ -1,0 +1,12 @@
+# Where scripts/build-kerberos.sh puts the Kerberos embedded on macOS; Linux
+# builds use the system libraries and ignore it.
+[env]
+# The oldest macOS the application runs on, as its bundle announces and as the
+# Kerberos build asks. Elsewhere it means nothing.
+MACOSX_DEPLOYMENT_TARGET = "26.0"
+SGKTERM_KRB5_PREFIX = { value = ".kerberos/prefix", relative = true }
+# The same for the GSSAPI binding, which would otherwise take in silence the
+# framework of macOS, or a Kerberos found by pkg-config.
+LIBGSSAPI_IMPL = "mit"
+LIBGSSAPI_PREFIX = { value = ".kerberos/prefix", relative = true }
+MIT_KRB5_GSSAPI_NO_PKG_CONFIG = "1"

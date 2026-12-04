@@ -1,0 +1,13 @@
+version = 1
+
+[password]
+memory_kib = 32
+iterations = 1
+lanes = 1
+salt = "txfQiXQlWKfM5yB9ymWE/w=="
+nonce = "0ULkAVXnuLqTPuL9as4SMFrsQL93jAtF"
+sealed_key = "d8qMS+YzYYavqM++uuQ+eXouen0ap6LzeL+P8NvRyCWL3ONvL09LZziXb59fIXhz"
+
+[secrets]
+nonce = "XUP4PbOkOkUCb/h0LvVOBpDUaxj/Td2W"
+data = "U+vuV6+AkyU3IrDLF0x5RSnF6F0vkGVTD1DYhV8k9D24wJXxU67PBK3f27q42RwMl1oxl9MwOnx3klApnQ=="
