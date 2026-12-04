@@ -13,7 +13,7 @@ set -eu
 KRB5_VERSION=1.22.3
 KRB5_SHA256=fe90af8441ad9fa9b064b8e53077cefb782a96f8a68276b031dc54af1789ff0b
 # renovate: datasource=github-releases depName=openssl/openssl extractVersion=^openssl-(?<version>.+)$
-OPENSSL_VERSION=3.5.9
+OPENSSL_VERSION=3.5.10
 OPENSSL_SHA256=603f5602e2eef00d77fbd429d34dcd5822bb301757a1bc9cdb24c670f1eb859a
 
 if [ "$(uname -s)" != Darwin ]; then
