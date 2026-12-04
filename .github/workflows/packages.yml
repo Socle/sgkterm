@@ -1,3 +1,6 @@
+# The program is built in the toolchain container, on Debian stable: built on the
+# runner, it would ask for a newer system library than Debian has.
+#
 # The Linux packages and their repositories, proved on machines with nothing on
 # them, for both processors; the packages made are given back, unsigned, to be
 # signed on the maintainer's computer. On demand only: it builds the application in release mode and pulls
@@ -8,6 +11,10 @@ name: Linux packages
 on:
   workflow_dispatch:
     inputs:
+      ref:
+        description: Tag to package, such as v1.0.0 (empty takes the branch chosen)
+        required: false
+        default: ""
       version:
         description: Version of the packages, such as 1.0.0 (empty gives none)
         required: false
@@ -33,6 +40,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: ${{ inputs.ref }}
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/ci-tools
@@ -43,9 +51,11 @@ jobs:
           echo "$HOME/ci-tools/bin" >>"$GITHUB_PATH"
       - name: Build
         run: |
-          cargo build --release --locked --package sgkterm-app
+          # The user of the container is not that of the runner.
           mkdir -p target/linux-release
-          cp target/release/sgkterm target/linux-release/sgkterm
+          chmod 777 target/linux-release
+          scripts/in-docker.sh sh -c 'cargo build --release --locked --package sgkterm-app &&
+            cp "$CARGO_TARGET_DIR/release/sgkterm" target/linux-release/sgkterm'
       - name: Install, update and remove on each family
         run: scripts/package-linux.sh check
       # The inputs reach the script as variables, never as part of its text.
