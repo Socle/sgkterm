@@ -9,7 +9,9 @@ use std::{fs, path::Path};
 
 use sgkterm_core::{
     edition::Edition,
-    instance::{Claim, ClaimError, copy_data, holds_files, is_first_start, mark_started},
+    instance::{
+        Claim, ClaimError, copy_data, holds_files, is_first_start, mark_started, take_over,
+    },
 };
 
 #[test]
@@ -161,4 +163,59 @@ fn only_a_build_made_to_be_tried_may_start_from_the_files_of_the_published_one()
         Edition::Trial.source("linux", home, None),
         Some(home.join(".config/sgkterm"))
     );
+}
+
+#[test]
+fn the_published_application_of_linux_takes_over_the_folder_it_used_by_mistake() {
+    let home = Path::new("/home/test");
+    // Version 0.1.0 was packaged for Linux as a build made to be tried.
+    assert_eq!(
+        Edition::Published.formerly("linux", home, None),
+        Some(home.join(".config/sgkterm-dev"))
+    );
+    assert_eq!(
+        Edition::Published.formerly("linux", home, Some(Path::new("/elsewhere"))),
+        Some(Path::new("/elsewhere/sgkterm-dev").to_owned())
+    );
+    assert_eq!(Edition::Published.formerly("macos", home, None), None);
+    assert_eq!(Edition::Trial.formerly("linux", home, None), None);
+}
+
+#[test]
+fn the_former_folder_is_copied_once_into_a_new_one_and_left_as_it_was() {
+    let folder = tempfile::tempdir().unwrap();
+    let (from, to) = (folder.path().join("former"), folder.path().join("new"));
+    // Nothing to take over.
+    assert!(!take_over(&from, &to).unwrap());
+    assert!(!to.exists());
+    write(&from, "settings.toml", "kept");
+    // Claimed by the one starting, which is no file of the user.
+    let _claim = Claim::of(&to).unwrap();
+    assert!(take_over(&from, &to).unwrap());
+    assert_eq!(
+        fs::read_to_string(to.join("settings.toml")).unwrap(),
+        "kept"
+    );
+    assert_eq!(
+        fs::read_to_string(from.join("settings.toml")).unwrap(),
+        "kept"
+    );
+    // Not again: what is there now is the user's.
+    write(&from, "settings.toml", "older");
+    assert!(!take_over(&from, &to).unwrap());
+    assert_eq!(
+        fs::read_to_string(to.join("settings.toml")).unwrap(),
+        "kept"
+    );
+}
+
+#[test]
+fn a_folder_already_used_takes_nothing_over() {
+    let folder = tempfile::tempdir().unwrap();
+    let (from, to) = (folder.path().join("former"), folder.path().join("new"));
+    write(&from, "settings.toml", "former");
+    // Started once, then emptied by the user: not filled again.
+    mark_started(&to).unwrap();
+    assert!(!take_over(&from, &to).unwrap());
+    assert!(!to.join("settings.toml").exists());
 }
