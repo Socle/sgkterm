@@ -642,6 +642,8 @@ texts! {
     Lock => ("Lock", "Verrouiller", "Bloquear"),
     /// Closes a list.
     Close => ("Close", "Fermer", "Cerrar"),
+    /// Closes a list where several options were ticked.
+    CloseList => ("Done", "Terminé", "Listo"),
     /// Copies the public key.
     CopyPublicKey => (
         "Copy the public key",

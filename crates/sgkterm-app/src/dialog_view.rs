@@ -970,6 +970,23 @@ impl Render for DialogView {
                             cx.notify();
                         }),
                     );
+                let several = choice.takes_several();
+                // Beside the field, where the list never pushes it out of sight.
+                let done = (several && was_open).then(|| {
+                    let label = cx.global::<Preferences>().language.text(Text::CloseList);
+                    let label = SharedString::from(label);
+                    ui::button(("close-list", rank), label, Look::Plain, false, theme).on_click(
+                        cx.listener(|view, _, _, cx| {
+                            view.dialog.close_choice();
+                            cx.notify();
+                        }),
+                    )
+                });
+                let value = div()
+                    .flex()
+                    .gap_2()
+                    .child(value.flex_1().min_w_0())
+                    .children(done);
                 let list = open.map(|(_, highlighted)| {
                     let options: Vec<_> = choice
                         .options
@@ -1010,7 +1027,7 @@ impl Render for DialogView {
                                 )
                         })
                         .collect();
-                    let list = div()
+                    let rows = div()
                         .id("options")
                         .flex()
                         .flex_col()
@@ -1026,16 +1043,25 @@ impl Render for DialogView {
                         .shadow_lg()
                         .text_color(text)
                         .text_size(px(13.0))
+                        .on_scroll(|_, _, cx| cx.stop_propagation())
+                        .children(options);
+                    // Where several are ticked the list stays open: it takes
+                    // its place, so that it hides no button. Closing it on a
+                    // click elsewhere would move that button from under the
+                    // pointer.
+                    if several {
+                        return rows.into_any_element();
+                    }
+                    let rows = rows
                         // Nothing underneath is for the pointer meanwhile.
                         .occlude()
-                        .on_scroll(|_, _, cx| cx.stop_propagation())
                         .on_mouse_down_out(cx.listener(|view, _, _, cx| {
                             view.dialog.close_choice();
                             cx.notify();
-                        }))
-                        .children(options);
+                        }));
                     // Drawn over what follows, kept inside the window.
-                    deferred(anchored().snap_to_window_with_margin(px(8.0)).child(list))
+                    deferred(anchored().snap_to_window_with_margin(px(8.0)).child(rows))
+                        .into_any_element()
                 });
                 div()
                     .flex()

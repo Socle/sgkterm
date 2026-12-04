@@ -114,7 +114,8 @@ Example: `folder:"Web servers" -tag:old`. *Save the view* keeps what is listed.
 
 A rule places a discovered server in a folder when it arrives, by directory group
 or by name pattern (`*`, `?`). A rule may tick several groups: being in any one of
-them is enough. The first rule that fits wins. *Add a rule* is greyed out while
+them is enough. The list of groups stays open while you tick; *Done* beside it
+closes it. The first rule that fits wins. *Add a rule* is greyed out while
 there is no folder to file into. The form shows which
 servers match; the list shows what each rule looks at, where it files and how many
 servers it matches.
