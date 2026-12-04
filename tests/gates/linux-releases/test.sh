@@ -61,6 +61,20 @@ if "$script" check-docs "$work/README.md" >/dev/null 2>&1; then
 fi
 echo "ok: a README that disagrees is refused"
 
+# The page at the root of the package repository.
+page=$("$script" page https://packages.sgkterm.test 0123456789ABCDEF0123456789ABCDEF01234567)
+for wanted in \
+    'https://packages.sgkterm.test/sgkterm.sources' \
+    'https://packages.sgkterm.test/sgkterm.repo' \
+    '0123 4567 89AB CDEF 0123 4567 89AB CDEF 0123 4567' \
+    '<li>Debian 13</li>' '<li>Ubuntu 26.04</li>' '<li>Fedora 45</li>'; do
+    case $page in
+    *"$wanted"*) ;;
+    *) echo "error: the page does not say $wanted" >&2 && exit 1 ;;
+    esac
+done
+echo "ok: the page says how to install, from where, and on what"
+
 # The list and the README of the project.
 unset LINUX_RELEASES
 "$script" check-docs "$root/README.md"

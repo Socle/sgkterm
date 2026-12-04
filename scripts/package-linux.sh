@@ -209,6 +209,8 @@ repo_inside() {
     *) printf '%s\n' "$host" >"$repo/CNAME" ;;
     esac
     touch "$repo/.nojekyll"
+    fingerprint=$(gpg --batch --with-colons --list-keys "$key" | sed -n 's/^fpr:::::::::\([0-9A-F]*\):$/\1/p' | head -1)
+    scripts/linux-releases.sh page "$base" "$fingerprint" >"$repo/index.html"
     cat >"$repo/sgkterm.sources" <<SOURCES
 Types: deb
 URIs: $base/apt
@@ -379,6 +381,7 @@ check)
             python3 -m http.server 8080 --bind 127.0.0.1 --directory /repo >/dev/null 2>&1 &
             python3 -m http.server 8081 --bind 127.0.0.1 --directory /tmp/bad >/dev/null 2>&1 &
             sleep 2
+            grep -q "apt install sgkterm" /repo/index.html
             mkdir -p /etc/apt/keyrings
             cp /repo/sgkterm.gpg /etc/apt/keyrings/sgkterm.gpg
             sed "s#URIs: .*#URIs: http://127.0.0.1:8080/apt#" /repo/sgkterm.sources >/etc/apt/sources.list.d/sgkterm.sources

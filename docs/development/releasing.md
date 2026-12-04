@@ -81,3 +81,6 @@ would break; that trial blocks nothing.
 
 The package repository keeps the latest patch of each of the ten newest minor
 versions (`scripts/linux-releases.sh keep`, given the version tags).
+
+Its root page (`scripts/linux-releases.sh page`) says how to install, on what, and
+which key signs.
