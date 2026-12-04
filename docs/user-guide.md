@@ -178,4 +178,4 @@ Themes are in the *View* menu. You can import iTerm2 themes.
 
 ## More
 
-The [README](../README.md) has the exact rules and limits.
+The [reference](reference/README.md) has the exact rules and limits.

@@ -6,7 +6,13 @@ says, not in an issue.
 
 ## Building and checking
 
-The [README](README.md) says what each system needs. Every check that must pass
+Start with:
+
+- [Architecture](docs/development/architecture.md): where things are.
+- [Building and testing](docs/development/building.md): what each system needs.
+- [CI, updates and releases](docs/development/releasing.md).
+
+ Every check that must pass
 runs in the Linux toolchain:
 
 ```sh
