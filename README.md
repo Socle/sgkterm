@@ -3,8 +3,8 @@
 A desktop SSH client for macOS and Linux that keeps your servers in one place and
 signs you in, with Kerberos if you have it. In English, French and Spanish.
 
-**Nothing has been released yet.** Until then, SGKterm is
-[built from its sources](docs/development/building.md).
+[Install it](#install), or
+[build it from its sources](docs/development/building.md).
 
 ![The home page: folders and servers, production in its warning colour](docs/images/home.png)
 
@@ -75,6 +75,34 @@ and other distributions included, nothing is promised:
 [build SGKterm from its sources](docs/development/building.md).
 
 The pictures show the Linux build, with invented servers.
+
+## Install
+
+### macOS
+
+Download the `.dmg` of the
+[latest release](https://github.com/Socle/sgkterm/releases/latest), open it and
+drag SGKterm to Applications. It updates itself from then on.
+
+### Debian and Ubuntu
+
+```sh
+sudo mkdir -p /etc/apt/keyrings
+sudo curl -fsSLo /etc/apt/keyrings/sgkterm.gpg https://packages.sgkterm.com/sgkterm.gpg
+sudo curl -fsSLo /etc/apt/sources.list.d/sgkterm.sources https://packages.sgkterm.com/sgkterm.sources
+sudo apt update && sudo apt install sgkterm
+```
+
+### Fedora
+
+```sh
+sudo curl -fsSLo /etc/yum.repos.d/sgkterm.repo https://packages.sgkterm.com/sgkterm.repo
+sudo dnf install sgkterm
+```
+
+On Linux, updates come with those of your system. The packages and their
+repository are signed with the key of fingerprint
+`8B35 46C5 4978 4323 9362  D63D 106B 710C 5CDB B858`.
 
 ## Documentation
 
