@@ -114,34 +114,53 @@ fn written(host: &str, port: u16) -> String {
     }
 }
 
+/// How many free ports are tried before giving up.
+const FREE_PORT_TRIES: usize = 8;
+
 /// Listens on an address of this computer, or on both loopback addresses, and
 /// says the port.
 async fn listen(bind: Option<&str>, port: u16) -> Result<(Vec<TcpListener>, u16), SshError> {
+    listen_with(bind, port, |port| TcpListener::bind(("::1", port))).await
+}
+
+/// [`listen`], `second` opening the port of the second loopback address.
+async fn listen_with<F: Future<Output = io::Result<TcpListener>>>(
+    bind: Option<&str>,
+    requested: u16,
+    mut second: impl FnMut(u16) -> F,
+) -> Result<(Vec<TcpListener>, u16), SshError> {
     let first = bind.unwrap_or("127.0.0.1");
     let refused = |address: &str, port: u16, error: io::Error| SshError::CannotListen {
         address: written(address, port),
         reason: error.to_string(),
     };
-    let listener = TcpListener::bind((first, port))
-        .await
-        .map_err(|error| refused(first, port, error))?;
-    let port = listener
-        .local_addr()
-        .map_err(|error| refused(first, port, error))?
-        .port();
-    let mut listeners = vec![listener];
-    if bind.is_none() {
-        match TcpListener::bind(("::1", port)).await {
-            Ok(other) => listeners.push(other),
-            // Another program there would receive what is meant for the tunnel.
+    // Held until the end, so that the system does not give a refused port again.
+    let mut held = Vec::new();
+    loop {
+        let listener = TcpListener::bind((first, requested))
+            .await
+            .map_err(|error| refused(first, requested, error))?;
+        let port = listener
+            .local_addr()
+            .map_err(|error| refused(first, requested, error))?
+            .port();
+        if bind.is_some() {
+            return Ok((vec![listener], port));
+        }
+        match second(port).await {
+            Ok(other) => return Ok((vec![listener, other], port)),
             Err(error) if error.kind() == io::ErrorKind::AddrInUse => {
-                return Err(refused("::1", port, error));
+                // Another program there would receive what is meant for the
+                // tunnel. A free port was asked for: another one will do.
+                held.push(listener);
+                if requested != 0 || held.len() == FREE_PORT_TRIES {
+                    return Err(refused("::1", port, error));
+                }
             }
             // A computer without that address listens on the first only.
-            Err(_) => {}
+            Err(_) => return Ok((vec![listener], port)),
         }
     }
-    Ok((listeners, port))
 }
 
 /// What a connection relayed by a tunnel works with.
@@ -412,5 +431,73 @@ async fn run(request: TunnelRequest, mut asker: Asker) -> Result<Option<u32>, Ss
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io;
+
+    use tokio::net::TcpListener;
+
+    use super::{SshError, listen_with};
+
+    fn taken() -> io::Error {
+        io::Error::from(io::ErrorKind::AddrInUse)
+    }
+
+    /// The port the system gave on the first address may be held on the second.
+    #[tokio::test]
+    async fn a_free_port_is_sought_until_both_addresses_take_it() {
+        let mut asked = Vec::new();
+        let (listeners, port) = listen_with(None, 0, |port| {
+            asked.push(port);
+            let answer = if asked.len() < 3 {
+                Err(taken())
+            } else {
+                std::net::TcpListener::bind(("127.0.0.1", 0))
+            };
+            async { TcpListener::from_std(answer.and_then(nonblocking)?) }
+        })
+        .await
+        .unwrap();
+        assert_eq!(asked.len(), 3);
+        assert_eq!(listeners.len(), 2);
+        assert_eq!(asked[2], port);
+        // Refused ports stay held until one is found, so none is given twice.
+        assert!(asked[0] != asked[1] && asked[1] != asked[2] && asked[0] != asked[2]);
+    }
+
+    #[tokio::test]
+    async fn the_search_for_a_free_port_ends() {
+        let mut asked = 0;
+        let refused = listen_with(None, 0, |_| {
+            asked += 1;
+            async { Err(taken()) }
+        })
+        .await;
+        assert!(matches!(refused, Err(SshError::CannotListen { .. })));
+        assert_eq!(asked, 8);
+    }
+
+    /// A port written by the user is never traded for another.
+    #[tokio::test]
+    async fn a_chosen_port_held_on_the_second_address_is_refused_at_once() {
+        let free = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = free.local_addr().unwrap().port();
+        drop(free);
+        let mut asked = 0;
+        let refused = listen_with(None, port, |_| {
+            asked += 1;
+            async { Err(taken()) }
+        })
+        .await;
+        assert!(matches!(refused, Err(SshError::CannotListen { .. })));
+        assert_eq!(asked, 1);
+    }
+
+    fn nonblocking(listener: std::net::TcpListener) -> io::Result<std::net::TcpListener> {
+        listener.set_nonblocking(true)?;
+        Ok(listener)
     }
 }
