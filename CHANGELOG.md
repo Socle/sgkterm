@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.2.0](https://github.com/Socle/sgkterm/compare/v0.1.0...v0.2.0) (2026-12-04)
+
+
+### Features
+
+* rules of several groups, folder menu and key file picker ([#18](https://github.com/Socle/sgkterm/issues/18)) ([ad00bc0](https://github.com/Socle/sgkterm/commit/ad00bc00194de9578b6c446fcc868a3f04aa4c03))
+
+
+### Bug Fixes
+
+* build the Linux packages as the published edition ([#19](https://github.com/Socle/sgkterm/issues/19)) ([45868d9](https://github.com/Socle/sgkterm/commit/45868d95ff43596aa1311484e4c0feb23d01ef9d))
+
 ## 0.1.0 (2026-12-04)
 
 
