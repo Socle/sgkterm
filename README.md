@@ -82,7 +82,15 @@ The pictures show the Linux build, with invented servers.
 
 Download the `.dmg` of the
 [latest release](https://github.com/Socle/sgkterm/releases/latest), open it and
-drag SGKterm to Applications. It updates itself from then on.
+drag SGKterm to Applications. Or install it with [Homebrew](https://brew.sh):
+
+```sh
+brew tap socle/tap
+brew trust --tap socle/tap
+brew install --cask sgkterm
+```
+
+Either way, it updates itself from then on.
 
 ### Debian and Ubuntu
 
