@@ -14,7 +14,7 @@ zeroize = "1"
 # The bus of a Linux desktop, which tells of sleep. The interface brings it
 # already.
 [target.'cfg(target_os = "linux")'.dependencies]
-zbus = "5"
+zbus = { version = "6", default-features = false, features = ["default-rt"] }
 
 # The workspace forbids `unsafe`; calling the system needs it, here only.
 [lints.rust]

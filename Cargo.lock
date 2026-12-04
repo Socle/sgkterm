@@ -5787,7 +5787,7 @@ dependencies = [
 name = "sgkterm-macos"
 version = "0.0.0"
 dependencies = [
- "zbus 5.19.0",
+ "zbus 6.6.0",
  "zeroize",
 ]
 

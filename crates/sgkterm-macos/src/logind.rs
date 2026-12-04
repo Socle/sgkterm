@@ -4,11 +4,10 @@
 
 //! The signal of sleep, as `systemd-logind` sends it on the bus of the system.
 
-use std::thread;
+use std::{future::poll_fn, pin::Pin, sync::mpsc, thread};
 
 use zbus::{
-    MatchRule, Message,
-    blocking::{Connection, MessageIterator},
+    Connection, MatchRule, Message, MessageStream, block_on, export::futures_core::Stream,
     message::Type,
 };
 
@@ -29,33 +28,41 @@ fn announces_sleep(message: &Message) -> bool {
 }
 
 /// The signals of sleep of this computer.
-fn signals() -> zbus::Result<MessageIterator> {
+async fn signals() -> zbus::Result<MessageStream> {
     let rule = MatchRule::builder()
         .msg_type(Type::Signal)
-        .sender(SERVICE)?
-        .interface(MANAGER)?
-        .member(SLEEP)?
-        .build();
-    MessageIterator::for_match_rule(rule, &Connection::system()?, None)
+        .sender(SERVICE)
+        .interface(MANAGER)
+        .member(SLEEP)
+        .build()?;
+    MessageStream::for_match_rule(rule, &Connection::system().await?, None).await
 }
 
 /// Calls `then` each time the computer is about to sleep, as long as the program
 /// runs. Says whether the system can be listened to. Nothing delays the sleep
 /// meanwhile: `then` must be quick.
 pub(crate) fn watch(then: impl Fn() + Send + 'static) -> bool {
-    let Ok(signals) = signals() else {
-        return false;
-    };
-    thread::Builder::new()
+    let (listening, listens) = mpsc::channel();
+    let thread = thread::Builder::new()
         .name("sleep".to_owned())
         .spawn(move || {
-            for message in signals.flatten() {
-                if announces_sleep(&message) {
-                    then();
+            // Connected and read by this thread alone.
+            block_on(async {
+                let signals = signals().await;
+                let _ = listening.send(signals.is_ok());
+                let Ok(mut signals) = signals else {
+                    return;
+                };
+                while let Some(message) =
+                    poll_fn(|context| Pin::new(&mut signals).poll_next(context)).await
+                {
+                    if message.is_ok_and(|message| announces_sleep(&message)) {
+                        then();
+                    }
                 }
-            }
-        })
-        .is_ok()
+            });
+        });
+    thread.is_ok() && listens.recv() == Ok(true)
 }
 
 #[cfg(test)]
@@ -64,7 +71,6 @@ mod tests {
 
     fn signal(interface: &str, member: &str, going: bool) -> Message {
         Message::signal("/org/freedesktop/login1", interface, member)
-            .unwrap()
             .build(&going)
             .unwrap()
     }
@@ -81,14 +87,11 @@ mod tests {
         )));
         assert!(!announces_sleep(&signal("org.example.Other", SLEEP, true)));
         let call = Message::method_call("/org/freedesktop/login1", SLEEP)
-            .unwrap()
             .interface(MANAGER)
-            .unwrap()
             .build(&true)
             .unwrap();
         assert!(!announces_sleep(&call));
         let unsaid = Message::signal("/org/freedesktop/login1", MANAGER, SLEEP)
-            .unwrap()
             .build(&())
             .unwrap();
         assert!(!announces_sleep(&unsaid));
