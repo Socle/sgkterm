@@ -1,23 +1,10 @@
-# Installing FreeIPA takes minutes: only for a pull request that changes its
-# files or the code that talks to it, or on demand.
+# The job runs on every pull request, so that the main branch can require it, and
+# installs FreeIPA, which takes minutes, only when scripts/freeipa-needed.sh says
+# the change calls for it. Started by hand, it always does.
 name: FreeIPA
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
-    paths:
-      - tests/containers/freeipa/**
-      # What signs in to the realm, reads its directory and trusts its keys.
-      - crates/sgkterm-core/Cargo.toml
-      - crates/sgkterm-core/src/discovery/**
-      - crates/sgkterm-core/src/kerberos.rs
-      - crates/sgkterm-core/src/ssh/client.rs
-      - crates/sgkterm-core/src/ssh/kerberos.rs
-      - crates/sgkterm-core/tests/freeipa.rs
-      - crates/sgkterm-core/tests/support/**
-      - crates/sgkterm-krb5/**
-      - crates/sgkterm-dns/**
-      - .github/workflows/freeipa.yml
   workflow_dispatch:
 
 permissions:
@@ -36,15 +23,32 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # The merge commit and the base it is compared with.
+          fetch-depth: 2
+      - name: Look at what changed
+        id: changes
+        shell: bash
+        run: |
+          set -euo pipefail
+          needed=true
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            files=$(git diff --name-only --no-renames HEAD^1 HEAD)
+            needed=$(printf '%s\n' "$files" | scripts/freeipa-needed.sh)
+          fi
+          echo "needed=$needed" >>"$GITHUB_OUTPUT"
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.changes.outputs.needed == 'true'
         with:
           path: ~/ci-tools
           key: ci-tools-${{ runner.os }}-${{ hashFiles('tools/dev.Dockerfile', 'rust-toolchain.toml') }}
       - name: Install the toolchain
+        if: steps.changes.outputs.needed == 'true'
         run: |
           scripts/install-ci-tools.sh "$HOME/ci-tools"
           echo "$HOME/ci-tools/bin" >>"$GITHUB_PATH"
       - name: Name the test server
+        if: steps.changes.outputs.needed == 'true'
         run: echo "127.0.0.1 web1.ipa.sgkterm.test" | sudo tee -a /etc/hosts
       - name: Test FreeIPA
+        if: steps.changes.outputs.needed == 'true'
         run: tests/containers/freeipa/test.sh

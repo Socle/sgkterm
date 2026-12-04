@@ -837,13 +837,14 @@ and nothing from a terminal is written, and nothing is ever sent. It stays under
 
 ## CI, merging and releases
 
-Every pull request runs the checks on Linux and macOS; one that changes how
-SGKterm talks to FreeIPA runs the FreeIPA trial too. Both can also be started by
+Every pull request runs the checks on Linux and macOS. The FreeIPA check installs
+its server only for a change of how SGKterm talks to it
+(`scripts/freeipa-needed.sh`) and succeeds at once otherwise. Both can also be started by
 hand, from the Actions tab or with `gh workflow run`. The main branch only takes
 a pull request whose checks passed.
 
 Renovate is the only dependency manager; Dependabot stays disabled.
 
-release-please opens the release pull request as a draft: mark it ready for
-review to run the checks. Releases stay drafts, and nothing is signed nor
+release-please opens the release pull request; choose *Approve workflows to run*
+on it to start its checks. Releases stay drafts, and nothing is signed nor
 published by the CI.

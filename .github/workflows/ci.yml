@@ -1,11 +1,9 @@
 # The job names are required by the rules of the main branch and by
-# scripts/merge.sh. ready_for_review covers the release pull request, opened as a
-# draft with a token that triggers nothing.
+# scripts/merge.sh.
 name: CI
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [main]
   workflow_dispatch:
