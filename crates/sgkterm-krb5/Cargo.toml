@@ -12,7 +12,7 @@ repository.workspace = true
 zeroize = "1"
 
 [build-dependencies]
-bindgen = { version = "0.71", default-features = false, features = ["runtime"] }
+bindgen = { version = "0.73", default-features = false, features = ["runtime"] }
 
 # The workspace forbids `unsafe`; calling the C library needs it, here only.
 [lints.rust]
