@@ -6,7 +6,7 @@ The exact behaviour and limits of each feature. To get started, read the
 | Page | What it covers |
 |---|---|
 | [Connecting](connecting.md) | Quick connection, SSH configuration, host keys, Kerberos, agent forwarding, diagnosis |
-| [Servers](servers.md) | Home page, folders and tags, settings, search, filing, import, discovery |
+| [Servers](servers.md) | Home page, folders and tags, settings, search, filing, import and export, discovery |
 | [Terminals](terminals.md) | Window, tabs and panes, synchronized input, palette, search, themes, shortcuts |
 | [Tools](tools.md) | Snippets, tunnels, files, commands on several servers |
 | [Security and privacy](security.md) | Vault, keys, what a server cannot do, log, updates |

@@ -53,6 +53,7 @@ remote, changing no file and showing nothing of it.
 | `recent.toml` | Recent destinations, in clear |
 | `known_hosts` | Server keys you accepted |
 | `vault.toml` | The vault |
+| `vault.places.toml` | Folders, servers and accounts that have a kept password, **in clear**, never a password |
 | `themes.toml`, `themes/` | Chosen and imported themes |
 | `window.toml` | Size, place, screen and full screen of the window |
 
@@ -60,8 +61,9 @@ remote, changing no file and showing nothing of it.
 - An import first copies `organisation.toml` to `organisation.toml.before-import`,
   and `snippets.toml` likewise if it changes it.
 - `organisation.toml` stays readable by the previous version until a sensitive
-  mark or agent forwarding is set, a filing rule names several groups, or a
-  tag rule exists.
+  mark or agent forwarding is set, a filing rule names several groups, a tag
+  rule exists, variables or several commands are set, or a server you added waits
+  in *Unsorted*.
 - The window reopens as it was; if its screen is gone or smaller, it is fitted and
   centred.
 - One instance at a time uses a folder: a second one says so and leaves.

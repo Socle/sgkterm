@@ -24,7 +24,7 @@ tabs. It comes back when the last tab closes.
 - Tab moves through search, cards, servers, actions, folders. Arrows move within
   a part. Return opens.
 - Right click on a server shows its actions.
-- Right click on a folder shows *New folder* (inside it), *Edit folder* and
+- Right click on a folder chooses it and shows *New folder* (inside it), *Edit folder* and
   *Delete folder*, after opening or running on all it holds. *Unsorted* offers
   only *Edit folder*.
 - Escape goes back to the tab; ⌘W too, and closes the window when no tab is left.
@@ -43,10 +43,6 @@ asks whether to [group them as panes or open one tab each](#opening-several-serv
 
 ## Folders and tags
 
-- Deleting a folder moves the folders in it up, with what they hold. Its own
-  servers return to **Unsorted**; those you added can be removed instead. The
-  [filing rules](#filing-rules) into it can be moved up or removed.
-
 - A server is in one folder, or at the top.
 - Servers you add are **manual**.
 - Servers of the directory arrive in **Unsorted**. They can be filed, tagged and
@@ -62,6 +58,10 @@ asks whether to [group them as panes or open one tab each](#opening-several-serv
   once, in that order. The list of servers shows tags as plain text.
 - In forms, lists of options open with a click, Space or an arrow, and typing
   reaches an option.
+- Deleting a folder moves the folders in it up, with what they hold. Its own
+  servers return to **Unsorted**; those you added can be removed instead, and
+  cannot be moved to **Unsorted** by hand. The [filing rules](#filing-rules) into
+  it can be moved up or removed.
 
 ## Settings of a folder or a server
 
