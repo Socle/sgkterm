@@ -562,6 +562,20 @@ impl Browser {
         self.tiles.get(self.tile)
     }
 
+    /// Chooses a card without opening it, as a right click does.
+    pub fn choose_tile(&mut self, rank: usize) {
+        if rank < self.tiles().len() {
+            self.tile = rank;
+            self.zone = Zone::Tiles;
+        }
+    }
+
+    /// Whether the choice is on a server, not on a card above them: only one
+    /// thing looks chosen.
+    pub fn server_chosen(&self) -> bool {
+        self.zone != Zone::Tiles
+    }
+
     /// Chooses a card, and says what is left to do: that of a folder shows its
     /// servers here, another is opened by whoever draws the page.
     pub fn click_tile(&mut self, rank: usize) -> Option<BrowserAction> {
@@ -1038,6 +1052,9 @@ impl Browser {
 
     /// What applies to the chosen server, setting by setting.
     pub fn sheet(&self) -> Option<Sheet> {
+        if !self.server_chosen() {
+            return None;
+        }
         let entry = self.entry()?;
         let language = self.language;
         let catalog = &self.defaults.catalog;

@@ -1911,6 +1911,36 @@ fn a_folder_shown_or_a_group_pointed_at_offers_to_open_all_it_holds() {
     assert_eq!(browser.group(), None);
 }
 
+/// As on a server, a right click chooses: the card of the folder takes the
+/// choice, and the server chosen until then loses it.
+#[test]
+fn a_right_click_on_the_card_of_a_folder_chooses_it() {
+    let mut world = World::new();
+    let web = world.folder(FolderId::ROOT, "web");
+    world.server("a", FolderId::ROOT);
+    world.server("b", web);
+    let mut browser = world.browser();
+    browser.click_line(0);
+    assert!(browser.server_chosen());
+    assert!(browser.sheet().is_some());
+    let rank = browser
+        .tiles()
+        .iter()
+        .position(|tile| tile.kind == TileKind::Folder(web))
+        .unwrap();
+    let scope = browser.scope();
+    browser.choose_tile(rank);
+    browser.open_group_menu(Group::Folder(web));
+    browser.close_menu();
+    // Nothing is opened, and the choice stays once the menu is gone.
+    assert_eq!(browser.scope(), scope);
+    assert_eq!((browser.zone(), browser.tile_cursor()), (Zone::Tiles, rank));
+    assert!(!browser.server_chosen());
+    assert!(browser.sheet().is_none());
+    browser.click_line(0);
+    assert!(browser.server_chosen());
+}
+
 #[test]
 fn a_right_click_on_a_folder_offers_what_manages_it() {
     use BrowserAction::{DeleteFolder, EditFolder, NewFolder};
