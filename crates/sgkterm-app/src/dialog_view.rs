@@ -1622,11 +1622,12 @@ impl Render for DialogView {
             .map(|(rank, toggle)| {
                 let on = toggle.on;
                 let active = target == Target::Toggle(rank);
-                div()
+                let line = div()
                     .id(("toggle", rank))
                     .flex()
                     .items_center()
                     .gap_2()
+                    .pl(px(18.0 * toggle.indent as f32))
                     .child(
                         div()
                             .flex()
@@ -1651,7 +1652,18 @@ impl Render for DialogView {
                         view.dialog.focus(Target::Toggle(rank));
                         window.focus(&view.focus, cx);
                         cx.notify();
-                    }))
+                    }));
+                match &toggle.heading {
+                    Some(heading) => div()
+                        .flex()
+                        .flex_col()
+                        .flex_none()
+                        .gap_1()
+                        .child(div().pt_2().child(SharedString::from(heading.clone())))
+                        .child(line)
+                        .into_any_element(),
+                    None => line.into_any_element(),
+                }
             })
             .collect();
 
@@ -1659,9 +1671,9 @@ impl Render for DialogView {
             .into_iter()
             .map(|toggle| {
                 Some(if paged {
-                    row(String::new(), toggle.into_any_element(), None)
+                    row(String::new(), toggle, None)
                 } else {
-                    toggle.into_any_element()
+                    toggle
                 })
             })
             .collect();

@@ -160,11 +160,39 @@ from filing rules. A pattern also fits manual servers, by their name.
 *Duplicates*. Once merged, the discovered server takes its folder, tags and settings and answers to
 its name; only the server keys of the directory are then trusted.
 
-## Import
+## Import and export
 
-*Import…* reads a file into the folder shown. Before doing anything it says what
-it will add, refuse and leave aside. Servers already there (same name, same
-folder) are unchanged. No secret is read.
+*Import/Export…* writes part of the inventory and of the snippets to a file, to
+give it to someone or to keep it, and reads such a file, an SSH configuration or
+a CSV file.
+
+**Export.** Tick the folders, what goes with them (servers added by hand, what is
+said of the servers of the directory, tags, settings, filing rules, tag rules,
+saved views) and the folders of snippets.
+
+- Passwords, keys and the vault are never written; nor are tunnels, workspaces
+  and the settings of the application.
+- Accounts and key files, commands and variables, and saved views are not ticked
+  at first. For a backup, tick them. What is written is written as it is,
+  readable by anyone given the file.
+- The folders leading to a ticked folder go with it, with their tags and
+  settings, without their servers. A filing rule goes only with its folder. A
+  jump host left out is written as its address.
+
+**Import of such a file.** Tick what to take, and the folder to put it under.
+
+- Commands, variables, proxies, jump hosts, key files, agent forwarding, ticket
+  delegation, `sudo` filling and recording are listed and **not taken** unless
+  ticked. Tick them to restore your own backup.
+- Servers of the directory: apply what the file says to those you have, add the
+  missing ones by hand, or leave them aside.
+- What bears a name already there is kept, or replaced if you choose so. Nothing
+  is removed.
+- Copies of the files changed are kept first, as `*.before-import`.
+
+**Import of another file** goes into the folder shown. Before doing anything it
+says what it will add, refuse and leave aside. Servers already there (same name,
+same folder) are unchanged. No secret is read.
 
 **SSH configuration**
 

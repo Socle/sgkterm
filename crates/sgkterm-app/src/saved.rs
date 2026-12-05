@@ -10,6 +10,7 @@ use std::path::PathBuf;
 use sgkterm_core::{
     arrangement::Shape,
     i18n::{Language, Text},
+    import,
     origin::Origin,
     snippets::Snippets,
     tunnels::Tunnels,
@@ -84,6 +85,11 @@ pub fn write_snippets(snippets: &Snippets, language: Language) -> Result<(), Str
     snippets
         .save(&file(SNIPPETS, language)?)
         .map_err(|error| error.to_string())
+}
+
+/// Keeps a copy of the snippets beside, before an import changes them.
+pub fn keep_snippets(language: Language) -> Result<(), String> {
+    import::keep_copy(&file(SNIPPETS, language)?).map_err(|error| error.to_string())
 }
 
 /// Removes a snippet, and gives those left.

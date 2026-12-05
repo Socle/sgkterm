@@ -15,7 +15,7 @@ use sgkterm_core::{
     arrangement::{Axis, Direction},
     browser::{BrowserAction, TileKind},
     bundle::Bundle,
-    dialog::{Dialog, Role, Target},
+    dialog::{Dialog, ExchangeStep, Role, Target},
     i18n::Text,
     instance,
     kerberos::{self, LoginError, TicketCache},
@@ -897,7 +897,10 @@ impl MainWindow {
                     Some(TileKind::Folder(_)) | None => {}
                 }
             }
-            BrowserAction::Import => self.choose_import(view, window, cx),
+            BrowserAction::Import => {
+                let language = cx.global::<Preferences>().language;
+                self.present(view, Dialog::exchange(language), None, window, cx);
+            }
             BrowserAction::SelectAll => view.update(cx, |view, cx| {
                 view.browser.select_all();
                 cx.notify();
@@ -1004,6 +1007,10 @@ impl MainWindow {
                 main.show(Overlay::Gate(gate), window, cx);
                 return;
             }
+            if let Some(step) = dialog.read(cx).dialog.exchange_step(role) {
+                main.exchange(step, &inventory, dialog, window, cx);
+                return;
+            }
             let mut said = None;
             match role {
                 Role::Cancel => {}
@@ -1080,6 +1087,63 @@ impl MainWindow {
         self.show(Overlay::Form(dialog), window, cx);
     }
 
+    /// Does what a button of the import and export dialogs asks.
+    fn exchange(
+        &mut self,
+        step: ExchangeStep,
+        inventory: &Entity<InventoryView>,
+        dialog: &Entity<DialogView>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match step {
+            ExchangeStep::ChooseFile => {
+                self.back_home(window, cx);
+                self.choose_import(inventory, window, cx);
+            }
+            ExchangeStep::AskExport => match servers::ask_export(cx) {
+                Ok(asked) => self.present(inventory, asked, None, window, cx),
+                Err(problem) => dialog.update(cx, |view, cx| {
+                    view.dialog.error = Some(problem);
+                    cx.notify();
+                }),
+            },
+            ExchangeStep::Write => {
+                let home = preferences::plain_defaults(&cx.global::<Preferences>().settings).home;
+                let chosen = cx.prompt_for_new_path(&home, Some("inventario.sgkterm.toml"));
+                let dialog = dialog.clone();
+                cx.spawn_in(window, async move |main, cx| {
+                    let Ok(Ok(Some(file))) = chosen.await else {
+                        return;
+                    };
+                    let _ = main.update_in(cx, |main, window, cx| {
+                        match servers::export(&dialog.read(cx).dialog, &file, cx) {
+                            Ok(()) => main.back_home(window, cx),
+                            Err(problem) => dialog.update(cx, |view, cx| {
+                                view.dialog.error = Some(problem);
+                                cx.notify();
+                            }),
+                        }
+                    });
+                })
+                .detach();
+            }
+            ExchangeStep::Take => {
+                let done = dialog.update(cx, |view, cx| {
+                    cx.notify();
+                    servers::take(&mut view.dialog, cx)
+                });
+                if done {
+                    inventory.update(cx, |view, cx| {
+                        servers::redraw(&mut view.browser, cx);
+                        cx.notify();
+                    });
+                    self.back_home(window, cx);
+                }
+            }
+        }
+    }
+
     /// Asks for a file, then shows what importing it would do.
     fn choose_import(
         &mut self,
@@ -1107,7 +1171,11 @@ impl MainWindow {
                     return;
                 }
                 let into = inventory.read(cx).browser.destination();
-                match servers::preview(&file, into, cx) {
+                let offered = servers::offer(&file, into, cx).and_then(|offer| match offer {
+                    Some(offer) => Ok(offer),
+                    None => servers::preview(&file, into, cx),
+                });
+                match offered {
                     Ok(preview) => main.present(&inventory, preview, None, window, cx),
                     Err(problem) => inventory.update(cx, |view, cx| {
                         view.browser.error = Some(problem);

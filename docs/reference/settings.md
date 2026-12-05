@@ -57,7 +57,8 @@ remote, changing no file and showing nothing of it.
 | `window.toml` | Size, place, screen and full screen of the window |
 
 - A damaged or newer file is left as it is.
-- An import first copies `organisation.toml` to `organisation.toml.before-import`.
+- An import first copies `organisation.toml` to `organisation.toml.before-import`,
+  and `snippets.toml` likewise if it changes it.
 - `organisation.toml` stays readable by the previous version until a sensitive
   mark or agent forwarding is set, a filing rule names several groups, or a
   tag rule exists.

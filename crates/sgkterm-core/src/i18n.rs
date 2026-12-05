@@ -1932,6 +1932,72 @@ texts! {
     Later => ("Later", "Plus tard", "Más tarde"),
     /// Imports servers from a file.
     ImportButton => ("Import…", "Importer…", "Importar…"),
+    /// Brings a file in or writes one.
+    ExchangeButton => ("Import/Export…", "Importer/Exporter…", "Importar/Exportar…"),
+    /// The title of that question.
+    ExchangeTitle => ("Import or export", "Importer ou exporter", "Importar o exportar"),
+    /// What it offers.
+    ExchangeBody => (
+        "Bring servers in from a file, or write the inventory and snippets to one.",
+        "Faire entrer des serveurs depuis un fichier, ou écrire l’inventaire et les snippets dans un fichier.",
+        "Traer servidores desde un archivo, o escribir el inventario y los fragmentos en uno."
+    ),
+    /// Writes a file.
+    ExportButton => ("Export…", "Exporter…", "Exportar…"),
+    /// The title of what is written.
+    ExportTitle => ("Export", "Export", "Exportación"),
+    /// What a file written never holds.
+    ExportNoSecrets => (
+        "Passwords and keys are never written. Commands, variables and snippets are written as they are.",
+        "Les mots de passe et les clés ne sont jamais écrits. Les commandes, variables et snippets le sont tels quels.",
+        "Las contraseñas y las claves nunca se escriben. Los comandos, variables y fragmentos se escriben tal cual."
+    ),
+    /// Over the folders.
+    ExchangeFolders => ("Folders", "Dossiers", "Carpetas"),
+    /// Ticks or unticks all.
+    ExchangeAll => ("All", "Tout", "Todo"),
+    /// What is in no folder.
+    ExchangeNoFolder => ("No folder", "Sans dossier", "Sin carpeta"),
+    /// Over what goes.
+    ExchangeWhat => ("What goes", "Contenu", "Qué incluir"),
+    /// The servers added by hand.
+    ExchangeManual => ("Servers added by hand", "Serveurs ajoutés à la main", "Servidores añadidos a mano"),
+    /// The servers of the directory.
+    ExchangeDirectory => ("Servers of the directory", "Serveurs de l’annuaire", "Servidores del directorio"),
+    /// The settings.
+    ExchangeSettings => ("Settings of folders and servers", "Réglages des dossiers et serveurs", "Ajustes de carpetas y servidores"),
+    /// Accounts and key files.
+    ExchangeAccounts => ("Accounts and key files", "Comptes et fichiers de clé", "Cuentas y archivos de clave"),
+    /// Commands and variables.
+    ExchangeCommands => ("Commands and variables", "Commandes et variables", "Comandos y variables"),
+    /// The saved views.
+    ExchangeViews => ("Saved views", "Vues enregistrées", "Vistas guardadas"),
+    /// The tags of snippets.
+    ExchangeSnippetTags => ("Tags of snippets", "Étiquettes des snippets", "Etiquetas de los fragmentos"),
+    /// Where it goes.
+    ExchangeInto => ("Put under", "Placer dans", "Colocar en"),
+    /// Applies to the servers listed here.
+    ExchangeApply => ("Apply to those I have too", "Appliquer à ceux que j’ai aussi", "Aplicar a los que yo también tengo"),
+    /// Adds the missing ones.
+    ExchangeAdd => ("And add the missing ones by hand", "Et ajouter à la main les manquants", "Y añadir a mano los que me faltan"),
+    /// Leaves them aside.
+    ExchangeIgnore => ("Leave aside", "Ignorer", "Ignorar"),
+    /// What is done of what is there.
+    ExchangeExisting => ("If already there", "Si existe déjà", "Si ya existe"),
+    /// Keeps it.
+    ExchangeKeep => ("Keep mine", "Garder le mien", "Conservar lo mío"),
+    /// Replaces it.
+    ExchangeReplace => ("Replace with the file", "Remplacer par le fichier", "Sustituir por el archivo"),
+    /// Tags and settings.
+    ExchangeTagsSettings => ("Tags and settings", "Étiquettes et réglages", "Etiquetas y ajustes"),
+    /// Takes what is not trusted.
+    ExchangeRisky => ("What runs or redirects, listed above", "Ce qui exécute ou redirige, listé ci-dessus", "Lo que ejecuta o redirige, listado arriba"),
+    /// Says what a file would run or redirect.
+    ExchangeRisks => (
+        "This file sets what runs commands or changes the way to servers. It is not taken unless ticked.",
+        "Ce fichier règle des choses qui exécutent des commandes ou changent le chemin vers les serveurs. Elles ne sont reprises que si la case est cochée.",
+        "Este archivo define cosas que ejecutan comandos o cambian el camino a los servidores. Solo se toman si se marca la casilla."
+    ),
     /// The title of an import.
     ImportTitle => ("Import", "Import", "Importación"),
     /// Confirms an import.
@@ -4419,6 +4485,25 @@ impl Language {
             ));
         }
         asked
+    }
+
+    /// The title of what is taken from a file.
+    pub fn import_from(self, name: &str) -> String {
+        let name = printable(name);
+        self.choose(
+            format!("Import from {name}"),
+            format!("Importer depuis {name}"),
+            format!("Importar de {name}"),
+        )
+    }
+
+    /// What an import would do.
+    pub fn imported_counts(self, added: usize, changed: usize, left: usize) -> String {
+        self.choose(
+            format!("Added: {added}, replaced: {changed}, left: {left}. A copy is kept first."),
+            format!("Ajoutés : {added}, remplacés : {changed}, laissés : {left}. Une copie est gardée d’abord."),
+            format!("Se añaden: {added}, se sustituyen: {changed}, se omiten: {left}. Antes se guarda una copia."),
+        )
     }
 
     /// Asks before removing a folder; `into` is where its folders go, if it

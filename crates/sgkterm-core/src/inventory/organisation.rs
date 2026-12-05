@@ -24,6 +24,8 @@ use crate::{
     ssh::{matches_pattern, printable},
 };
 
+pub(super) mod exchange;
+
 /// The newest version of the file this one reads. A file stays in the oldest
 /// version that holds all it says.
 const VERSION: u32 = 12;
@@ -763,6 +765,11 @@ impl Organisation {
 
     /// Writes the organisation, readable by its owner only.
     pub fn save(&self, file: &Path) -> io::Result<()> {
+        files::replace(file, self.written()?.as_bytes())
+    }
+
+    /// The organisation as its file holds it.
+    fn written(&self) -> io::Result<String> {
         let stored = Stored {
             version: self.version(),
             next_id: self.next_id,
@@ -777,8 +784,7 @@ impl Organisation {
             tag_rules: self.tag_rules.clone(),
             refused: self.refused.clone(),
         };
-        let text = toml::to_string(&stored).map_err(io::Error::other)?;
-        files::replace(file, text.as_bytes())
+        toml::to_string(&stored).map_err(io::Error::other)
     }
 
     /// Whether the prompts of `sudo` and `su` are filled wherever no folder or

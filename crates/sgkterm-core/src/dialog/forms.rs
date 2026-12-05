@@ -105,6 +105,8 @@ pub(super) enum Key {
     Setting,
     HeldServers,
     HeldRules,
+    DirectoryServers,
+    Existing,
 }
 
 /// What is said under each setting of a form, of what it inherits.
@@ -701,6 +703,8 @@ impl Dialog {
         self.language = Some(language);
         for label in [Text::NoVariables, Text::NoCommands] {
             self.toggles.push(Toggle {
+                indent: 0,
+                heading: None,
                 label: language.text(label).to_owned(),
                 on: false,
             });
@@ -1696,7 +1700,7 @@ impl Dialog {
 
     /// Whether applying the form imports servers.
     pub fn is_import(&self) -> bool {
-        matches!(self.form, Some(Form::Import { .. }))
+        self.kind == Kind::Import || matches!(self.form, Some(Form::Import { .. }))
     }
 
     /// Does what a button other than the main one asks, and gives what went
@@ -1772,7 +1776,7 @@ impl Dialog {
     }
 
     /// The rank chosen in the choice of a form.
-    fn chosen(&self, key: Key) -> Option<usize> {
+    pub(super) fn chosen(&self, key: Key) -> Option<usize> {
         self.choices
             .iter()
             .find(|choice| choice.key == key)

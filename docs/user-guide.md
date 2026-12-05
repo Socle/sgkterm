@@ -27,7 +27,8 @@ each step. *Copy report* hides names and addresses; read it before you share it.
 
 Press ⌘O / Ctrl+Shift+O to open the home page.
 
-- Add servers one by one, or use *Import…* (SSH config or CSV file).
+- Add servers one by one, or use *Import/Export…* (SSH config, CSV file, or a
+  file exported from SGKterm).
 - Put them in folders and add tags. Right click a folder to make one inside it,
   change it or delete it.
 - Set the account, port or jump host (*Go through*) on a folder: its servers use

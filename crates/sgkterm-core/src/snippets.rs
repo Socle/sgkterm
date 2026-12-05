@@ -219,13 +219,17 @@ impl Snippets {
 
     /// Writes the file, readable by its owner only.
     pub fn save(&self, file: &Path) -> io::Result<()> {
+        files::replace(file, self.written()?.as_bytes())
+    }
+
+    /// The snippets as their file holds them.
+    pub(crate) fn written(&self) -> io::Result<String> {
         let stored = Stored {
             version: VERSION,
             next_id: self.next_id,
             snippets: self.list.clone(),
         };
-        let text = toml::to_string(&stored).map_err(io::Error::other)?;
-        files::replace(file, text.as_bytes())
+        toml::to_string(&stored).map_err(io::Error::other)
     }
 
     /// The snippets, by folder then by name.
