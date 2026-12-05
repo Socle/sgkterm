@@ -87,6 +87,10 @@ impl Dialog {
         );
         if cfg!(target_os = "macos") {
             dialog.toggles = vec![Toggle {
+                indent: 0,
+                heading: None,
+                detail: None,
+                hint: None,
                 label: label(Text::OptionMetaToggle),
                 on: settings.option_as_meta,
             }];

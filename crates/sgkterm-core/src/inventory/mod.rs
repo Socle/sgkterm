@@ -18,6 +18,7 @@ pub use catalog::{
 };
 pub(crate) use catalog::{folder_place, server_place};
 pub use discovered::{Changes, DirectorySettings, Inventory, InventoryServer, Schedule};
+pub use organisation::exchange::{Bundle, DirectoryServers, Import, Imported, Selection};
 pub(crate) use organisation::is_tag;
 pub use organisation::{
     Criterion, Duplicate, FilingRule, Folder, LoadError, ManualServer, NewServer, Note,

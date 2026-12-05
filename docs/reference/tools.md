@@ -25,6 +25,9 @@ copy, edit and (pressed twice) remove.
 | ⌘N, ⌘E, ⌘⌫ twice | New, edit, remove |
 | ⌘Return in the text editor | Save |
 
+*Import/Export…* on the home page writes snippets to a file and reads them back
+([import and export](servers.md#import-and-export)).
+
 Colours only help reading: the text is sent as written. Copy gives what would be
 sent, or the text as written if it has variables.
 

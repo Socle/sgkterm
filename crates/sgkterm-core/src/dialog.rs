@@ -21,7 +21,9 @@ use crate::{
     vault::{SecretId, VaultError, VaultState},
 };
 
+mod exchange;
 mod field;
+pub use exchange::{ExchangeStep, directory_names};
 mod forms;
 mod kerberos;
 mod lists;
@@ -179,6 +181,8 @@ pub enum Role {
     Apart,
     /// Does without.
     Skip,
+    /// Writes a file rather than reading one.
+    Export,
     /// Gives up.
     Cancel,
     /// Opens or creates the vault.
@@ -266,6 +270,14 @@ pub struct Toggle {
     pub label: String,
     /// Whether it is ticked.
     pub on: bool,
+    /// How deep it is under the boxes before it.
+    pub indent: usize,
+    /// What is said above it.
+    pub heading: Option<String>,
+    /// How much it stands for, said at its end.
+    pub detail: Option<String>,
+    /// What is said under it.
+    pub hint: Option<String>,
 }
 
 /// The list of options of a choice, while it is open.
@@ -304,6 +316,12 @@ pub enum Target {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Kind {
+    /// Whether to import or export.
+    Exchange,
+    /// What to export.
+    Export,
+    /// What to import.
+    Import,
     QuickConnect,
     CloseTab,
     EditWay,
@@ -436,6 +454,8 @@ pub struct Dialog {
     above: [Option<Inheritance>; 2],
     /// Where a password kept by this form belongs.
     kept_place: Option<String>,
+    /// What is being chosen to export or import.
+    exchange: Option<exchange::State>,
     /// The kept passwords to erase once the form is saved.
     erasing: Vec<SecretId>,
     /// What the vault holds, while it is open.
@@ -482,6 +502,7 @@ impl Dialog {
             form: None,
             above: [None, None],
             kept_place: None,
+            exchange: None,
             erasing: Vec::new(),
             kept: None,
             vault_closed: true,
@@ -837,10 +858,18 @@ impl Dialog {
         dialog.body.push(label(Text::SyncExplanation));
         dialog.toggles = vec![
             Toggle {
+                indent: 0,
+                heading: None,
+                detail: None,
+                hint: None,
                 label: label(Text::SyncVaultToggle),
                 on: vault,
             },
             Toggle {
+                indent: 0,
+                heading: None,
+                detail: None,
+                hint: None,
                 label: label(Text::SyncAutomaticToggle),
                 on: false,
             },
@@ -859,6 +888,10 @@ impl Dialog {
             automatic.on = true;
         }
         self.toggles.push(Toggle {
+            indent: 0,
+            heading: None,
+            detail: None,
+            hint: None,
             label: language.text(Text::SyncReplaceToggle).to_owned(),
             on: false,
         });
@@ -1007,6 +1040,10 @@ impl Dialog {
         dialog.toggles = servers
             .iter()
             .map(|server| Toggle {
+                indent: 0,
+                heading: None,
+                detail: None,
+                hint: None,
                 label: printable(server),
                 on: false,
             })
@@ -1511,6 +1548,7 @@ impl Dialog {
         if let Some(toggle) = self.toggles.get_mut(rank) {
             toggle.on = !toggle.on;
         }
+        self.exchange_ticked(rank);
     }
 
     fn ticked(&self, rank: usize) -> bool {
@@ -1567,6 +1605,10 @@ impl Dialog {
             (Text::RememberPassword, preferences.remember),
         ]
         .map(|(text, on)| Toggle {
+            indent: 0,
+            heading: None,
+            detail: None,
+            hint: None,
             label: label(text),
             on,
         })
@@ -1644,6 +1686,10 @@ impl Dialog {
             return self;
         };
         self.toggles = vec![Toggle {
+            indent: 0,
+            heading: None,
+            detail: None,
+            hint: None,
             label: language.text(Text::RememberSecret).to_owned(),
             on: false,
         }];
@@ -1948,6 +1994,10 @@ impl Dialog {
             return;
         }
         choice.chosen = option;
+        self.recount();
+        let Some(choice) = self.choices.get_mut(rank) else {
+            return;
+        };
         if let Some(several) = &mut choice.several {
             if !several.ticked.remove(&option) {
                 several.ticked.insert(option);
@@ -2033,6 +2083,7 @@ impl Dialog {
             }
             self.refresh();
         }
+        self.recount();
     }
 
     /// Moves the focus forward, round to the start.
@@ -2194,6 +2245,7 @@ impl Dialog {
                 | Role::Diagnose
                 | Role::Licences
                 | Role::Apart
+                | Role::Export
                 | Role::OpenVault,
                 _,
             ) => Answer::Cancel,

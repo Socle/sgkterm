@@ -13,11 +13,11 @@ use std::{
 use gpui::{App, BorrowAppContext, Global};
 use sgkterm_core::{
     browser::{Browser, BrowserState},
-    dialog::{Dialog, Role},
+    dialog::{Dialog, Role, directory_names},
     discovery::{self, Discovery, DiscoveryRequest},
     i18n::Text,
     import,
-    inventory::{Catalog, DirectorySettings, FolderId, Inventory, Organisation, Schedule},
+    inventory::{Bundle, Catalog, DirectorySettings, FolderId, Inventory, Organisation, Schedule},
     journal::Event,
     recent,
     ssh::{Defaults, RouteError},
@@ -163,6 +163,77 @@ pub fn redraw(browser: &mut Browser, cx: &App) {
         browser.show(language, state, SystemTime::now());
     });
     offer_shortcuts(browser, cx);
+}
+
+/// What there is to ask of a file of SGKterm, or `None` when `chosen` is not
+/// one.
+pub fn offer(chosen: &Path, cx: &App) -> Result<Option<Dialog>, String> {
+    let language = cx.global::<Preferences>().language;
+    let name = chosen
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let Some(bundle) =
+        Bundle::load(chosen).map_err(|error| language.file_left_alone(&name, &error))?
+    else {
+        return Ok(None);
+    };
+    let servers = cx.global::<Servers>();
+    let catalog = Catalog::new(&servers.inventory, &servers.organisation);
+    Ok(Some(Dialog::import_choice(
+        language,
+        &name,
+        bundle,
+        // Its paths are whole ones: the folder shown is not where they go
+        // unless chosen.
+        FolderId::ROOT,
+        directory_names(catalog.entries().iter().map(|entry| &entry.id)),
+        &servers.organisation,
+        &saved::snippets(language)?,
+    )))
+}
+
+/// What there is to ask before writing a file.
+pub fn ask_export(cx: &App) -> Result<Dialog, String> {
+    let language = cx.global::<Preferences>().language;
+    let organisation = &cx.global::<Servers>().organisation;
+    Ok(Dialog::export(
+        language,
+        organisation,
+        &saved::snippets(language)?,
+    ))
+}
+
+/// Writes what is ticked.
+pub fn export(form: &Dialog, file: &Path, cx: &App) -> Result<(), String> {
+    let language = cx.global::<Preferences>().language;
+    let organisation = &cx.global::<Servers>().organisation;
+    Bundle::of(organisation, &saved::snippets(language)?, &form.selection())
+        .save(file)
+        .map_err(|error| error.to_string())
+}
+
+/// Takes what is ticked of a file. When it cannot, the form says why and
+/// `false` is given.
+pub fn take(form: &mut Dialog, cx: &mut App) -> bool {
+    let language = cx.global::<Preferences>().language;
+    let Some((bundle, asked, known)) = form.import_asked() else {
+        return false;
+    };
+    write(form, cx, |form, _, organisation| {
+        let taken = saved::snippets(language).and_then(|mut snippets| {
+            let before = snippets.clone();
+            bundle
+                .merge(&asked, &known, organisation, &mut snippets)
+                .map_err(|error| language.organisation_error(&error))?;
+            if snippets != before {
+                saved::keep_snippets(language)?;
+                saved::write_snippets(&snippets, language)?;
+            }
+            Ok(())
+        });
+        taken.map_err(|error| form.error = Some(error)).is_ok()
+    })
 }
 
 /// What importing a file into a folder would show, or why nothing can be.

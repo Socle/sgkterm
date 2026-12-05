@@ -24,7 +24,7 @@ tabs. It comes back when the last tab closes.
 - Tab moves through search, cards, servers, actions, folders. Arrows move within
   a part. Return opens.
 - Right click on a server shows its actions.
-- Right click on a folder shows *New folder* (inside it), *Edit folder* and
+- Right click on a folder chooses it and shows *New folder* (inside it), *Edit folder* and
   *Delete folder*, after opening or running on all it holds. *Unsorted* offers
   only *Edit folder*.
 - Escape goes back to the tab; ⌘W too, and closes the window when no tab is left.
@@ -43,10 +43,6 @@ asks whether to [group them as panes or open one tab each](#opening-several-serv
 
 ## Folders and tags
 
-- Deleting a folder moves the folders in it up, with what they hold. Its own
-  servers return to **Unsorted**; those you added can be removed instead. The
-  [filing rules](#filing-rules) into it can be moved up or removed.
-
 - A server is in one folder, or at the top.
 - Servers you add are **manual**.
 - Servers of the directory arrive in **Unsorted**. They can be filed, tagged and
@@ -62,6 +58,10 @@ asks whether to [group them as panes or open one tab each](#opening-several-serv
   once, in that order. The list of servers shows tags as plain text.
 - In forms, lists of options open with a click, Space or an arrow, and typing
   reaches an option.
+- Deleting a folder moves the folders in it up, with what they hold. Its own
+  servers return to **Unsorted**; those you added can be removed instead, and
+  cannot be moved to **Unsorted** by hand. The [filing rules](#filing-rules) into
+  it can be moved up or removed.
 
 ## Settings of a folder or a server
 
@@ -160,11 +160,40 @@ from filing rules. A pattern also fits manual servers, by their name.
 *Duplicates*. Once merged, the discovered server takes its folder, tags and settings and answers to
 its name; only the server keys of the directory are then trusted.
 
-## Import
+## Import and export
 
-*Import…* reads a file into the folder shown. Before doing anything it says what
-it will add, refuse and leave aside. Servers already there (same name, same
-folder) are unchanged. No secret is read.
+*Import/Export…* writes part of the inventory and of the snippets to a file, to
+give it to someone or to keep it, and reads such a file, an SSH configuration or
+a CSV file.
+
+**Export.** Tick the folders, what goes with them (servers added by hand, what is
+said of the servers of the directory, tags, settings, filing rules, tag rules,
+saved views) and the folders of snippets.
+
+- Passwords, keys and the vault are never written; nor are tunnels, workspaces
+  and the settings of the application.
+- Accounts and key files, commands and variables, and saved views are not ticked
+  at first. For a backup, tick them. What is written is written as it is,
+  readable by anyone given the file.
+- The folders leading to a ticked folder go with it, with their tags and
+  settings, without their servers. A filing rule goes only with its folder. A
+  jump host left out is written as its address.
+
+**Import of such a file.** Tick what to take, and the folder to put it under, the
+top one unless chosen.
+
+- Commands, variables, proxies, jump hosts, key files, agent forwarding, ticket
+  delegation, `sudo` filling and recording are listed and **not taken** unless
+  ticked. Tick them to restore your own backup.
+- Servers of the directory: apply what the file says to those you have, add the
+  missing ones by hand, or leave them aside.
+- What bears a name already there is kept, or replaced if you choose so. Nothing
+  is removed.
+- Copies of the files changed are kept first, as `*.before-import`.
+
+**Import of another file** goes into the folder shown. Before doing anything it
+says what it will add, refuse and leave aside. Servers already there (same name,
+same folder) are unchanged. No secret is read.
 
 **SSH configuration**
 

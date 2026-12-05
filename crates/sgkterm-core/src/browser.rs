@@ -269,7 +269,7 @@ impl BrowserAction {
             Self::AddRule => Text::AddRule,
             Self::TagRules => Text::TagRulesButton,
             Self::Duplicates => Text::Duplicates,
-            Self::Import => Text::ImportButton,
+            Self::Import => Text::ExchangeButton,
             Self::NewFolder => Text::NewFolder,
             Self::EditFolder => Text::EditFolder,
             Self::DeleteFolder => Text::DeleteFolder,

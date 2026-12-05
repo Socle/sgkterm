@@ -15,7 +15,8 @@ A right click shows what you can do with almost anything.
 SGKterm tries your Kerberos ticket, then your SSH keys, then asks for a password.
 
 The first time, you may be asked to accept the server's key. If a known key has
-changed, SGKterm refuses to connect.
+changed, SGKterm refuses to connect; replace the key only if you know why it
+changed.
 
 SGKterm reads `~/.ssh/config` and never changes it. Some options are not
 supported, such as `ProxyCommand`.
@@ -27,9 +28,11 @@ each step. *Copy report* hides names and addresses; read it before you share it.
 
 Press ⌘O / Ctrl+Shift+O to open the home page.
 
-- Add servers one by one, or use *Import…* (SSH config or CSV file).
+- Add servers one by one, or use *Import/Export…* (SSH config, CSV file, or a
+  file exported from SGKterm).
 - Put them in folders and add tags. Right click a folder to make one inside it,
-  change it or delete it.
+  change it or delete it. Deleting it asks what becomes of its servers and
+  filing rules.
 - Set the account, port or jump host (*Go through*) on a folder: its servers use
   it. *Choose…* picks a key file.
 - Give a folder a warning colour, so you notice where you are.
@@ -40,11 +43,23 @@ finds your servers by itself. New ones arrive in *Unsorted*.
 
 Press ⌘K / Ctrl+Shift+P to search everything: servers, commands, themes.
 
+## Share or back up
+
+*Import/Export…* → *Export…*: tick the folders, rules and snippets to write.
+Passwords and keys are never written. For a backup, also tick accounts, commands
+and saved views.
+
+To read such a file, choose *Import…*. It shows what is already there, and takes
+commands or jump hosts from the file only if you tick them.
+
 ## Passwords and tickets
 
 - **Ticket:** press ⇧⌘K / Ctrl+Shift+K to see it or get one.
-- **Vault:** it keeps passwords, encrypted. It opens only when you ask, and locks
-  on sleep or after 15 minutes without activity.
+- **Vault:** it keeps passwords, encrypted. It opens when you ask, or proposes to
+  when a connection needs a secret, and locks on sleep or after 15 minutes
+  without activity.
+- **For a folder or a server:** the *Access* tab of its window keeps a password
+  for the account of the *Connection* tab.
 - **Add a password by hand:** *Security* → *Vault…* → *Add a password…*.
   To **log in** with it, write the server too, exactly as SGKterm connects to it
   (name or address). With the server left empty, it only answers `sudo`, on every
@@ -106,7 +121,8 @@ All are off until you set them.
 
 | Option | What it does |
 |---|---|
-| Commands on opening | Types your line when the session opens |
+| Commands on opening | Types your commands when the session opens |
+| Variables | Asks the server to set them; it only sets those it allows. Not for secrets |
 | Offer the kept password at sudo and su | Proposes it; you confirm with ⌘↩ / Ctrl+↩. If the vault is locked, the same key offers to open it. If it holds none, a banner under the terminal says so. With synchronized panes, one ⌘↩ fills each with its own |
 | Resume in tmux on the server | Brings your session back when you reconnect |
 | Record the session in a file | Saves the output. It may contain secrets |

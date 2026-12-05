@@ -1,5 +1,7 @@
 # SGKterm
 
+[![Sponsor on GitHub](https://img.shields.io/badge/sponsor-GitHub-ea4aaa?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/chosroes)
+
 A desktop SSH client for macOS and Linux that keeps your servers in one place and
 signs you in, with Kerberos if you have it. In English, French and Spanish.
 
@@ -14,7 +16,7 @@ signs you in, with Kerberos if you have it. In English, French and Spanish.
 
 - Signs in with your Kerberos ticket, then your SSH keys, then a password.
 - Reads `~/.ssh/config` and your known hosts, and never writes them. A server
-  whose key changed is refused.
+  whose key changed is refused, until you replace its key yourself.
 - Jump hosts, SOCKS 5 and HTTP proxies, tunnels, agent forwarding on request.
 - *Diagnose Connection…* shows each step of a connection that fails, with a
   report that hides names and addresses.
@@ -22,11 +24,13 @@ signs you in, with Kerberos if you have it. In English, French and Spanish.
 ### Keep your servers
 
 - Folders, tags, saved views and a search over everything.
-- Settings set on a folder apply to its servers. A warning colour shows where you
-  are.
+- Settings set on a folder apply to its servers: account, jump hosts, commands
+  on opening, variables and more. A warning colour shows where you are.
 - With a Kerberos ticket, finds the servers of a FreeIPA realm that you may open,
   or the computers of an Active Directory domain (tried against Samba only).
 - Imports an SSH configuration or a CSV file.
+- Exports the servers, rules and snippets you choose, to share or keep them,
+  never a password nor a key.
 
 ### Work
 
@@ -43,6 +47,7 @@ signs you in, with Kerberos if you have it. In English, French and Spanish.
 ### Secrets
 
 - An encrypted vault for passwords, opened with your master password or Touch ID.
+- A password can be kept for a whole folder or for one server.
 - Offers the kept password to `sudo` and `su`, sent only when you confirm.
 - Shows your Kerberos ticket, obtains it, with a one-time code if needed, and
   renews it.

@@ -1622,11 +1622,12 @@ impl Render for DialogView {
             .map(|(rank, toggle)| {
                 let on = toggle.on;
                 let active = target == Target::Toggle(rank);
-                div()
+                let line = div()
                     .id(("toggle", rank))
                     .flex()
                     .items_center()
                     .gap_2()
+                    .pl(px(18.0 * toggle.indent as f32))
                     .child(
                         div()
                             .flex()
@@ -1646,12 +1647,42 @@ impl Render for DialogView {
                             .min_w(px(0.0))
                             .child(SharedString::from(toggle.label.clone())),
                     )
+                    .children(toggle.detail.clone().map(|detail| {
+                        div()
+                            .flex_none()
+                            .opacity(0.6)
+                            .child(SharedString::from(detail))
+                    }))
                     .on_click(cx.listener(move |view, _, window, cx| {
                         view.dialog.toggle_option(rank);
                         view.dialog.focus(Target::Toggle(rank));
                         window.focus(&view.focus, cx);
                         cx.notify();
-                    }))
+                    }));
+                if toggle.heading.is_none() && toggle.hint.is_none() {
+                    return line.into_any_element();
+                }
+                let heading = toggle
+                    .heading
+                    .clone()
+                    .map(|heading| div().pt_2().child(SharedString::from(heading)));
+                // Under the label, past the box.
+                let hint = toggle.hint.clone().map(|hint| {
+                    div()
+                        .pl(px(18.0 * toggle.indent as f32 + 24.0))
+                        .text_size(px(11.0))
+                        .opacity(0.6)
+                        .child(SharedString::from(hint))
+                });
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_none()
+                    .gap_1()
+                    .children(heading)
+                    .child(line)
+                    .children(hint)
+                    .into_any_element()
             })
             .collect();
 
@@ -1659,9 +1690,9 @@ impl Render for DialogView {
             .into_iter()
             .map(|toggle| {
                 Some(if paged {
-                    row(String::new(), toggle.into_any_element(), None)
+                    row(String::new(), toggle, None)
                 } else {
-                    toggle.into_any_element()
+                    toggle
                 })
             })
             .collect();
