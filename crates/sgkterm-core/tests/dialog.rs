@@ -790,7 +790,6 @@ fn a_vault_not_open_offers_to_open_it() {
         (VaultState::Absent, "Create a vault…"),
     ] {
         let mut dialog = password_with(Some(state));
-        assert!(dialog.toggles.is_empty());
         assert_eq!(
             roles(&dialog),
             [Role::Accept, Role::Vault, Role::Skip, Role::Cancel]
@@ -800,6 +799,26 @@ fn a_vault_not_open_offers_to_open_it() {
     }
     let without = password_with(None);
     assert!(without.toggles.is_empty() && !roles(&without).contains(&Role::Vault));
+}
+
+#[test]
+fn a_password_may_be_kept_before_the_vault_is_open() {
+    for state in [VaultState::Locked, VaultState::Absent] {
+        let mut dialog = password_with(Some(state));
+        dialog.field_mut().unwrap().insert("open");
+        assert!(!dialog.needs_vault(Role::Accept));
+        dialog.toggle_option(0);
+        // The vault is opened, or created, before the answer is given.
+        assert!(dialog.needs_vault(Role::Accept));
+        assert!(!dialog.needs_vault(Role::Skip));
+        assert_eq!(
+            dialog.answer(Role::Accept),
+            Answer::Remember(Secret::from("open"))
+        );
+    }
+    let mut open = password_with(Some(VaultState::Open));
+    open.toggle_option(0);
+    assert!(!open.needs_vault(Role::Accept));
 }
 
 #[test]

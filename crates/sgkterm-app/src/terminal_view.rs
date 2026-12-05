@@ -471,15 +471,25 @@ impl TerminalView {
         cx.notify();
     }
 
-    /// Opens or creates the vault, then lets it answer a question. Giving up
-    /// returns to the question.
-    fn open_vault(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
+    /// Opens or creates the vault, then lets it answer a question, or sends the
+    /// answer typed in `typed`, which is to be kept. Giving up returns to the
+    /// question.
+    fn open_vault(
+        &mut self,
+        id: u64,
+        typed: Option<Entity<DialogView>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let gate = cx.new(|cx| VaultGate::new(window, cx));
         cx.subscribe_in(&gate, window, move |view, _, event, window, cx| {
             let GateEvent::Closed { done } = event;
             view.gate = None;
             if *done {
-                view.reply(id, Answer::UseVault, window, cx);
+                let answer = typed.as_ref().map_or(Answer::UseVault, |dialog| {
+                    dialog.update(cx, |dialog, _| dialog.dialog.answer(Role::Accept))
+                });
+                view.reply(id, answer, window, cx);
             } else {
                 window.focus(&view.focus_handle(cx), cx);
                 cx.notify();
@@ -499,7 +509,12 @@ impl TerminalView {
         cx.subscribe_in(&dialog, window, move |view, dialog, event, window, cx| {
             let DialogEvent::Chosen(role) = event;
             if *role == Role::Vault {
-                view.open_vault(id, window, cx);
+                view.open_vault(id, None, window, cx);
+                return;
+            }
+            // A secret to be kept waits for the vault.
+            if dialog.read(cx).dialog.needs_vault(*role) {
+                view.open_vault(id, Some(dialog.clone()), window, cx);
                 return;
             }
             let answer = dialog.update(cx, |dialog, _| dialog.dialog.answer(*role));

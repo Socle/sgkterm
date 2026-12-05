@@ -406,6 +406,8 @@ pub struct Dialog {
     names: Vec<String>,
     /// The page shown, in a form that has several.
     page: Option<Page>,
+    /// The vault, in a question about a secret.
+    vault: Option<VaultState>,
     /// The page of what the last attempt refused.
     refused: std::cell::Cell<Option<Page>>,
     /// What a form changes.
@@ -445,6 +447,7 @@ impl Dialog {
             focus: 0,
             names: Vec::new(),
             page: None,
+            vault: None,
             refused: std::cell::Cell::new(None),
             form: None,
             inheritance: Vec::new(),
@@ -1601,19 +1604,21 @@ impl Dialog {
         }
     }
 
-    /// Offers what the vault can do about a secret being asked.
+    /// Offers what the vault can do about a secret being asked: keep it,
+    /// whether the vault is open yet or not, and give the one it holds.
     fn with_vault(mut self, language: Language, state: Option<VaultState>) -> Self {
+        let Some(state) = state else {
+            return self;
+        };
+        self.toggles = vec![Toggle {
+            label: language.text(Text::RememberSecret).to_owned(),
+            on: false,
+        }];
+        self.vault = Some(state);
         let offer = match state {
-            None => return self,
-            Some(VaultState::Open) => {
-                self.toggles = vec![Toggle {
-                    label: language.text(Text::RememberSecret).to_owned(),
-                    on: false,
-                }];
-                return self;
-            }
-            Some(VaultState::Locked) => Text::UnlockVault,
-            Some(VaultState::Absent) => Text::CreateVault,
+            VaultState::Open => return self,
+            VaultState::Locked => Text::UnlockVault,
+            VaultState::Absent => Text::CreateVault,
         };
         let button = Button {
             label: language.text(offer).to_owned(),
@@ -1623,6 +1628,15 @@ impl Dialog {
         self.buttons.insert(1.min(self.buttons.len()), button);
         // The focus stays where it was, counted among the buttons.
         self
+    }
+
+    /// Whether the vault has to be opened, or created, before this answer is
+    /// given: the secret is to be kept and the vault is not open.
+    pub fn needs_vault(&self, role: Role) -> bool {
+        role == Role::Accept
+            && matches!(self.kind, Kind::Secret | Kind::Interactive)
+            && self.vault.is_some_and(|state| state != VaultState::Open)
+            && self.ticked(0)
     }
 
     /// Puts a question of a session. Everything coming from outside is cleaned.

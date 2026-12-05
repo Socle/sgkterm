@@ -10,8 +10,10 @@ over and lists the keys of `~/.ssh`. Its file is `vault.toml`, next to
 
 **Keeping secrets**
 
-- When a connection asks for a password or passphrase, the dialog offers to create
-  or unlock the vault, then to remember it.
+- When a connection asks for a password or passphrase, the dialog offers to
+  remember it. If the vault is not open, accepting unlocks it (or creates it)
+  first; giving up there returns to the question. *Unlock the vault* alone uses
+  the secret it already holds.
 - A secret is kept only once it has proved right.
 - A kept password answers only a prompt asking for the account password, never a
   one-time code.

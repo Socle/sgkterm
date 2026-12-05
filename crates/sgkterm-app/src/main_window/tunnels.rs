@@ -397,7 +397,13 @@ impl MainWindow {
         cx.subscribe_in(&dialog, window, move |main, dialog, event, window, cx| {
             let DialogEvent::Chosen(role) = event;
             if *role == Role::Vault {
-                main.open_vault_for_tunnel(asking.clone(), id, window, cx);
+                main.open_vault_for_tunnel(asking.clone(), id, None, window, cx);
+                return;
+            }
+            // A secret to be kept waits for the vault.
+            if dialog.read(cx).dialog.needs_vault(*role) {
+                let typed = Some(dialog.clone());
+                main.open_vault_for_tunnel(asking.clone(), id, typed, window, cx);
                 return;
             }
             let answer = dialog.update(cx, |view, _| view.dialog.answer(*role));
@@ -415,6 +421,7 @@ impl MainWindow {
         &mut self,
         key: TunnelKey,
         id: u64,
+        typed: Option<gpui::Entity<DialogView>>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -422,7 +429,10 @@ impl MainWindow {
         cx.subscribe_in(&gate, window, move |main, _, event, window, cx| {
             let GateEvent::Closed { done } = event;
             if *done {
-                main.answer_tunnel(&key, id, Answer::UseVault);
+                let answer = typed.as_ref().map_or(Answer::UseVault, |dialog| {
+                    dialog.update(cx, |view, _| view.dialog.answer(Role::Accept))
+                });
+                main.answer_tunnel(&key, id, answer);
                 main.show_tunnels(Some(key.clone()), None, window, cx);
             } else {
                 // Giving up returns to the question.
