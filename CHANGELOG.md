@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.0](https://github.com/Socle/sgkterm/compare/v0.3.0...v0.4.0) (2026-12-05)
+
+
+### Features
+
+* edit servers and folders in four tabs ([#24](https://github.com/Socle/sgkterm/issues/24)) ([723e296](https://github.com/Socle/sgkterm/commit/723e296aa0b865933cce908c4592a0a11f3641ee))
+
 ## [0.3.0](https://github.com/Socle/sgkterm/compare/v0.2.0...v0.3.0) (2026-12-05)
 
 
