@@ -705,6 +705,7 @@ impl Dialog {
             self.toggles.push(Toggle {
                 indent: 0,
                 heading: None,
+                detail: None,
                 label: language.text(label).to_owned(),
                 on: false,
             });

@@ -274,6 +274,8 @@ pub struct Toggle {
     pub indent: usize,
     /// What is said above it.
     pub heading: Option<String>,
+    /// How much it stands for, said at its end.
+    pub detail: Option<String>,
 }
 
 /// The list of options of a choice, while it is open.
@@ -856,12 +858,14 @@ impl Dialog {
             Toggle {
                 indent: 0,
                 heading: None,
+                detail: None,
                 label: label(Text::SyncVaultToggle),
                 on: vault,
             },
             Toggle {
                 indent: 0,
                 heading: None,
+                detail: None,
                 label: label(Text::SyncAutomaticToggle),
                 on: false,
             },
@@ -882,6 +886,7 @@ impl Dialog {
         self.toggles.push(Toggle {
             indent: 0,
             heading: None,
+            detail: None,
             label: language.text(Text::SyncReplaceToggle).to_owned(),
             on: false,
         });
@@ -1032,6 +1037,7 @@ impl Dialog {
             .map(|server| Toggle {
                 indent: 0,
                 heading: None,
+                detail: None,
                 label: printable(server),
                 on: false,
             })
@@ -1595,6 +1601,7 @@ impl Dialog {
         .map(|(text, on)| Toggle {
             indent: 0,
             heading: None,
+            detail: None,
             label: label(text),
             on,
         })
@@ -1674,6 +1681,7 @@ impl Dialog {
         self.toggles = vec![Toggle {
             indent: 0,
             heading: None,
+            detail: None,
             label: language.text(Text::RememberSecret).to_owned(),
             on: false,
         }];

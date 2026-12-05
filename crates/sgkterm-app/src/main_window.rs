@@ -1110,7 +1110,7 @@ impl MainWindow {
             },
             ExchangeStep::Write => {
                 let home = preferences::plain_defaults(&cx.global::<Preferences>().settings).home;
-                let chosen = cx.prompt_for_new_path(&home, Some("inventario.sgkterm.toml"));
+                let chosen = cx.prompt_for_new_path(&home, Some("inventario.sgkterm"));
                 let dialog = dialog.clone();
                 cx.spawn_in(window, async move |main, cx| {
                     let Ok(Ok(Some(file))) = chosen.await else {

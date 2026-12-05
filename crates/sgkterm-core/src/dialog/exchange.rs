@@ -54,6 +54,8 @@ enum Item {
 pub(super) struct State {
     /// What each box stands for, in their order.
     items: Vec<Item>,
+    /// What is listed: mine to export, or what a file holds.
+    listed: Box<(Organisation, Snippets)>,
     /// What a file holds, when one is read.
     file: Option<Box<Source>>,
 }
@@ -114,6 +116,7 @@ impl Dialog {
             .push(language.text(Text::ExportNoSecrets).to_owned());
         dialog.exchange = Some(State {
             items: Vec::new(),
+            listed: Box::new((organisation.clone(), snippets.clone())),
             file: None,
         });
         dialog.add_places(language, organisation, true, true);
@@ -155,6 +158,7 @@ impl Dialog {
                 (Text::Cancel, Role::Cancel),
             ],
         );
+        dialog.recount();
         dialog
     }
 
@@ -218,6 +222,7 @@ impl Dialog {
             );
         dialog.exchange = Some(State {
             items: Vec::new(),
+            listed: Box::new((bundle.organisation.clone(), bundle.snippets.clone())),
             file: None,
         });
         let held = &bundle.organisation;
@@ -274,6 +279,7 @@ impl Dialog {
             on,
             indent,
             heading: None,
+            detail: None,
         });
         if let Some(state) = &mut self.exchange {
             state.items.push(item);
@@ -379,6 +385,11 @@ impl Dialog {
         let Some(language) = self.language else {
             return;
         };
+        for (rank, detail) in self.details(language).into_iter().enumerate() {
+            if let Some(toggle) = self.toggles.get_mut(rank) {
+                toggle.detail = detail;
+            }
+        }
         let Some((import, source)) = self.import_chosen() else {
             return;
         };
@@ -393,6 +404,105 @@ impl Dialog {
                 Err(error) => language.organisation_error(&error),
             },
         );
+    }
+
+    /// How much each box stands for.
+    fn details(&self, language: Language) -> Vec<Option<String>> {
+        let Some(state) = &self.exchange else {
+            return Vec::new();
+        };
+        let (held, snippets) = &*state.listed;
+        let source = state.file.as_deref();
+        // Where a folder of the file would go among mine.
+        let target = |folder: FolderId| {
+            let source = source?;
+            if folder == FolderId::UNSORTED {
+                return Some(folder);
+            }
+            let chosen = self.chosen(Key::Folder).unwrap_or(0);
+            let into = source.folders.get(chosen).copied().unwrap_or_default();
+            let mine = &source.organisation;
+            let path = [mine.path(into), held.path(folder)]
+                .into_iter()
+                .filter(|part| !part.is_empty())
+                .collect::<Vec<_>>()
+                .join("/");
+            mine.find_folder(&path)
+        };
+        let there = |name: &str, folder: FolderId| {
+            let (Some(source), Some(folder)) = (source, target(folder)) else {
+                return false;
+            };
+            source.organisation.servers().any(|server| {
+                server.folder == folder && server.name.to_lowercase() == name.to_lowercase()
+            })
+        };
+        let counted = |all: usize, already: usize| {
+            (all > 0).then(|| match already {
+                0 => all.to_string(),
+                _ => language.already_there(all, already),
+            })
+        };
+        let (places, _) = self.places();
+        state
+            .items
+            .iter()
+            .map(|item| match item {
+                Item::Place(place) => {
+                    let within = |mut folder: FolderId| loop {
+                        if folder == *place {
+                            break true;
+                        }
+                        match held.folder(folder) {
+                            // The root is a place of its own, holding no other.
+                            Some(found) if found.parent != FolderId::ROOT => folder = found.parent,
+                            _ => break false,
+                        }
+                    };
+                    let manual: Vec<_> = held.servers().filter(|s| within(s.folder)).collect();
+                    let noted = held.notes().filter(|n| within(n.folder)).count();
+                    let already = manual.iter().filter(|s| there(&s.name, s.folder)).count();
+                    Some(counted(manual.len() + noted, already).unwrap_or_else(|| "0".to_owned()))
+                }
+                Item::Manual => counted(held.servers().count(), 0),
+                Item::Directory => counted(held.notes().count(), 0),
+                Item::Rules => {
+                    let all = held.rules().len();
+                    let kept = held
+                        .rules()
+                        .iter()
+                        .filter(|rule| places.contains(&rule.folder))
+                        .count();
+                    (all > 0).then(|| language.of_all(kept, all))
+                }
+                Item::TagRules => counted(held.tag_rules().len(), 0),
+                Item::Views => counted(held.views().count(), 0),
+                Item::Snippet(folder) => {
+                    let below = format!("{folder}/");
+                    let listed: Vec<_> = snippets
+                        .all()
+                        .iter()
+                        .filter(|s| {
+                            s.folder == *folder
+                                || (!folder.is_empty() && s.folder.starts_with(&below))
+                        })
+                        .collect();
+                    let already = source.map_or(0, |source| {
+                        listed
+                            .iter()
+                            .filter(|s| {
+                                source.snippets.all().iter().any(|mine| {
+                                    mine.folder.to_lowercase() == s.folder.to_lowercase()
+                                        && mine.name.to_lowercase() == s.name.to_lowercase()
+                                })
+                            })
+                            .count()
+                    });
+                    counted(listed.len(), already)
+                }
+                _ => None,
+            })
+            .collect()
     }
 
     fn on(&self, wanted: &Item) -> bool {

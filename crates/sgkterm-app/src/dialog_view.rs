@@ -1647,6 +1647,12 @@ impl Render for DialogView {
                             .min_w(px(0.0))
                             .child(SharedString::from(toggle.label.clone())),
                     )
+                    .children(toggle.detail.clone().map(|detail| {
+                        div()
+                            .flex_none()
+                            .opacity(0.6)
+                            .child(SharedString::from(detail))
+                    }))
                     .on_click(cx.listener(move |view, _, window, cx| {
                         view.dialog.toggle_option(rank);
                         view.dialog.focus(Target::Toggle(rank));

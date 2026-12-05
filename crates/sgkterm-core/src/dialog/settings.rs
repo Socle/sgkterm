@@ -89,6 +89,7 @@ impl Dialog {
             dialog.toggles = vec![Toggle {
                 indent: 0,
                 heading: None,
+                detail: None,
                 label: label(Text::OptionMetaToggle),
                 on: settings.option_as_meta,
             }];

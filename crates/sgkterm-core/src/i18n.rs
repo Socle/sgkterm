@@ -4497,6 +4497,24 @@ impl Language {
         )
     }
 
+    /// How many a box stands for, and how many of them are already there.
+    pub fn already_there(self, all: usize, already: usize) -> String {
+        self.choose(
+            format!("{all} · {already} already there"),
+            format!("{all} · {already} déjà là"),
+            format!("{all} · {already} ya existen"),
+        )
+    }
+
+    /// How many are taken of all there are.
+    pub fn of_all(self, kept: usize, all: usize) -> String {
+        self.choose(
+            format!("{kept} of {all}"),
+            format!("{kept} sur {all}"),
+            format!("{kept} de {all}"),
+        )
+    }
+
     /// What an import would do.
     pub fn imported_counts(self, added: usize, changed: usize, left: usize) -> String {
         self.choose(

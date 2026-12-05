@@ -318,7 +318,7 @@ fn an_import_asks_before_taking_what_runs_and_says_what_it_would_do() {
     let bundle = exported(&world, &selection(&world));
     let mut dialog = Dialog::import_choice(
         Language::English,
-        "team.sgkterm.toml",
+        "team.sgkterm",
         bundle,
         FolderId::ROOT,
         BTreeSet::new(),
@@ -333,4 +333,37 @@ fn an_import_asks_before_taking_what_runs_and_says_what_it_would_do() {
     let before = dialog.preview.clone().unwrap();
     dialog.toggle_option(rank(&dialog, "Servers added by hand"));
     assert_ne!(dialog.preview.unwrap(), before);
+}
+
+/// Each box says how much it stands for, a folder with what its folders hold.
+#[test]
+fn the_boxes_say_how_much_they_stand_for() {
+    let world = world();
+    let mut dialog = Dialog::export(Language::English, &world.organisation, &world.snippets);
+    let detail = |dialog: &Dialog, label: &str| dialog.toggles[rank(dialog, label)].detail.clone();
+    assert_eq!(detail(&dialog, "lab").as_deref(), Some("2"));
+    assert_eq!(detail(&dialog, "other").as_deref(), Some("1"));
+    assert_eq!(detail(&dialog, "Filing rules").as_deref(), Some("2 of 2"));
+    assert_eq!(detail(&dialog, "admin").as_deref(), Some("1"));
+    dialog.toggle_option(rank(&dialog, "other"));
+    assert_eq!(detail(&dialog, "Filing rules").as_deref(), Some("1 of 2"));
+
+    let bundle = exported(&world, &selection(&world));
+    let dialog = Dialog::import_choice(
+        Language::English,
+        "team.sgkterm",
+        bundle,
+        FolderId::ROOT,
+        BTreeSet::new(),
+        &world.organisation,
+        &world.snippets,
+    );
+    assert_eq!(
+        detail(&dialog, "lab").as_deref(),
+        Some("2 · 1 already there")
+    );
+    assert_eq!(
+        detail(&dialog, "admin").as_deref(),
+        Some("1 · 1 already there")
+    );
 }
