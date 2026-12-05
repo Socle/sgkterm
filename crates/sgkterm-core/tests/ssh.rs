@@ -213,22 +213,63 @@ fn a_refused_server_key_is_not_recorded() {
 }
 
 #[test]
-fn a_changed_server_key_blocks_without_asking() {
+fn a_changed_server_key_is_refused_unless_replaced() {
     let server = Server::start(Rules::password("open"));
     let home = Home::new();
     let other = new_key();
-    home.request(Vec::new())
-        .known_hosts
-        .record("127.0.0.1", server.address.port(), other.public_key())
+    let known_hosts = home.request(Vec::new()).known_hosts;
+    let port = server.address.port();
+    known_hosts
+        .record("127.0.0.1", port, other.public_key())
         .unwrap();
+    let recorded = fs::read(home.own_known_hosts()).unwrap();
+
+    // Refused: the error says where the other key is, nothing is sent or kept.
     let mut client = home.open(vec![hop(server.address)]);
-    let error = failure(client.end(no_question));
+    let mut asked = Vec::new();
+    let error = failure(client.end(|question| {
+        asked.push(question.clone());
+        Answer::Cancel
+    }));
+    assert!(
+        matches!(&asked[..], [Question::HostKeyChanged { line: 1, previous, .. }]
+            if previous.len() == 1),
+        "{asked:?}"
+    );
     assert!(
         matches!(&error, SshError::HostKeyChanged { line: 1, file, .. }
             if *file == home.own_known_hosts()),
         "{error:?}"
     );
     assert!(server.log().is_empty());
+    assert_eq!(fs::read(home.own_known_hosts()).unwrap(), recorded);
+
+    // Replaced: the new key is the one trusted, the former one no longer.
+    let mut client = home.open(vec![hop(server.address)]);
+    client.expect("welcome", |question| match question {
+        Question::HostKeyChanged { .. } => Answer::Accept,
+        _ => secret("open"),
+    });
+    assert!(!server.log().is_empty());
+    let check = |key: &PrivateKey| {
+        known_hosts
+            .check("127.0.0.1", port, key.public_key())
+            .unwrap()
+    };
+    assert!(
+        matches!(
+            check(&other),
+            sgkterm_core::ssh::HostKeyVerdict::Changed { .. }
+        ),
+        "{:?}",
+        check(&other)
+    );
+
+    // And it can come back.
+    known_hosts
+        .replace("127.0.0.1", port, other.public_key())
+        .unwrap();
+    assert_eq!(check(&other), sgkterm_core::ssh::HostKeyVerdict::Trusted);
 }
 
 #[test]

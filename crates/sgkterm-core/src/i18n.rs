@@ -348,6 +348,22 @@ texts! {
         "Vérifiez cette empreinte auprès de l’administrateur du serveur avant de lui faire confiance.",
         "Compruebe esta huella con el administrador del servidor antes de confiar en él."
     ),
+    /// Title of the question about a server whose key changed.
+    HostKeyChangedTitle => ("The server key changed", "La clé du serveur a changé", "La clave del servidor ha cambiado"),
+    /// What that question means.
+    HostKeyChangedExplanation => (
+        "The server presents another key than the one recorded. It may have been reinstalled, or someone may be intercepting the connection. Replace the key only once its administrator confirms the new fingerprint.",
+        "Le serveur présente une autre clé que celle enregistrée. Il a pu être réinstallé, ou quelqu’un intercepte la connexion. Ne remplacez la clé qu’après confirmation de la nouvelle empreinte par son administrateur.",
+        "El servidor presenta una clave distinta de la registrada. Puede que se haya reinstalado, o que alguien esté interceptando la conexión. Sustituya la clave solo cuando su administrador confirme la nueva huella."
+    ),
+    /// Accepts the new key of a server in place of the recorded one.
+    ReplaceKey => ("Replace the key", "Remplacer la clé", "Sustituir la clave"),
+    /// Names a fingerprint recorded before.
+    RecordedKeyLabel => ("Recorded fingerprint", "Empreinte enregistrée", "Huella registrada"),
+    /// Names where a key is recorded.
+    RecordedInLabel => ("Recorded in", "Enregistrée dans", "Registrada en"),
+    /// Names the fingerprint now presented.
+    NewKeyLabel => ("New fingerprint", "Nouvelle empreinte", "Nueva huella"),
     /// Names the server of a key.
     ServerLabel => ("Server", "Serveur", "Servidor"),
     /// Names the algorithm of a key.

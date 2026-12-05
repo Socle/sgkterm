@@ -1678,6 +1678,40 @@ impl Dialog {
                 dialog.focus = 1;
                 dialog
             }
+            Question::HostKeyChanged {
+                server,
+                algorithm,
+                fingerprint,
+                previous,
+                file,
+                line,
+            } => {
+                let mut dialog = Self::new(Kind::HostKey, language.text(Text::HostKeyChangedTitle))
+                    .buttons(
+                        language,
+                        &[
+                            (Text::ReplaceKey, Role::Accept),
+                            (Text::Refuse, Role::Cancel),
+                        ],
+                    );
+                dialog.body = vec![
+                    text(Text::HostKeyChangedExplanation),
+                    language.labelled(Text::ServerLabel, server),
+                ];
+                for recorded in previous {
+                    let line = language.labelled(Text::RecordedKeyLabel, recorded);
+                    dialog.body.push(line);
+                }
+                let place = format!("{}:{line}", file.display());
+                dialog.body.extend([
+                    language.labelled(Text::RecordedInLabel, &printable(&place)),
+                    language.labelled(Text::AlgorithmLabel, algorithm),
+                    language.labelled(Text::NewKeyLabel, fingerprint),
+                ]);
+                // Return alone must not replace a key.
+                dialog.focus = 1;
+                dialog
+            }
             Question::Password {
                 account,
                 retry,

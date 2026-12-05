@@ -353,6 +353,22 @@ pub struct Prompt {
 /// What a session needs from the user.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Question {
+    /// Whether to replace the keys recorded for a server by the one it now
+    /// presents. Only [`Answer::Accept`] does.
+    HostKeyChanged {
+        /// The server.
+        server: String,
+        /// Algorithm of the presented key.
+        algorithm: String,
+        /// Its fingerprint.
+        fingerprint: String,
+        /// Fingerprints of the recorded keys.
+        previous: Vec<String>,
+        /// File holding the first of them.
+        file: PathBuf,
+        /// Its line.
+        line: usize,
+    },
     /// Whether to trust a server seen for the first time.
     HostKey {
         /// The server.

@@ -1543,3 +1543,22 @@ fn what_is_added_under_the_ticket_does_not_pass_for_waiting() {
     dialog.suggest_kerberos(Language::English);
     assert!(!dialog.is_waiting());
 }
+
+#[test]
+fn return_alone_does_not_replace_a_server_key() {
+    let question = Question::HostKeyChanged {
+        server: "web.sgkterm.test:22".to_owned(),
+        algorithm: "ssh-ed25519".to_owned(),
+        fingerprint: "SHA256:new".to_owned(),
+        previous: vec!["SHA256:old".to_owned()],
+        file: "known_hosts".into(),
+        line: 3,
+    };
+    let mut dialog = Dialog::question(Language::English, &question);
+    let said = dialog.body.join(" ");
+    for part in ["SHA256:old", "SHA256:new", "known_hosts:3"] {
+        assert!(said.contains(part), "{said}");
+    }
+    assert_eq!(dialog.submit(), Some(Role::Cancel));
+    assert_eq!(dialog.answer(Role::Accept), Answer::Accept);
+}
