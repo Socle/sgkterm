@@ -61,6 +61,13 @@ asks whether to [group them as panes or open one tab each](#opening-several-serv
 
 ## Settings of a folder or a server
 
+The window that edits them has four tabs: *General*, *Connection*, *Access* and
+*Session*. A name followed by a number says how many settings of that tab are set
+there. Where nothing is set, the inherited value shows greyed, with where it
+comes from beside it; *Inherit* gives up a value set there. Return saves from any
+tab, and a refused value opens its tab. Left and Right change tab when the tab
+names have the keyboard.
+
 Each is inherited on its own:
 
 - account, port, jump hosts (*Go through*: the servers the connection passes

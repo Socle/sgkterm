@@ -24,6 +24,7 @@ use crate::{
 mod field;
 mod forms;
 mod kerberos;
+mod pages;
 mod settings;
 mod snippets;
 mod table;
@@ -32,6 +33,7 @@ mod tunnels;
 
 pub use field::TextField;
 pub use kerberos::Written;
+pub use pages::Page;
 pub use table::{Table, TableRow};
 pub use tags::{Chip, Kept, TagInput, TagOrigin};
 
@@ -58,6 +60,19 @@ pub struct Field {
     pub picks_file: bool,
     /// What a form reads it as.
     key: Option<forms::Key>,
+    /// What holds while it is left empty.
+    pub inherited: Option<Inheritance>,
+}
+
+/// What a setting left alone is worth, and where that comes from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Inheritance {
+    /// The value.
+    pub value: String,
+    /// Where it comes from.
+    pub from: String,
+    /// What else there is to know.
+    pub note: Option<String>,
 }
 
 /// A labelled choice among a few options.
@@ -75,6 +90,8 @@ pub struct Choice {
     pub hint: Option<String>,
     /// What a form reads it as.
     key: forms::Key,
+    /// What holds while it is left to inherit.
+    pub inherited: Option<Inheritance>,
 }
 
 /// What a choice taking several of its options holds.
@@ -247,6 +264,8 @@ struct List {
 /// What has the focus in a dialog.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Target {
+    /// The names of the pages.
+    Pages,
     /// A field, by its rank.
     Field(usize),
     /// The tags.
@@ -385,6 +404,10 @@ pub struct Dialog {
     focus: usize,
     /// Names offered for the first field.
     names: Vec<String>,
+    /// The page shown, in a form that has several.
+    page: Option<Page>,
+    /// The page of what the last attempt refused.
+    refused: std::cell::Cell<Option<Page>>,
     /// What a form changes.
     form: Option<forms::Form>,
     /// What a form says is inherited, for each folder that can be chosen.
@@ -421,6 +444,8 @@ impl Dialog {
             buttons: Vec::new(),
             focus: 0,
             names: Vec::new(),
+            page: None,
+            refused: std::cell::Cell::new(None),
             form: None,
             inheritance: Vec::new(),
             list: None,
@@ -632,6 +657,7 @@ impl Dialog {
             hint: None,
             picks_folder: false,
             picks_file: false,
+            inherited: None,
             key: None,
         });
         self
@@ -1692,6 +1718,11 @@ impl Dialog {
         if let Some(widgets) = self.form_widgets() {
             return widgets;
         }
+        if let Some(page) = self.page {
+            return std::iter::once(Target::Pages)
+                .chain(self.page_widgets(page))
+                .collect();
+        }
         let table = self.table.as_ref().map(|_| Target::Table);
         table
             .into_iter()
@@ -1733,7 +1764,8 @@ impl Dialog {
     pub fn typing_secret(&self) -> bool {
         match self.target() {
             Target::Field(rank) => self.fields.get(rank).is_some_and(|f| f.input.masked),
-            Target::Table
+            Target::Pages
+            | Target::Table
             | Target::Tags
             | Target::Area
             | Target::Choice(_)
@@ -1744,6 +1776,12 @@ impl Dialog {
 
     /// Moves the focus to a field or a button.
     pub fn focus(&mut self, target: Target) {
+        // What another page asks is shown first.
+        if self.page.is_some()
+            && let Some(page) = self.page_of(target)
+        {
+            self.page = Some(page);
+        }
         let widgets = self.widgets();
         let rank = match target {
             Target::Button(button) => Some(widgets.len() + button),
@@ -1932,7 +1970,8 @@ impl Dialog {
         let field = match self.target() {
             Target::Field(rank) => &mut self.fields.get_mut(rank)?.input,
             Target::Tags => &mut self.tags.as_mut()?.input,
-            Target::Table
+            Target::Pages
+            | Target::Table
             | Target::Area
             | Target::Choice(_)
             | Target::Toggle(_)
@@ -2015,7 +2054,9 @@ impl Dialog {
                 self.next();
                 None
             }
-            Target::Field(_) | Target::Tags | Target::Choice(_) => Some(Role::Accept),
+            Target::Pages | Target::Field(_) | Target::Tags | Target::Choice(_) => {
+                Some(Role::Accept)
+            }
             // Return breaks a line there.
             Target::Area => {
                 if let Some(area) = self.area_mut() {

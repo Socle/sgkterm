@@ -993,18 +993,17 @@ fn deleting_asks_first_and_return_does_not_confirm() {
 fn choices_are_walked_with_the_keyboard() {
     let world = World::new();
     let mut form = world.form(&world.browser(), BrowserAction::NewServer);
-    let fields = form.fields.len();
-    form.focus(Target::Field(fields - 1));
+    form.focus(Target::Tags);
     form.next();
-    assert_eq!(form.target(), Target::Tags);
-    form.next();
-    assert_eq!(form.target(), Target::Choice(0));
+    let Target::Choice(rank) = form.target() else {
+        panic!("{:?}", form.target());
+    };
     assert!(form.field_mut().is_none());
-    let count = form.choices[0].options.len();
-    form.cycle_choice(0, false);
-    assert_eq!(form.choices[0].chosen, count - 1);
-    form.cycle_choice(0, true);
-    assert_eq!(form.choices[0].chosen, 0);
+    let count = form.choices[rank].options.len();
+    form.cycle_choice(rank, false);
+    assert_eq!(form.choices[rank].chosen, count - 1);
+    form.cycle_choice(rank, true);
+    assert_eq!(form.choices[rank].chosen, 0);
     // Return saves the form from a field or a choice.
     assert_eq!(form.submit(), Some(Role::Accept));
     form.focus(Target::Field(0));

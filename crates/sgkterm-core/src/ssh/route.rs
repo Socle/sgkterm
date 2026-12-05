@@ -5,6 +5,7 @@
 //! From what the user types, and the configuration file, to the route of a
 //! session.
 
+use crate::recording::Record;
 use std::{
     collections::BTreeMap,
     env,
@@ -295,6 +296,16 @@ pub struct Applied {
     pub forward_agent: Setting<bool>,
     /// Whether a session reads the summary of the machine once connected.
     pub summary: Setting<bool>,
+    /// Whether the kept password is offered at the prompts of `sudo` and `su`.
+    pub fill_passwords: Setting<bool>,
+    /// Whether a session joins a `tmux` session of the server.
+    pub resume: Setting<bool>,
+    /// What a session records of its output.
+    pub record: Setting<Record>,
+    /// The proxy a session goes through.
+    pub proxy: Setting<Option<String>>,
+    /// The lines typed once the shell is open, the top folder's first.
+    pub script: Setting<Vec<String>>,
 }
 
 /// What would apply to a server of the inventory, nothing being typed. The
@@ -401,7 +412,38 @@ pub fn applied(entry: &Entry, defaults: &Defaults) -> Applied {
         || from(false, SettingOrigin::Application),
         |summary| from(summary.value, summary.from.into()),
     );
+    let fill_passwords = effective.fill_passwords.map_or_else(
+        || from(catalog.fills_everywhere(), SettingOrigin::Application),
+        |fill| from(fill.value, fill.from.into()),
+    );
+    let resume = effective.resume.map_or_else(
+        || from(false, SettingOrigin::Application),
+        |resume| from(resume.value, resume.from.into()),
+    );
+    let record = effective.record.map_or_else(
+        || from(Record::Off, SettingOrigin::Application),
+        |record| from(record.value, record.from.into()),
+    );
+    let proxy = effective.proxy.map_or_else(
+        || from(None, SettingOrigin::Application),
+        |proxy| {
+            let held = Some(proxy.value).filter(|proxy| !proxy.is_empty());
+            from(held, proxy.from.into())
+        },
+    );
+    // Said to come from the nearest that adds a line.
+    let nearest = effective.scripts.last().map(|line| line.from.into());
+    let lines = effective.scripts.into_iter().map(|line| line.value);
+    let script = from(
+        lines.collect(),
+        nearest.unwrap_or(SettingOrigin::Application),
+    );
     Applied {
+        fill_passwords,
+        resume,
+        record,
+        proxy,
+        script,
         summary,
         forward_agent,
         sensitive,

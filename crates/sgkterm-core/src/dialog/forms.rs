@@ -6,6 +6,7 @@
 
 use super::TagOrigin;
 use super::{Chip, Choice, Dialog, Kept, Kind, Role, Table, TagInput, Target, tags::distinct};
+use super::{Inheritance, Page};
 use std::collections::BTreeSet;
 
 use crate::{
@@ -99,6 +100,8 @@ pub(super) enum Key {
 #[derive(Debug, Clone)]
 pub(super) struct Hints {
     texts: Vec<(Key, String)>,
+    /// The same, taken apart for a form in pages.
+    inherits: Vec<(Key, Inheritance)>,
     /// The tags the folder gives.
     tags: Vec<String>,
 }
@@ -170,11 +173,109 @@ impl Hints {
                 ),
             ),
         ];
+        let inherits = inherits(language, inherited, catalog);
         Self {
             texts,
+            inherits,
             tags: Vec::new(),
         }
     }
+}
+
+/// What each setting left alone is worth.
+fn inherits(language: Language, applied: &Applied, catalog: &Catalog) -> Vec<(Key, Inheritance)> {
+    let said = |key, value: &str, origin| {
+        let inherited = Inheritance {
+            value: crate::ssh::printable(value),
+            from: language.origin(origin, catalog),
+            note: None,
+        };
+        (key, inherited)
+    };
+    let none = language
+        .or_none("")
+        .trim_start_matches(['.', ' '])
+        .to_owned();
+    let mut jumps = said(
+        Key::Jumps,
+        &language.jumps(&applied.jumps.value),
+        applied.jumps.origin,
+    );
+    jumps.1.note = Some(none.clone());
+    let mut key_file = said(
+        Key::File,
+        &language.key_files(applied.key_file.value.as_deref()),
+        applied.key_file.origin,
+    );
+    key_file.1.note = Some(none);
+    let mut summary = said(
+        Key::Summary,
+        language.yes_or_no(applied.summary.value),
+        applied.summary.origin,
+    );
+    summary.1.note = Some(language.text(Text::SummaryLogged).to_owned());
+    let none_held = language.key_files(None);
+    let script = match applied.script.value.as_slice() {
+        [] => none_held.clone(),
+        lines => lines.join(" ; "),
+    };
+    vec![
+        said(Key::Script, &script, applied.script.origin),
+        said(
+            Key::Proxy,
+            applied.proxy.value.as_deref().unwrap_or(&none_held),
+            applied.proxy.origin,
+        ),
+        said(
+            Key::Fill,
+            language.yes_or_no(applied.fill_passwords.value),
+            applied.fill_passwords.origin,
+        ),
+        said(
+            Key::Resume,
+            language.yes_or_no(applied.resume.value),
+            applied.resume.origin,
+        ),
+        said(
+            Key::Record,
+            language.record(applied.record.value),
+            applied.record.origin,
+        ),
+        said(Key::User, &applied.user.value, applied.user.origin),
+        said(
+            Key::Port,
+            &applied.port.value.to_string(),
+            applied.port.origin,
+        ),
+        jumps,
+        key_file,
+        said(
+            Key::Methods,
+            &language.methods(&applied.methods.value),
+            applied.methods.origin,
+        ),
+        said(
+            Key::Delegation,
+            language.delegation(applied.delegation.value),
+            applied.delegation.origin,
+        ),
+        said(
+            Key::ForwardAgent,
+            language.yes_or_no(applied.forward_agent.value),
+            applied.forward_agent.origin,
+        ),
+        said(
+            Key::Colour,
+            language.colour(applied.colour.value),
+            applied.colour.origin,
+        ),
+        said(
+            Key::Sensitive,
+            language.yes_or_no(applied.sensitive.value),
+            applied.sensitive.origin,
+        ),
+        summary,
+    ]
 }
 
 /// What applying a form did beyond what it asked.
@@ -342,6 +443,7 @@ impl Dialog {
         chosen: usize,
     ) -> Self {
         self.choices.push(Choice {
+            inherited: None,
             label: label.to_owned(),
             options,
             chosen,
@@ -535,6 +637,18 @@ impl Dialog {
     }
 
     fn say(&mut self, hints: &Hints) {
+        for (key, inherited) in &hints.inherits {
+            for field in &mut self.fields {
+                if field.key == Some(*key) {
+                    field.inherited = Some(inherited.clone());
+                }
+            }
+            for choice in &mut self.choices {
+                if choice.key == *key {
+                    choice.inherited = Some(inherited.clone());
+                }
+            }
+        }
         for (key, hint) in &hints.texts {
             for field in &mut self.fields {
                 if field.key == Some(*key) {
@@ -644,7 +758,7 @@ impl Dialog {
             dialog.choices.rotate_right(1);
             dialog.inheritance = inheritance(language, &ids, defaults);
         }
-        Some(dialog.saving(language))
+        Some(dialog.saving(language).paged())
     }
 
     /// The form of a folder, or of a new one put under `parent`; `None` when the
@@ -717,7 +831,7 @@ impl Dialog {
             dialog.choices.rotate_right(1);
             dialog.inheritance = inheritance(language, &ids, defaults);
         }
-        Some(dialog.saving(language))
+        Some(dialog.saving(language).paged())
     }
 
     /// Asks which folder servers go to.
@@ -1499,9 +1613,28 @@ impl Dialog {
             .map(|choice| choice.chosen)
     }
 
+    /// Says what is wrong, and remembers on which page it is.
+    fn refusing(&self, language: Language, error: &OrganisationError) -> String {
+        let page = match error {
+            OrganisationError::BadName(_)
+            | OrganisationError::NameTaken(_)
+            | OrganisationError::BadAddress(_)
+            | OrganisationError::BadTag(_) => Some(Page::General),
+            OrganisationError::BadAccount(_)
+            | OrganisationError::BadPort
+            | OrganisationError::BadJump(_)
+            | OrganisationError::BadProxy(_) => Some(Page::Connection),
+            OrganisationError::BadKeyFile | OrganisationError::NoMethod => Some(Page::Access),
+            OrganisationError::BadScript => Some(Page::Session),
+            _ => None,
+        };
+        self.refused.set(page);
+        language.organisation_error(error)
+    }
+
     /// The settings a form holds, or what is wrong with them.
     fn settings(&self, language: Language, catalog: &Catalog) -> Result<ServerSettings, String> {
-        let wrong = |error| language.organisation_error(&error);
+        let wrong = |error| self.refusing(language, &error);
         let typed = |key| self.typed(key).filter(|text| !text.is_empty());
         let port = typed(Key::Port)
             .map(|port| {
@@ -1603,6 +1736,11 @@ impl Dialog {
             }
             Err(error) => {
                 self.error = Some(error);
+                if let Some(page) = self.refused.take()
+                    && self.page.is_some()
+                {
+                    self.show_page(page);
+                }
                 false
             }
         }
@@ -1615,7 +1753,7 @@ impl Dialog {
         organisation: &mut Organisation,
         outcome: &mut Outcome,
     ) -> Result<(), String> {
-        let wrong = |error: OrganisationError| language.organisation_error(&error);
+        let wrong = |error: OrganisationError| self.refusing(language, &error);
         let Some(form) = &self.form else {
             return Ok(());
         };

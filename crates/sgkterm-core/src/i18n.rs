@@ -1744,6 +1744,16 @@ texts! {
     TagOfRule => ("Given by a tag rule", "Donné par une règle de tags", "Dada por una regla de etiquetas"),
     /// A group shown as a tag.
     TagOfGroup => ("Directory group", "Groupe de l’annuaire", "Grupo del directorio"),
+    /// The first page of a form.
+    PageGeneral => ("General", "Général", "General"),
+    /// The page of where to connect.
+    PageConnection => ("Connection", "Connexion", "Conexión"),
+    /// The page of how to sign in.
+    PageAccess => ("Access", "Accès", "Acceso"),
+    /// The page of what a session does.
+    PageSession => ("Session", "Session", "Sesión"),
+    /// Gives a setting up so that it is inherited.
+    InheritAgain => ("Inherit", "Hériter", "Heredar"),
     /// Why there is no rule to add.
     RuleNeedsFolder => (
         "Make a folder first: a rule files into one.",
