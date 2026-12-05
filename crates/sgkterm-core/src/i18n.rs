@@ -942,7 +942,13 @@ texts! {
     Inherited => ("Inherited", "Hérité", "Heredado"),
     /// Label of the setting lending the SSH agent to a server.
     AgentForwardingLabel => ("Agent forwarding", "Transfert d’agent", "Reenvío del agente"),
-    /// Whether a server asks to be confirmed before synchronized input.
+    /// What marking a server sensitive does.
+    SensitiveNote => (
+        "Asks before it takes part in what reaches several servers at once: synchronized input, snippets, a command on a folder or a tag.",
+        "Demande avant qu’il participe à ce qui touche plusieurs serveurs à la fois : saisie synchronisée, extraits, commande sur un dossier ou une étiquette.",
+        "Pide confirmación antes de que participe en lo que llega a varios servidores a la vez: escritura sincronizada, fragmentos, orden a una carpeta o etiqueta."
+    ),
+    /// Names the choice marking a server sensitive.
     SensitiveLabel => ("Sensitive server", "Serveur sensible", "Servidor sensible"),
     /// Menu holding the commands about panes.
     PaneMenu => ("Pane", "Panneau", "Panel"),
@@ -1640,6 +1646,8 @@ texts! {
     AsLastOpened => ("This is as of the last opening of the vault.", "D’après la dernière ouverture du coffre.", "Dato de la última apertura del cofre."),
     /// Opens the vault from a form.
     OpenVaultNow => ("Open the vault", "Ouvrir le coffre", "Abrir el cofre"),
+    /// Shown in the empty field of a password already kept.
+    KeptPlaceholder => ("Saved. Type to replace it.", "Enregistré. Saisir pour le remplacer.", "Guardada. Escriba para cambiarla."),
     /// Forgets the password kept.
     ForgetKept => ("Forget", "Oublier", "Olvidar"),
     /// The name of a variable.
@@ -1664,9 +1672,9 @@ texts! {
     SharedPasswordLabel => ("Password", "Mot de passe", "Contraseña"),
     /// What keeping that password means.
     SharedPasswordHint => (
-        "Kept in the vault for this account, and sent to the servers here. Empty changes nothing.",
-        "Gardé dans le coffre pour ce compte, et envoyé aux serveurs d’ici. Vide : rien ne change.",
-        "Se guarda en el cofre para esta cuenta y se envía a los servidores de aquí. Vacío: no cambia nada."
+        "Kept in the vault, and sent to the servers here only when connecting as this account. Empty changes nothing.",
+        "Gardé dans le coffre, et envoyé aux serveurs d’ici seulement quand on s’y connecte avec ce compte. Vide : rien ne change.",
+        "Se guarda en el cofre y se envía a los servidores de aquí solo al conectar con esta cuenta. Vacío: no cambia nada."
     ),
     /// Names the commands typed on opening.
     ScriptLabel => ("Commands on opening", "Commandes à l’ouverture", "Comandos al abrir"),
@@ -2500,6 +2508,15 @@ impl Language {
             Self::English => format!("One is already kept for {account}."),
             Self::French => format!("Un mot de passe est déjà gardé pour {account}."),
             Self::Spanish => format!("Ya hay una guardada para {account}."),
+        }
+    }
+
+    /// That a password for another account would never be sent.
+    pub fn connects_as(self, user: &str) -> String {
+        match self {
+            Self::English => format!("This server connects as {user}: it is not sent."),
+            Self::French => format!("Ce serveur se connecte avec {user} : il n’est pas envoyé."),
+            Self::Spanish => format!("Este servidor conecta como {user}: no se envía."),
         }
     }
 

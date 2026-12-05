@@ -1009,6 +1009,29 @@ fn a_form_says_what_the_vault_already_keeps() {
     assert!(form.kept_note(Language::English).unwrap().contains("bob"));
 }
 
+/// Whatever account was typed, the form shows it again.
+#[test]
+fn the_account_of_a_kept_password_is_shown_again() {
+    let mut world = World::new();
+    let folder = world.folder("Lab");
+    let server = world.manual("web-lab", "lab.sgkterm.test", folder);
+    let mut form = world.form(BrowserAction::EditServer).unwrap();
+    let account = (0..form.fields.len())
+        .find(|&rank| form.names_account(rank))
+        .unwrap();
+    let id = SecretId::Inventory {
+        place: format!("manual:{server}"),
+        account: "carol".to_owned(),
+    };
+    form.set_noted(Some(vec![id.clone()]));
+    assert_eq!(form.fields[account].input.text(), "carol");
+    assert_eq!(form.kept_here(), Some(id));
+    assert!(!form.holds_password());
+    // The server connects as someone else: that is said.
+    let said = form.kept_note(Language::English).unwrap();
+    assert!(said.contains("it is not sent"), "{said}");
+}
+
 #[test]
 fn variables_are_inherited_one_by_one() {
     let mut world = World::new();

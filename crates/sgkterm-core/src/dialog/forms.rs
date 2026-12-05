@@ -227,6 +227,12 @@ fn inherits(language: Language, applied: &Applied, catalog: &Catalog) -> Vec<(Ke
         applied.summary.origin,
     );
     summary.1.note = Some(language.text(Text::SummaryLogged).to_owned());
+    let mut sensitive = said(
+        Key::Sensitive,
+        language.yes_or_no(applied.sensitive.value),
+        applied.sensitive.origin,
+    );
+    sensitive.1.note = Some(language.text(Text::SensitiveNote).to_owned());
     let none_held = language.key_files(None);
     let script = match applied.script.value.as_slice() {
         [] => none_held.clone(),
@@ -290,11 +296,7 @@ fn inherits(language: Language, applied: &Applied, catalog: &Catalog) -> Vec<(Ke
             language.colour(applied.colour.value),
             applied.colour.origin,
         ),
-        said(
-            Key::Sensitive,
-            language.yes_or_no(applied.sensitive.value),
-            applied.sensitive.origin,
-        ),
+        sensitive,
         summary,
     ]
 }

@@ -1250,6 +1250,10 @@ impl Render for DialogView {
                             .then(|| self.dialog.account_here())
                             .flatten()
                             .map(Into::into)
+                    })
+                    .or_else(|| {
+                        let kept = field.input.masked && self.dialog.kept_here().is_some();
+                        kept.then(|| language.text(Text::KeptPlaceholder).into())
                     }),
                 cursor,
                 active,

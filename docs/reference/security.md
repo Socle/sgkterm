@@ -63,6 +63,8 @@ secure input keeps other programs from reading the keyboard.
 **Touch ID** (Mac)
 
 - Off by default; the master password always works.
+- Wherever the vault is to be opened, the finger is asked for at once; cancel it
+  to type the master password.
 - After adding or removing a fingerprint, disable and enable it again.
 - Disabling it asks for the master password and changes the vault key.
 

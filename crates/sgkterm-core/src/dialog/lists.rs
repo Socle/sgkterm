@@ -5,7 +5,10 @@
 //! What the forms of a server and of a folder ask one entry a line, and the
 //! password they keep.
 
-use super::{Dialog, Inheritance, Target, forms::Key};
+use super::{
+    Dialog, Inheritance, Target,
+    forms::{Form, Key},
+};
 use crate::{
     i18n::{Language, Text},
     inventory::variables,
@@ -209,6 +212,7 @@ impl Dialog {
     pub fn set_kept(&mut self, entries: Vec<SecretId>) {
         self.kept = Some(entries);
         self.vault_closed = false;
+        self.show_kept_account();
     }
 
     /// Tells the form the vault is closed, with what was last noted of it, if
@@ -216,6 +220,41 @@ impl Dialog {
     pub fn set_noted(&mut self, noted: Option<Vec<SecretId>>) {
         self.kept = noted;
         self.vault_closed = true;
+        self.show_kept_account();
+    }
+
+    /// The accounts that have a password for what the form edits.
+    fn kept_accounts(&self) -> Vec<&str> {
+        let (Some(place), Some(kept)) = (&self.kept_place, &self.kept) else {
+            return Vec::new();
+        };
+        let accounts = kept.iter().filter_map(|id| match id {
+            SecretId::Inventory {
+                place: held,
+                account,
+            } if held == place => Some(account.as_str()),
+            _ => None,
+        });
+        accounts.collect()
+    }
+
+    /// Writes the account a password is kept for, when the one the form would
+    /// otherwise speak of has none: what was saved is seen again.
+    fn show_kept_account(&mut self) {
+        let here = self.account_here();
+        let accounts = self.kept_accounts();
+        let covered = here.is_some_and(|here| accounts.contains(&here.as_str()));
+        let Some(account) = accounts.first().filter(|_| !covered) else {
+            return;
+        };
+        let account = (*account).to_owned();
+        let field = self
+            .fields
+            .iter_mut()
+            .find(|f| f.key == Some(Key::SecretAccount));
+        if let Some(field) = field.filter(|f| f.input.text().is_empty()) {
+            field.input.preset(&account);
+        }
     }
 
     /// Whether opening the vault would say more of the password kept.
@@ -244,15 +283,34 @@ impl Dialog {
         if self.kept.is_none() {
             return Some(language.text(Text::KeptUnknown).to_owned());
         }
-        let account = self.account_here()?;
-        let said = match self.kept_here() {
-            Some(_) => language.kept_for(&account),
-            None => language.none_kept_for(&account),
+        let accounts = self.kept_accounts().join(", ");
+        let said = match self.account_here() {
+            Some(account) if self.kept_here().is_some() => language.kept_for(&account),
+            Some(account) => language.none_kept_for(&account),
+            None if accounts.is_empty() => return None,
+            None => language.kept_for(&accounts),
         };
-        Some(if self.vault_closed {
+        let said = if self.vault_closed {
             format!("{said} {}", language.text(Text::AsLastOpened))
         } else {
             said
+        };
+        Some(match self.never_sent() {
+            Some(user) => format!("{said} {}", language.connects_as(&user)),
+            None => said,
         })
+    }
+
+    /// The account a server connects with, when the password named is for
+    /// another and would never be sent to it. A folder says nothing of it: its
+    /// servers may each connect as someone else.
+    fn never_sent(&self) -> Option<String> {
+        if !matches!(self.form, Some(Form::Server { .. })) {
+            return None;
+        }
+        let field = self.fields.iter().find(|f| f.key == Some(Key::User))?;
+        let typed = Some(field.input.text().trim()).filter(|text| !text.is_empty());
+        let user = typed.or_else(|| field.inherited.as_ref().map(|held| held.value.as_str()))?;
+        (self.account_here()? != user).then(|| user.to_owned())
     }
 }

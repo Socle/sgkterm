@@ -71,31 +71,24 @@ impl Focusable for VaultGate {
 }
 
 impl VaultGate {
-    /// Offers to create the vault when there is none, or else to open it.
+    /// Offers to create the vault when there is none, or else to open it. Where
+    /// Touch ID opens it, the finger is asked for at once, and giving that up
+    /// leaves the master password.
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let language = cx.global::<Preferences>().language;
         let secrets = cx.global::<Secrets>();
+        let mut finger = false;
         let (purpose, dialog) = if secrets.state() == VaultState::Absent {
             (Purpose::Create, Dialog::create_vault(language))
         } else {
             let trusted = secrets.vault.with(|vault| vault.trusts_device());
             let offered = trusted && sgkterm_macos::touch_id_available();
+            finger = offered;
             let dialog = Dialog::unlock_vault(language).with_touch_id(offered);
             (Purpose::Unlock, dialog)
         };
-        Self::asking(purpose, dialog, window, cx)
-    }
-
-    /// Opens the vault for a connection that asks for a secret: where Touch ID
-    /// opens it, the finger is asked for at once, and giving that up leaves the
-    /// master password.
-    pub fn at_prompt(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let mut gate = Self::new(window, cx);
-        let trusted = cx
-            .global::<Secrets>()
-            .vault
-            .with(|vault| vault.trusts_device());
-        if trusted && sgkterm_macos::touch_id_available() {
+        let mut gate = Self::asking(purpose, dialog, window, cx);
+        if finger {
             gate.touch_id(window, cx);
         }
         gate
@@ -219,7 +212,7 @@ impl VaultGate {
         );
     }
 
-    /// Opens the vault with a finger, on the request of the user only.
+    /// Opens the vault with a finger.
     fn touch_id(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let reason = cx
             .global::<Preferences>()

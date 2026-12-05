@@ -482,13 +482,7 @@ impl MainWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let gate = cx.new(|cx| {
-            if at_once {
-                VaultGate::at_prompt(window, cx)
-            } else {
-                VaultGate::new(window, cx)
-            }
-        });
+        let gate = cx.new(|cx| VaultGate::new(window, cx));
         if at_once {
             let shown = gate.downgrade().into();
             cx.global_mut::<Secrets>().proposal = Some(shown);
