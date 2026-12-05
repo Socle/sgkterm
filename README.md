@@ -1,5 +1,7 @@
 # SGKterm
 
+[![Sponsor on GitHub](https://img.shields.io/badge/sponsor-GitHub-ea4aaa?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/chosroes)
+
 A desktop SSH client for macOS and Linux that keeps your servers in one place and
 signs you in, with Kerberos if you have it. In English, French and Spanish.
 
