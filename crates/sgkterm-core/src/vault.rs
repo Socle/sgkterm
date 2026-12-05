@@ -12,7 +12,7 @@ use std::{
     collections::BTreeMap,
     fmt, fs,
     io::{self, Read},
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{Arc, Mutex, PoisonError},
     time::{Duration, Instant, SystemTime},
 };
@@ -53,6 +53,15 @@ pub enum SecretId {
     /// The password `sudo` asks of an account name, on any server that has none
     /// of its own. Never offered to a server to log in.
     Sudo(String),
+    /// The password of an account name on the servers of a folder, or on one
+    /// server of the inventory, however it is reached.
+    Inventory {
+        /// `folder:` and its number, `manual:` and the number of a server, or
+        /// `name:` and the full name of a discovered one.
+        place: String,
+        /// The account name.
+        account: String,
+    },
 }
 
 /// Whether the vault can give secrets.
@@ -345,6 +354,20 @@ fn secrets_context() -> Vec<u8> {
     format!("sgkterm vault {VERSION} secrets").into_bytes()
 }
 
+/// What is noted beside the vault.
+#[derive(Serialize, Deserialize)]
+struct Note {
+    #[serde(default)]
+    kept: Vec<Noted>,
+}
+
+/// A password noted: what it is for, not what it is.
+#[derive(Serialize, Deserialize)]
+struct Noted {
+    place: String,
+    account: String,
+}
+
 /// The secrets as bytes: for each, its kind, then its name and value, each
 /// preceded by its length.
 fn encode(secrets: &BTreeMap<SecretId, Secret>) -> Zeroizing<Vec<u8>> {
@@ -360,6 +383,7 @@ fn encode(secrets: &BTreeMap<SecretId, Secret>) -> Zeroizing<Vec<u8>> {
             SecretId::Passphrase(_) => 2,
             SecretId::Kerberos(_) => 3,
             SecretId::Sudo(_) => 4,
+            SecretId::Inventory { .. } => 5,
         });
         for part in [name(id).as_bytes(), secret.expose().as_bytes()] {
             // Far longer than any file the vault accepts.
@@ -377,6 +401,8 @@ fn name(id: &SecretId) -> std::borrow::Cow<'_, str> {
             account.into()
         }
         SecretId::Passphrase(file) => file.to_string_lossy(),
+        // An account name holds no line break.
+        SecretId::Inventory { place, account } => format!("{account}\n{place}").into(),
     }
 }
 
@@ -398,6 +424,13 @@ fn decode_secrets(mut bytes: &[u8]) -> Option<BTreeMap<SecretId, Secret>> {
             2 => SecretId::Passphrase(name.into()),
             3 => SecretId::Kerberos(name.to_owned()),
             4 => SecretId::Sudo(name.to_owned()),
+            5 => {
+                let (account, place) = name.split_once('\n')?;
+                SecretId::Inventory {
+                    place: place.to_owned(),
+                    account: account.to_owned(),
+                }
+            }
             _ => return None,
         };
         secrets.insert(id, Secret::from(part(&mut bytes)?));
@@ -522,6 +555,7 @@ impl Vault {
         )
         .and_then(|bytes| decode_secrets(&bytes))
         .ok_or(VaultError::Corrupt)?;
+        self.note(&secrets);
         self.open = Some(Open {
             key,
             header: stored.password,
@@ -594,7 +628,60 @@ impl Vault {
             secrets: seal(&open.key, &encode(&open.secrets), &secrets_context())?,
         };
         let content = toml::to_string(&stored).map_err(failed)?;
-        files::replace(&self.file, content.as_bytes()).map_err(failed)
+        files::replace(&self.file, content.as_bytes()).map_err(failed)?;
+        self.note(&open.secrets);
+        Ok(())
+    }
+
+    /// Where it is noted, in clear, which folders and servers have a password.
+    fn places_file(&self) -> PathBuf {
+        self.file.with_extension("places.toml")
+    }
+
+    /// Notes the folders, servers and accounts that have a password, none of
+    /// the passwords, to be said while the vault is closed. A note that cannot
+    /// be written is taken away rather than left wrong.
+    fn note(&self, secrets: &BTreeMap<SecretId, Secret>) {
+        let kept = secrets.keys().filter_map(|id| match id {
+            SecretId::Inventory { place, account } => Some(Noted {
+                place: place.clone(),
+                account: account.clone(),
+            }),
+            _ => None,
+        });
+        let note = Note {
+            kept: kept.collect(),
+        };
+        let file = self.places_file();
+        let written = toml::to_string(&note)
+            .ok()
+            .and_then(|content| files::replace(&file, content.as_bytes()).ok());
+        if written.is_none() {
+            let _ = fs::remove_file(file);
+        }
+    }
+
+    /// The passwords of folders and servers as last noted, readable while the
+    /// vault is closed; nothing when that cannot be known, as when the vault was
+    /// changed since by another hand, a synchronization for one.
+    pub fn noted(&self) -> Option<Vec<SecretId>> {
+        if self.state() == VaultState::Absent {
+            return Some(Vec::new());
+        }
+        let changed = |file: &Path| fs::metadata(file).and_then(|m| m.modified()).ok();
+        let file = self.places_file();
+        if changed(&file)? < changed(&self.file)? {
+            return None;
+        }
+        let mut content = String::new();
+        let read = fs::File::open(file).ok()?;
+        read.take(LARGEST).read_to_string(&mut content).ok()?;
+        let note: Note = toml::from_str(&content).ok()?;
+        let ids = note.kept.into_iter().map(|noted| SecretId::Inventory {
+            place: noted.place,
+            account: noted.account,
+        });
+        Some(ids.collect())
     }
 
     /// Closes the vault: its secrets leave memory.

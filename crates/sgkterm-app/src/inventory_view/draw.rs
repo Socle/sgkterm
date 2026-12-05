@@ -347,6 +347,12 @@ impl InventoryView {
                         theme.background
                     }))
                     .when(shown, |line| line.bg(hover))
+                    // What a right click is on is outlined, like a server.
+                    .when(
+                        folder_group(row.scope)
+                            .is_some_and(|group| self.browser.pointed() == Some(&group)),
+                        |line| line.border_color(appearance::colour(theme.focus_ring())),
+                    )
                     .hover(|style| style.bg(appearance::colour(theme.chrome)))
                     .children(
                         matches!(row.scope, Scope::Folder(_))
@@ -382,6 +388,8 @@ impl InventoryView {
                         line.on_mouse_down(
                             MouseButton::Right,
                             cx.listener(move |view, event: &MouseDownEvent, window, cx| {
+                                // As on a server, the click chooses first.
+                                view.browser.select_row(rank);
                                 view.offer_all(group.clone(), event.position, window, cx);
                             }),
                         )
@@ -435,13 +443,13 @@ impl InventoryView {
     fn tile_lines(
         &self,
         compact: bool,
-        focused: bool,
         theme: Theme,
         language: Language,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
-        let pointed =
-            (focused && self.browser.zone() == Zone::Tiles).then(|| self.browser.tile_cursor());
+        // Chosen with the mouse or the keyboard, the card stays so while the
+        // choice is not back on the servers.
+        let pointed = (self.browser.zone() == Zone::Tiles).then(|| self.browser.tile_cursor());
         let tiles = self.browser.tiles();
         let mut drawn = Vec::new();
         let mut rank = 0;
@@ -458,7 +466,13 @@ impl InventoryView {
                 .enumerate()
                 .map(|(at, tile)| {
                     let rank = rank + at;
-                    Self::tile(rank, tile, pointed == Some(rank), compact, theme, cx)
+                    // A right click on a folder moves the outline onto it.
+                    let outlined = match self.browser.pointed() {
+                        Some(Group::Folder(held)) => tile.kind == TileKind::Folder(*held),
+                        _ => pointed == Some(rank),
+                    };
+                    let held = !self.browser.server_chosen() && outlined;
+                    Self::tile(rank, tile, outlined, held, compact, theme, cx)
                 })
                 .collect();
             let mut cards = cards.into_iter().peekable();
@@ -475,6 +489,7 @@ impl InventoryView {
         rank: usize,
         tile: &Tile,
         pointed: bool,
+        held: bool,
         compact: bool,
         theme: Theme,
         cx: &mut Context<Self>,
@@ -492,7 +507,13 @@ impl InventoryView {
                 title: tile.title.clone(),
                 detail: tile.detail.clone(),
                 chip: None,
-                look: if pointed { Look::Pointed } else { Look::Plain },
+                look: if held {
+                    Look::Chosen
+                } else if pointed {
+                    Look::Pointed
+                } else {
+                    Look::Plain
+                },
             },
             compact,
             theme,
@@ -514,6 +535,7 @@ impl InventoryView {
                 card.on_mouse_down(
                     MouseButton::Right,
                     cx.listener(move |view, event: &MouseDownEvent, window, cx| {
+                        view.browser.choose_tile(rank);
                         view.offer_all(group.clone(), event.position, window, cx);
                     }),
                 )
@@ -535,6 +557,7 @@ impl InventoryView {
         // With a selection, it alone is painted as such; the card the keyboard
         // is on is only outlined.
         let selecting = listed.iter().any(|line| line.marked);
+        let on_servers = self.browser.server_chosen();
         let pointed = focused && self.browser.zone() == Zone::List;
         let side = if compact { 26.0 } else { 36.0 };
         let mut cards = listed.into_iter().enumerate().map(|(rank, line)| {
@@ -544,7 +567,7 @@ impl InventoryView {
                 alert,
                 marked,
             } = line;
-            let look = if marked || (!selecting && chosen == Some(rank)) {
+            let look = if marked || (on_servers && !selecting && chosen == Some(rank)) {
                 Look::Chosen
             } else if pointed && chosen == Some(rank) {
                 Look::Pointed
@@ -1060,7 +1083,7 @@ impl Render for InventoryView {
             });
         // The cards scroll together: each heading and each line is one of what
         // is scrolled to.
-        let mut cards = self.tile_lines(compact, focused, theme, language, cx);
+        let mut cards = self.tile_lines(compact, theme, language, cx);
         cards.push(heading(language.text(Text::HomeServers).to_owned(), theme));
         cards.extend(self.server_lines(compact, focused, theme, cx));
         cards.extend(self.browser.more(language).map(|more| {

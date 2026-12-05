@@ -73,6 +73,7 @@ impl Realm {
     /// A published server, trusting only the keys `up.sh` collected.
     fn request(&self, route: Vec<Hop>) -> SshRequest {
         SshRequest {
+            env: Vec::new(),
             route,
             known_hosts: KnownHosts {
                 read: vec![self.state.join("known_hosts")],

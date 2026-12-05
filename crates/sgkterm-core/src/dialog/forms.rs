@@ -6,7 +6,13 @@
 
 use super::TagOrigin;
 use super::{Chip, Choice, Dialog, Kept, Kind, Role, Table, TagInput, Target, tags::distinct};
-use super::{Inheritance, Page};
+use super::{Inheritance, Page, RowList, Toggle};
+use crate::inventory::variables;
+use crate::{
+    inventory::{folder_place, server_place},
+    ssh::Secret as SecretString,
+    vault::SecretId,
+};
 use std::collections::BTreeSet;
 
 use crate::{
@@ -82,6 +88,9 @@ pub(super) enum Key {
     ForwardAgent,
     Summary,
     Script,
+    EnvName,
+    EnvValue,
+    Secret,
     Proxy,
     Fill,
     Resume,
@@ -94,6 +103,8 @@ pub(super) enum Key {
     Group,
     Pattern,
     Setting,
+    HeldServers,
+    HeldRules,
 }
 
 /// What is said under each setting of a form, of what it inherits.
@@ -102,6 +113,8 @@ pub(super) struct Hints {
     texts: Vec<(Key, String)>,
     /// The same, taken apart for a form in pages.
     inherits: Vec<(Key, Inheritance)>,
+    /// What is said of a value there is none of.
+    nothing: String,
     /// The tags the folder gives.
     tags: Vec<String>,
 }
@@ -177,6 +190,7 @@ impl Hints {
         Self {
             texts,
             inherits,
+            nothing: language.key_files(None),
             tags: Vec::new(),
         }
     }
@@ -214,12 +228,26 @@ fn inherits(language: Language, applied: &Applied, catalog: &Catalog) -> Vec<(Ke
         applied.summary.origin,
     );
     summary.1.note = Some(language.text(Text::SummaryLogged).to_owned());
+    let mut sensitive = said(
+        Key::Sensitive,
+        language.yes_or_no(applied.sensitive.value),
+        applied.sensitive.origin,
+    );
+    sensitive.1.note = Some(language.text(Text::SensitiveNote).to_owned());
     let none_held = language.key_files(None);
     let script = match applied.script.value.as_slice() {
         [] => none_held.clone(),
-        lines => lines.join(" ; "),
+        lines => lines.join("\n"),
+    };
+    let variables = match applied.env.value.as_slice() {
+        [] => none_held.clone(),
+        held => {
+            let written: Vec<String> = held.iter().map(|(n, v)| format!("{n}={v}")).collect();
+            written.join("; ")
+        }
     };
     vec![
+        said(Key::EnvName, &variables, applied.env.origin),
         said(Key::Script, &script, applied.script.origin),
         said(
             Key::Proxy,
@@ -269,11 +297,7 @@ fn inherits(language: Language, applied: &Applied, catalog: &Catalog) -> Vec<(Ke
             language.colour(applied.colour.value),
             applied.colour.origin,
         ),
-        said(
-            Key::Sensitive,
-            language.yes_or_no(applied.sensitive.value),
-            applied.sensitive.origin,
-        ),
+        sensitive,
         summary,
     ]
 }
@@ -283,6 +307,10 @@ fn inherits(language: Language, applied: &Applied, catalog: &Catalog) -> Vec<(Ke
 pub(super) struct Outcome {
     /// What there is to say of it.
     said: Option<String>,
+    /// Where the password typed is to be kept, and for which account.
+    keeps: Option<(String, String)>,
+    /// The kept passwords to erase.
+    erased: Vec<SecretId>,
     /// The rule just changed, with how many waiting servers it filed.
     changed: Option<(u64, usize)>,
 }
@@ -435,6 +463,47 @@ impl Dialog {
         self
     }
 
+    /// The password to keep for what the form edits, never shown again.
+    fn asking_password(mut self, language: Language) -> Self {
+        self = self.field(language.text(Text::SharedPasswordLabel).to_owned(), true);
+        if let Some(field) = self.fields.last_mut() {
+            field.key = Some(Key::Secret);
+            field.hint = Some(language.text(Text::SharedPasswordHint).to_owned());
+        }
+        self
+    }
+
+    /// Whether a password was typed to be kept, which needs the vault.
+    pub fn holds_password(&self) -> bool {
+        let field = self.fields.iter().find(|f| f.key == Some(Key::Secret));
+        field.is_some_and(|field| !field.input.text().is_empty())
+    }
+
+    /// The passwords to erase once the form was applied.
+    pub fn passwords_to_erase(&mut self) -> Vec<SecretId> {
+        std::mem::take(&mut self.outcome.erased)
+    }
+
+    /// The password to keep once the form was applied, emptying its field.
+    pub fn password_to_keep(&mut self) -> Option<(SecretId, SecretString)> {
+        let (place, account) = self.outcome.keeps.take()?;
+        let field = self
+            .fields
+            .iter_mut()
+            .find(|f| f.key == Some(Key::Secret))?;
+        let password = SecretString::from(field.input.take());
+        Some((SecretId::Inventory { place, account }, password))
+    }
+
+    /// The account the password typed is for: the one this form sets or
+    /// inherits.
+    fn secret_account(&self, language: Language) -> Result<String, String> {
+        self.account_here().ok_or_else(|| {
+            self.refused.set(Some(Page::Connection));
+            language.text(Text::AccountNameWanted).to_owned()
+        })
+    }
+
     pub(super) fn choosing(
         mut self,
         label: &str,
@@ -523,11 +592,6 @@ impl Dialog {
             Some("") => NONE.to_owned(),
             Some(proxy) => proxy.to_owned(),
         };
-        let script = match own.script.as_deref() {
-            None => String::new(),
-            Some("") => NONE.to_owned(),
-            Some(line) => line.to_owned(),
-        };
         let inherit = language.text(Text::Inherited).to_owned();
         let options = |texts: Vec<String>| {
             let mut options = vec![inherit.clone()];
@@ -544,12 +608,13 @@ impl Dialog {
             .iter()
             .map(|&colour| language.colour(Some(colour)).to_owned())
             .collect();
-        self.asking(language, Text::AccountLabel, Key::User, &user)
+        self.asking_lists(language, own)
+            .asking(language, Text::AccountLabel, Key::User, &user)
             .asking(language, Text::PortLabel, Key::Port, &port)
             .asking(language, Text::JumpHostsLabel, Key::Jumps, &jumps)
             .asking(language, Text::KeyFileLabel, Key::File, &key_file)
-            .asking(language, Text::ScriptLabel, Key::Script, &script)
             .asking(language, Text::ProxyLabel, Key::Proxy, &proxy)
+            .asking_password(language)
             .choosing(
                 language.text(Text::SignInOrder),
                 Key::Methods,
@@ -630,6 +695,31 @@ impl Dialog {
             )
     }
 
+    /// The lines of the variables and commands set here, and the boxes that
+    /// take none.
+    fn asking_lists(mut self, language: Language, own: &ServerSettings) -> Self {
+        self.language = Some(language);
+        for label in [Text::NoVariables, Text::NoCommands] {
+            self.toggles.push(Toggle {
+                label: language.text(label).to_owned(),
+                on: false,
+            });
+        }
+        if let Some(line) = own.env.as_deref() {
+            for (name, value) in variables(line).unwrap_or_default() {
+                self.push_row(RowList::Variables, &name, &value);
+            }
+            self.toggles[RowList::Variables.toggle()].on = line.is_empty();
+        }
+        if let Some(script) = own.script.as_deref() {
+            for line in script.split('\n').filter(|line| !line.is_empty()) {
+                self.push_row(RowList::Commands, line, "");
+            }
+            self.toggles[RowList::Commands.toggle()].on = script.is_empty();
+        }
+        self
+    }
+
     /// Says under each setting what it inherits.
     fn hinted(mut self, hints: &Hints) -> Self {
         self.say(hints);
@@ -638,6 +728,17 @@ impl Dialog {
 
     fn say(&mut self, hints: &Hints) {
         for (key, inherited) in &hints.inherits {
+            let list = match key {
+                Key::EnvName => Some(RowList::Variables),
+                Key::Script => Some(RowList::Commands),
+                _ => None,
+            };
+            if let Some(list) = list {
+                // Nothing is said of what gives nothing.
+                let nothing = inherited.value == hints.nothing;
+                self.above[list.toggle()] = (!nothing).then(|| inherited.clone());
+                continue;
+            }
             for field in &mut self.fields {
                 if field.key == Some(*key) {
                     field.inherited = Some(inherited.clone());
@@ -706,7 +807,8 @@ impl Dialog {
             ..entry.clone()
         };
         let inherited = applied(&without, defaults);
-        let (ids, names) = folders(language, catalog, false, None);
+        let waiting = entry.folder == FolderId::UNSORTED;
+        let (ids, names) = folders(language, catalog, waiting, None);
         let title = match id {
             Some(_) => Text::EditServer,
             None => Text::NewServer,
@@ -716,6 +818,7 @@ impl Dialog {
             folders: ids.clone(),
         };
         let mut dialog = Self::form(language.text(title), form);
+        dialog.kept_place = id.map(server_place);
         if let Some(ServerId::Discovered(_)) = id {
             dialog.body.push(crate::ssh::printable(&entry.name));
         } else {
@@ -794,6 +897,7 @@ impl Dialog {
             folders: ids.clone(),
         };
         let mut dialog = Self::form(language.text(title), form);
+        dialog.kept_place = id.map(folder_place);
         if unsorted {
             dialog.body.push(language.text(Text::Unsorted).to_owned());
         } else {
@@ -889,7 +993,11 @@ impl Dialog {
         let kept = servers.len() - manual.len();
         let body = language.delete_servers(&listed, kept);
         let form = Form::DeleteServers { servers: manual };
-        Some(Self::form(language.text(Text::DeleteButton), form).confirming(language, body))
+        Some(
+            Self::form(language.text(Text::DeleteButton), form)
+                .saying(body)
+                .confirming(language),
+        )
     }
 
     /// Asks before removing a folder.
@@ -903,9 +1011,58 @@ impl Dialog {
             path if path.is_empty() => language.text(Text::TopFolder).to_owned(),
             path => path,
         };
-        let body = language.delete_folder(&catalog.path(id), &into);
-        let form = Form::DeleteFolder { id };
-        Some(Self::form(language.text(Text::DeleteFolder), form).confirming(language, body))
+        let held: Vec<&Entry> = catalog
+            .entries()
+            .iter()
+            .filter(|entry| entry.folder == id)
+            .collect();
+        let manual = held
+            .iter()
+            .filter(|entry| matches!(entry.id, ServerId::Manual(_)))
+            .count();
+        let rules: Vec<String> = catalog
+            .rules()
+            .iter()
+            .filter(|rule| rule.folder == id)
+            .map(|rule| rule.criterion.text().into_owned())
+            .collect();
+        let subfolders = catalog.folders().any(|folder| folder.parent == id);
+        let mut dialog = Self::form(language.text(Text::DeleteFolder), Form::DeleteFolder { id });
+        dialog
+            .body
+            .push(language.delete_folder(&catalog.path(id), subfolders.then_some(into.as_str())));
+        let unsorted = language.move_to(language.text(Text::Unsorted));
+        if manual > 0 {
+            dialog = dialog.choosing(
+                &language.held_servers(manual),
+                Key::HeldServers,
+                vec![unsorted, language.text(Text::DeleteButton).to_owned()],
+                0,
+            );
+        }
+        if held.len() > manual {
+            dialog
+                .body
+                .push(language.discovered_wait(held.len() - manual));
+        }
+        if !rules.is_empty() {
+            let listed = shortened(rules.clone()).join(", ");
+            // Filing at the top would file nothing.
+            if parent == FolderId::ROOT {
+                dialog.body.push(language.rules_removed(&listed));
+            } else {
+                dialog = dialog.choosing(
+                    &language.held_rules(&listed),
+                    Key::HeldRules,
+                    vec![
+                        language.move_to(&into),
+                        language.text(Text::DeleteButton).to_owned(),
+                    ],
+                    0,
+                );
+            }
+        }
+        Some(dialog.confirming(language))
     }
 
     /// The tags of servers, to put on and take off.
@@ -986,7 +1143,11 @@ impl Dialog {
         let view = catalog.views().iter().find(|view| view.id == id)?;
         let body = language.delete_view(&view.name);
         let form = Form::DeleteView { id };
-        Some(Self::form(language.text(Text::DeleteView), form).confirming(language, body))
+        Some(
+            Self::form(language.text(Text::DeleteView), form)
+                .saying(body)
+                .confirming(language),
+        )
     }
 
     /// The filing rules, to be selected, changed, ordered and applied.
@@ -1327,7 +1488,8 @@ impl Dialog {
                     .collect();
                 let form = Form::DeleteRules { ids: selected };
                 let mut dialog = Self::form(language.text(Text::DeleteButton), form)
-                    .confirming(language, language.text(Text::DeleteRules).to_owned());
+                    .saying(language.text(Text::DeleteRules).to_owned())
+                    .confirming(language);
                 dialog.body.extend(shortened(lines));
                 Some(dialog)
             }
@@ -1584,8 +1746,12 @@ impl Dialog {
     }
 
     /// Buttons to delete or not, Return alone deleting nothing.
-    fn confirming(mut self, language: Language, body: String) -> Self {
+    fn saying(mut self, body: String) -> Self {
         self.body.push(body);
+        self
+    }
+
+    fn confirming(mut self, language: Language) -> Self {
         self.set_buttons(
             language,
             &[
@@ -1593,7 +1759,7 @@ impl Dialog {
                 (Text::Cancel, Role::Cancel),
             ],
         );
-        self.focus = 1;
+        self.focus = self.choices.len() + 1;
         self
     }
 
@@ -1625,7 +1791,7 @@ impl Dialog {
             | OrganisationError::BadJump(_)
             | OrganisationError::BadProxy(_) => Some(Page::Connection),
             OrganisationError::BadKeyFile | OrganisationError::NoMethod => Some(Page::Access),
-            OrganisationError::BadScript => Some(Page::Session),
+            OrganisationError::BadScript | OrganisationError::BadVariables => Some(Page::Session),
             _ => None,
         };
         self.refused.set(page);
@@ -1683,20 +1849,18 @@ impl Dialog {
         {
             return Err(wrong(OrganisationError::BadProxy(why.to_string())));
         }
-        let script = typed(Key::Script).map(|line| {
-            if line.eq_ignore_ascii_case(NONE) {
-                String::new()
-            } else {
-                line.to_owned()
-            }
-        });
-        if let Some(line) = &script
-            && line.chars().any(char::is_control)
+        let script = self.typed_commands();
+        if let Some(lines) = &script
+            && lines.chars().any(|c| c.is_control() && c != '\n')
         {
             return Err(wrong(OrganisationError::BadScript));
         }
+        let env = self
+            .typed_variables()
+            .map_err(|()| wrong(OrganisationError::BadVariables))?;
         let at = |key| self.chosen(key).and_then(|rank| rank.checked_sub(1));
         Ok(ServerSettings {
+            env,
             user: typed(Key::User).map(str::to_owned),
             port,
             jumps,
@@ -1730,6 +1894,7 @@ impl Dialog {
         match self.change(language, catalog, &mut changed, &mut outcome) {
             Ok(()) => {
                 *organisation = changed;
+                outcome.erased = self.erasing.clone();
                 self.outcome = outcome;
                 self.error = None;
                 true
@@ -1763,6 +1928,11 @@ impl Dialog {
         };
         match form {
             Form::Server { id, folders } => {
+                if let Some(id) = id
+                    && self.holds_password()
+                {
+                    outcome.keeps = Some((server_place(id), self.secret_account(language)?));
+                }
                 let settings = self.settings(language, catalog)?;
                 let tags: Vec<String> = self.chips()?.into_iter().map(|chip| chip.name).collect();
                 let name = self.typed(Key::Name).unwrap_or_default().to_owned();
@@ -1777,7 +1947,12 @@ impl Dialog {
                             tags,
                             settings,
                         };
-                        organisation.add_server(new).map(|_| ()).map_err(wrong)
+                        let id = organisation.add_server(new).map_err(wrong)?;
+                        if self.holds_password() {
+                            let place = server_place(&ServerId::Manual(id));
+                            outcome.keeps = Some((place, self.secret_account(language)?));
+                        }
+                        Ok(())
                     }
                     Some(ServerId::Manual(id)) => {
                         let old = organisation
@@ -1824,6 +1999,9 @@ impl Dialog {
                     }
                     None => organisation.add_folder(parent, name).map_err(wrong)?,
                 };
+                if self.holds_password() {
+                    outcome.keeps = Some((folder_place(id), self.secret_account(language)?));
+                }
                 organisation.set_folder_tags(id, &tags).map_err(wrong)?;
                 organisation
                     .set_folder_settings(id, settings)
@@ -1836,7 +2014,13 @@ impl Dialog {
                 .iter()
                 .try_for_each(|&id| organisation.remove_server(id))
                 .map_err(wrong),
-            Form::DeleteFolder { id } => organisation.remove_folder(*id).map_err(wrong),
+            Form::DeleteFolder { id } => organisation
+                .remove_folder_with(
+                    *id,
+                    self.chosen(Key::HeldServers) == Some(1),
+                    self.chosen(Key::HeldRules) == Some(1),
+                )
+                .map_err(wrong),
             Form::Tags { servers, before } => {
                 let chips = self.chips()?;
                 let same = |a: &Chip, b: &Chip| a.name.to_lowercase() == b.name.to_lowercase();
@@ -2010,7 +2194,8 @@ fn opens_tag_rule(
                 .collect();
             let form = Form::DeleteTagRules { ids: selected };
             let mut dialog = Dialog::form(language.text(Text::DeleteButton), form)
-                .confirming(language, language.text(Text::DeleteTagRules).to_owned());
+                .saying(language.text(Text::DeleteTagRules).to_owned())
+                .confirming(language);
             dialog.body.extend(shortened(lines));
             Some(dialog)
         }

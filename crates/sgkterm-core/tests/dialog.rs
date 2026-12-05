@@ -741,6 +741,22 @@ fn typing_forgets_the_highlighted_suggestion() {
     assert_eq!(dialog.fields[0].input.text(), "d");
 }
 
+/// A closed vault is proposed at once, once: not after a refusal, nor when
+/// there is none to open or the prompt is not for a kept secret.
+#[test]
+fn a_closed_vault_is_proposed_as_soon_as_a_secret_is_asked() {
+    let asked = |retry, vault| Question::Password {
+        account: "alice@server".to_owned(),
+        retry,
+        vault,
+    };
+    assert!(asked(false, Some(VaultState::Locked)).proposes_vault());
+    assert!(!asked(true, Some(VaultState::Locked)).proposes_vault());
+    assert!(!asked(false, Some(VaultState::Open)).proposes_vault());
+    assert!(!asked(false, Some(VaultState::Absent)).proposes_vault());
+    assert!(!asked(false, None).proposes_vault());
+}
+
 fn password_with(vault: Option<VaultState>) -> Dialog {
     let question = Question::Password {
         account: "alice@server".to_owned(),
@@ -790,7 +806,6 @@ fn a_vault_not_open_offers_to_open_it() {
         (VaultState::Absent, "Create a vault…"),
     ] {
         let mut dialog = password_with(Some(state));
-        assert!(dialog.toggles.is_empty());
         assert_eq!(
             roles(&dialog),
             [Role::Accept, Role::Vault, Role::Skip, Role::Cancel]
@@ -800,6 +815,26 @@ fn a_vault_not_open_offers_to_open_it() {
     }
     let without = password_with(None);
     assert!(without.toggles.is_empty() && !roles(&without).contains(&Role::Vault));
+}
+
+#[test]
+fn a_password_may_be_kept_before_the_vault_is_open() {
+    for state in [VaultState::Locked, VaultState::Absent] {
+        let mut dialog = password_with(Some(state));
+        dialog.field_mut().unwrap().insert("open");
+        assert!(!dialog.needs_vault(Role::Accept));
+        dialog.toggle_option(0);
+        // The vault is opened, or created, before the answer is given.
+        assert!(dialog.needs_vault(Role::Accept));
+        assert!(!dialog.needs_vault(Role::Skip));
+        assert_eq!(
+            dialog.answer(Role::Accept),
+            Answer::Remember(Secret::from("open"))
+        );
+    }
+    let mut open = password_with(Some(VaultState::Open));
+    open.toggle_option(0);
+    assert!(!open.needs_vault(Role::Accept));
 }
 
 #[test]
@@ -1523,4 +1558,23 @@ fn what_is_added_under_the_ticket_does_not_pass_for_waiting() {
     dialog.refused("no".into());
     dialog.suggest_kerberos(Language::English);
     assert!(!dialog.is_waiting());
+}
+
+#[test]
+fn return_alone_does_not_replace_a_server_key() {
+    let question = Question::HostKeyChanged {
+        server: "web.sgkterm.test:22".to_owned(),
+        algorithm: "ssh-ed25519".to_owned(),
+        fingerprint: "SHA256:new".to_owned(),
+        previous: vec!["SHA256:old".to_owned()],
+        file: "known_hosts".into(),
+        line: 3,
+    };
+    let mut dialog = Dialog::question(Language::English, &question);
+    let said = dialog.body.join(" ");
+    for part in ["SHA256:old", "SHA256:new", "known_hosts:3"] {
+        assert!(said.contains(part), "{said}");
+    }
+    assert_eq!(dialog.submit(), Some(Role::Cancel));
+    assert_eq!(dialog.answer(Role::Accept), Answer::Accept);
 }

@@ -414,7 +414,7 @@ impl<H: Handler> Attempt<'_, H> {
             let (passphrase, remember) = match self.asker.ask(question).await? {
                 Answer::Secret(passphrase) => (passphrase, false),
                 Answer::Remember(passphrase) => (passphrase, true),
-                Answer::UseVault => {
+                Answer::UseVault | Answer::VaultOpened => {
                     kept = self.kept(&id);
                     continue;
                 }
@@ -440,6 +440,13 @@ impl<H: Handler> Attempt<'_, H> {
     /// A secret the open vault holds.
     fn kept(&self, id: &SecretId) -> Option<Secret> {
         self.vault?.with(|vault| vault.secret(id))
+    }
+
+    /// The password the vault holds for this account on this server, or else
+    /// one the inventory gives it.
+    fn kept_password(&self, id: &SecretId) -> Option<Secret> {
+        self.kept(id)
+            .or_else(|| self.hop.shared.iter().find_map(|id| self.kept(id)))
     }
 
     /// Keeps a secret that proved right, saying so if that fails.
@@ -485,7 +492,7 @@ impl<H: Handler> Attempt<'_, H> {
 
     async fn password(&mut self, mut offered: MethodSet) -> Result<Outcome, SshError> {
         let id = SecretId::Password(self.hop.account());
-        let mut kept = self.kept(&id);
+        let mut kept = self.kept_password(&id);
         let mut retry = false;
         let mut asked = 0;
         // Held from the first kept password sent until one proves right.
@@ -511,8 +518,13 @@ impl<H: Handler> Attempt<'_, H> {
                     Answer::Secret(password) => (password, false),
                     Answer::Remember(password) => (password, true),
                     Answer::UseVault => {
-                        kept = self.kept(&id);
+                        kept = self.kept_password(&id);
                         chosen = true;
+                        continue;
+                    }
+                    // Not chosen for this one: it waits its turn.
+                    Answer::VaultOpened => {
+                        kept = self.kept_password(&id);
                         continue;
                     }
                     _ => break,
@@ -545,7 +557,7 @@ impl<H: Handler> Attempt<'_, H> {
         use KeyboardInteractiveAuthResponse as Reply;
 
         let id = SecretId::Password(self.hop.account());
-        let mut kept = self.kept(&id);
+        let mut kept = self.kept_password(&id);
         let mut retry = false;
         let mut asked = 0;
         let mut turn = None;
@@ -605,8 +617,12 @@ impl<H: Handler> Attempt<'_, H> {
                                 to_keep = Some(secret.clone());
                                 break vec![secret];
                             }
-                            Answer::UseVault => {
-                                if let Some(secret) = self.kept(&id).filter(|_| password) {
+                            answer @ (Answer::UseVault | Answer::VaultOpened) => {
+                                let held = self.kept_password(&id).filter(|_| password);
+                                if let Some(secret) = held
+                                    && (answer == Answer::UseVault
+                                        || self.kept_may_be_sent(&mut turn).await?)
+                                {
                                     break vec![secret];
                                 }
                                 // The vault may be in another state now.

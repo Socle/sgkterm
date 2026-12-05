@@ -49,6 +49,7 @@ impl Home {
 
     fn request(&self, route: Vec<Hop>) -> SshRequest {
         SshRequest {
+            env: Vec::new(),
             signal_commands: false,
             route,
             known_hosts: KnownHosts {
@@ -213,22 +214,63 @@ fn a_refused_server_key_is_not_recorded() {
 }
 
 #[test]
-fn a_changed_server_key_blocks_without_asking() {
+fn a_changed_server_key_is_refused_unless_replaced() {
     let server = Server::start(Rules::password("open"));
     let home = Home::new();
     let other = new_key();
-    home.request(Vec::new())
-        .known_hosts
-        .record("127.0.0.1", server.address.port(), other.public_key())
+    let known_hosts = home.request(Vec::new()).known_hosts;
+    let port = server.address.port();
+    known_hosts
+        .record("127.0.0.1", port, other.public_key())
         .unwrap();
+    let recorded = fs::read(home.own_known_hosts()).unwrap();
+
+    // Refused: the error says where the other key is, nothing is sent or kept.
     let mut client = home.open(vec![hop(server.address)]);
-    let error = failure(client.end(no_question));
+    let mut asked = Vec::new();
+    let error = failure(client.end(|question| {
+        asked.push(question.clone());
+        Answer::Cancel
+    }));
+    assert!(
+        matches!(&asked[..], [Question::HostKeyChanged { line: 1, previous, .. }]
+            if previous.len() == 1),
+        "{asked:?}"
+    );
     assert!(
         matches!(&error, SshError::HostKeyChanged { line: 1, file, .. }
             if *file == home.own_known_hosts()),
         "{error:?}"
     );
     assert!(server.log().is_empty());
+    assert_eq!(fs::read(home.own_known_hosts()).unwrap(), recorded);
+
+    // Replaced: the new key is the one trusted, the former one no longer.
+    let mut client = home.open(vec![hop(server.address)]);
+    client.expect("welcome", |question| match question {
+        Question::HostKeyChanged { .. } => Answer::Accept,
+        _ => secret("open"),
+    });
+    assert!(!server.log().is_empty());
+    let check = |key: &PrivateKey| {
+        known_hosts
+            .check("127.0.0.1", port, key.public_key())
+            .unwrap()
+    };
+    assert!(
+        matches!(
+            check(&other),
+            sgkterm_core::ssh::HostKeyVerdict::Changed { .. }
+        ),
+        "{:?}",
+        check(&other)
+    );
+
+    // And it can come back.
+    known_hosts
+        .replace("127.0.0.1", port, other.public_key())
+        .unwrap();
+    assert_eq!(check(&other), sgkterm_core::ssh::HostKeyVerdict::Trusted);
 }
 
 #[test]
@@ -1178,6 +1220,56 @@ fn kept_passwords_resume_once_the_refusal_is_answered() {
     one.expect("welcome", no_question);
     two.expect("welcome", no_question);
     assert_eq!(passwords_sent(&second), 1);
+}
+
+/// A vault opened for another connection is not a choice made for this one: a
+/// password just refused elsewhere stays held.
+#[test]
+fn a_vault_opened_elsewhere_does_not_send_a_held_password() {
+    let home = Home::new();
+    let vault = vault(&home);
+    let first = keeping(&home, &vault, "open", "outdated");
+    let second = keeping(&home, &vault, "open", "open");
+    let together = Together {
+        home: &home,
+        vault: &vault,
+        turns: PasswordTurns::default(),
+    };
+    let mut one = together.open(&first);
+    let (id, _) = one.question();
+    one.session.answer(id, Answer::Cancel);
+    one.end(no_question);
+
+    let mut two = together.open(&second);
+    let (id, _) = two.question();
+    two.session.answer(id, Answer::VaultOpened);
+    let (id, _) = two.question();
+    assert_eq!(passwords_sent(&second), 0);
+    two.session.answer(id, secret("open"));
+    two.expect("welcome", no_question);
+}
+
+#[test]
+fn a_vault_opened_elsewhere_answers_a_waiting_connection() {
+    let server = Server::start(Rules::password("open"));
+    let home = Home::new();
+    home.trust(&server);
+    let vault = vault(&home);
+    vault
+        .with(|vault| {
+            vault.remember(account(&server), &Secret::from("open"))?;
+            vault.lock();
+            Ok::<_, sgkterm_core::vault::VaultError>(())
+        })
+        .unwrap();
+    let mut client = open_with(&home, hop(server.address), &vault);
+    let user = vault.clone();
+    client.expect("welcome", move |_| {
+        user.with(|vault| vault.unlock(&Secret::from("master password")))
+            .unwrap();
+        Answer::VaultOpened
+    });
+    assert_eq!(client.questions.len(), 1);
 }
 
 /// Asking for the vault is an answer: its password is then sent.
@@ -2865,4 +2957,54 @@ fn a_proxy_that_refuses_the_server_ends_the_session_with_its_reason() {
         matches!(&error, SshError::Unreachable { reason, .. } if reason.contains("refused")),
         "{error:?}"
     );
+}
+
+#[test]
+fn the_variables_of_a_session_are_asked_of_the_server() {
+    let server = Server::start(Rules::password("open"));
+    let home = Home::new();
+    let mut request = home.request(vec![hop(server.address)]);
+    request.env = vec![("EDITOR".to_owned(), "vim -n".to_owned())];
+    let mut client = Client::new(sgkterm_core::ssh::connect(
+        request,
+        TerminalSize::new(80, 24),
+    ));
+    client.expect("welcome", with_password("open"));
+    assert!(
+        server.log().contains(&"env EDITOR=vim -n".to_owned()),
+        "{:?}",
+        server.log()
+    );
+}
+
+#[test]
+fn the_password_of_a_folder_is_sent_when_the_server_has_none() {
+    let server = Server::start(Rules::password("open"));
+    let home = Home::new();
+    home.trust(&server);
+    let shared = SecretId::Inventory {
+        place: "folder:3".to_owned(),
+        account: "alice".to_owned(),
+    };
+    let mut vault = Vault::new(home.own_known_hosts().with_file_name("vault.toml"));
+    let cost = Cost {
+        memory_kib: 8,
+        iterations: 1,
+        lanes: 1,
+    };
+    vault
+        .create(&Secret::from("master password"), cost)
+        .unwrap();
+    vault
+        .remember(shared.clone(), &Secret::from("open"))
+        .unwrap();
+    let mut destination = hop(server.address);
+    destination.shared = vec![shared];
+    let mut request = home.request(vec![destination]);
+    request.vault = Some(SharedVault::new(vault));
+    let mut client = Client::new(sgkterm_core::ssh::connect(
+        request,
+        TerminalSize::new(80, 24),
+    ));
+    client.expect("welcome", no_question);
 }

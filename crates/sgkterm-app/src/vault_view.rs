@@ -5,6 +5,7 @@
 //! The master password: to create the vault, open it, change that password,
 //! start the vault over, or withdraw Touch ID.
 
+use gpui::BorrowAppContext;
 use gpui::{App, Context, Entity, EventEmitter, FocusHandle, Focusable, Window, prelude::*};
 use sgkterm_core::{
     dialog::{Dialog, Role},
@@ -70,19 +71,27 @@ impl Focusable for VaultGate {
 }
 
 impl VaultGate {
-    /// Offers to create the vault when there is none, or else to open it.
+    /// Offers to create the vault when there is none, or else to open it. Where
+    /// Touch ID opens it, the finger is asked for at once, and giving that up
+    /// leaves the master password.
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let language = cx.global::<Preferences>().language;
         let secrets = cx.global::<Secrets>();
+        let mut finger = false;
         let (purpose, dialog) = if secrets.state() == VaultState::Absent {
             (Purpose::Create, Dialog::create_vault(language))
         } else {
             let trusted = secrets.vault.with(|vault| vault.trusts_device());
             let offered = trusted && sgkterm_macos::touch_id_available();
+            finger = offered;
             let dialog = Dialog::unlock_vault(language).with_touch_id(offered);
             (Purpose::Unlock, dialog)
         };
-        Self::asking(purpose, dialog, window, cx)
+        let mut gate = Self::asking(purpose, dialog, window, cx);
+        if finger {
+            gate.touch_id(window, cx);
+        }
+        gate
     }
 
     /// Warns, then puts an empty vault in the place of this one.
@@ -203,7 +212,7 @@ impl VaultGate {
         );
     }
 
-    /// Opens the vault with a finger, on the request of the user only.
+    /// Opens the vault with a finger.
     fn touch_id(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let reason = cx
             .global::<Preferences>()
@@ -244,7 +253,12 @@ impl VaultGate {
                 gate.busy = false;
                 secrets::activity(cx);
                 match result {
-                    Ok(()) => cx.emit(GateEvent::Closed { done: true }),
+                    Ok(()) => {
+                        cx.emit(GateEvent::Closed { done: true });
+                        // Whoever waits for the vault looks again, after
+                        // whoever asked for it was told.
+                        cx.update_global(|_: &mut Secrets, _| {});
+                    }
                     Err(error) => {
                         let language = cx.global::<Preferences>().language;
                         let message = error.map(|error| language.vault_error(&error));

@@ -127,6 +127,8 @@ pub struct Effective {
     pub proxy: Option<Inherited<String>>,
     /// The lines typed once the shell is open, the top folder's first.
     pub scripts: Vec<Inherited<String>>,
+    /// The lines of variables, the top folder's first.
+    pub env: Vec<Inherited<String>>,
 }
 
 /// What a warning colour is shown with.
@@ -621,7 +623,82 @@ impl Catalog {
         }
         scripts.reverse();
         effective.scripts = scripts;
+        effective.env = self.gathered(entry, |settings| settings.env.as_deref());
         effective
+    }
+
+    /// The lines a server and its folders add one to another, the top folder's
+    /// first; an empty line stops what is above it.
+    fn gathered(
+        &self,
+        entry: &Entry,
+        line: impl Fn(&ServerSettings) -> Option<&str>,
+    ) -> Vec<Inherited<String>> {
+        let mut lines = Vec::new();
+        let mut settings = Some((&entry.settings, Source::Server));
+        let mut next = Some(entry.folder);
+        while let Some((held, from)) = settings {
+            match line(held) {
+                Some("") => break,
+                Some(line) => lines.push(Inherited {
+                    value: line.to_owned(),
+                    from,
+                }),
+                None => {}
+            }
+            settings = next.and_then(|folder| {
+                let from = Source::Folder(folder);
+                if folder == FolderId::UNSORTED {
+                    next = None;
+                    return Some((&self.unsorted, from));
+                }
+                let held = self.folders.get(&folder)?;
+                next = Some(held.parent);
+                Some((&held.settings, from))
+            });
+        }
+        lines.reverse();
+        lines
+    }
+
+    /// Where the passwords of the inventory for a server are looked for: the
+    /// server, then its folders, the nearest first.
+    pub fn places(&self, entry: &Entry) -> Vec<String> {
+        let mut places = vec![server_place(&entry.id)];
+        let mut next = entry.folder;
+        while next != FolderId::ROOT {
+            places.push(folder_place(next));
+            let Some(folder) = self.folders.get(&next) else {
+                break;
+            };
+            next = folder.parent;
+        }
+        places
+    }
+
+    /// The name of the folder or server a password is kept for, while it is
+    /// there.
+    pub fn place_name(&self, place: &str) -> Option<String> {
+        if let Some(folder) = self.entries.iter().find_map(|entry| {
+            self.places(entry)
+                .into_iter()
+                .position(|held| held == place)
+                .map(|rank| (entry, rank))
+        }) {
+            let (entry, rank) = folder;
+            return Some(match rank {
+                0 => entry.name.clone(),
+                _ => {
+                    let number = place.strip_prefix("folder:")?.parse().ok()?;
+                    self.path(FolderId(number))
+                }
+            });
+        }
+        let number = place.strip_prefix("folder:")?.parse().ok()?;
+        let folder = FolderId(number);
+        self.folders
+            .contains_key(&folder)
+            .then(|| self.path(folder))
     }
 
     /// The warning a session on a server is shown with.
@@ -640,4 +717,17 @@ impl Catalog {
         };
         Some(Alert { colour, label })
     }
+}
+
+/// How a server is designated by the passwords kept for it.
+pub(crate) fn server_place(id: &ServerId) -> String {
+    match id {
+        ServerId::Manual(id) => format!("manual:{id}"),
+        ServerId::Discovered(name) => format!("name:{name}"),
+    }
+}
+
+/// How a folder is designated by the passwords kept for it.
+pub(crate) fn folder_place(folder: FolderId) -> String {
+    format!("folder:{}", folder.0)
 }

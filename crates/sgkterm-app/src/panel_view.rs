@@ -8,20 +8,28 @@
 use std::{env, path::PathBuf};
 
 use gpui::{
-    App, ClipboardItem, Context, EventEmitter, FocusHandle, Focusable, KeyDownEvent, MouseButton,
-    ScrollHandle, SharedString, Window, div, prelude::*, px, rgba,
+    AnyElement, App, ClipboardItem, Context, ElementInputHandler, EventEmitter, FocusHandle,
+    Focusable, KeyDownEvent, MouseButton, ScrollHandle, SharedString, Window, canvas, div,
+    prelude::*, px, rgba,
 };
 use sgkterm_core::{
+    dialog::TextField,
     i18n::Text,
+    inventory::Catalog,
     key_files::{self, KeyInfo},
-    panel::{Panel, key_rows, vault_rows, workspace_rows},
+    panel::{Panel, VaultGroup, key_rows, vault_list, workspace_rows},
     vault::SecretId,
 };
 
 use crate::{
-    Preferences, appearance, saved,
+    Preferences, appearance,
+    field_line::{FieldLine, Pointer},
+    icons::{self, Icon},
+    keys, saved,
     secrets::{self, Secrets},
     servers,
+    servers::Servers,
+    text_input::{TextInput, text_input},
     ui::{self, Look},
 };
 
@@ -75,7 +83,35 @@ pub struct PanelView {
     touch_id: bool,
     focus: FocusHandle,
     scroll: ScrollHandle,
+    /// What the vault is searched for.
+    search: TextField,
+    /// Whether what is typed goes to the search.
+    searching: bool,
+    /// Text being composed by the input method.
+    composing: String,
+    /// How many secrets the vault holds, whatever is searched.
+    held: usize,
+    /// Whether the selection is to be brought into sight.
+    reveal: bool,
 }
+
+impl TextInput for PanelView {
+    fn composing(&mut self) -> &mut String {
+        &mut self.composing
+    }
+
+    fn composed(&self) -> &str {
+        &self.composing
+    }
+
+    fn type_text(&mut self, text: &str, cx: &mut Context<Self>) {
+        if self.searching {
+            self.edit_search(|search| search.insert(text), cx);
+        }
+    }
+}
+
+text_input!(PanelView);
 
 impl EventEmitter<PanelEvent> for PanelView {}
 
@@ -103,6 +139,11 @@ impl PanelView {
             touch_id: kind == PanelKind::Vault && sgkterm_macos::touch_id_available(),
             focus: cx.focus_handle(),
             scroll: ScrollHandle::new(),
+            search: TextField::default(),
+            searching: false,
+            composing: String::new(),
+            held: 0,
+            reveal: false,
         };
         view.reload(cx);
         let rank = selected.and_then(|file| view.keys.iter().position(|key| key.file == *file));
@@ -117,8 +158,22 @@ impl PanelView {
         let language = cx.global::<Preferences>().language;
         let rows = match self.kind {
             PanelKind::Vault => {
-                self.entries = cx.global::<Secrets>().vault.with(|vault| vault.entries());
-                vault_rows(language, &self.entries)
+                let entries = cx.global::<Secrets>().vault.with(|vault| vault.entries());
+                self.held = entries.len();
+                let servers = cx.global::<Servers>();
+                let catalog = Catalog::new(&servers.inventory, &servers.organisation);
+                // The folder of the servers to be filed has no path to say.
+                let named = |place: &str| {
+                    let name = catalog.place_name(place)?;
+                    Some(if name.is_empty() {
+                        language.text(Text::Unsorted).to_owned()
+                    } else {
+                        name
+                    })
+                };
+                let (entries, rows) = vault_list(language, &entries, named, self.search.text());
+                self.entries = entries;
+                rows
             }
             PanelKind::Keys => {
                 self.keys = key_files::list(&key_folder());
@@ -189,6 +244,50 @@ impl PanelView {
         cx.notify();
     }
 
+    /// Edits the search and lists what it now finds.
+    fn edit_search(&mut self, edit: impl FnOnce(&mut TextField), cx: &mut Context<Self>) {
+        edit(&mut self.search);
+        self.status = None;
+        self.reload(cx);
+        self.list.select(0);
+        cx.notify();
+    }
+
+    /// Gives up the search.
+    fn end_search(&mut self, cx: &mut Context<Self>) {
+        self.searching = false;
+        self.composing.clear();
+        self.edit_search(|search| *search = TextField::default(), cx);
+    }
+
+    /// The keys of the search; the others type it. Says whether the key was
+    /// dealt with here.
+    fn search_key(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) -> bool {
+        if !self.composing.is_empty() {
+            return true;
+        }
+        match event.keystroke.key.as_str() {
+            "up" | "down" | "enter" => false,
+            "escape" => {
+                self.end_search(cx);
+                cx.stop_propagation();
+                true
+            }
+            _ => {
+                if let Some(edit) = keys::field_edit(&event.keystroke) {
+                    self.edit_search(
+                        |search| {
+                            search.apply(edit);
+                        },
+                        cx,
+                    );
+                    cx.stop_propagation();
+                }
+                true
+            }
+        }
+    }
+
     /// Asks for another value of the selected password, if it is one.
     fn change_chosen(&mut self, cx: &mut Context<Self>) {
         if let Some(entry) = self.chosen_password() {
@@ -232,13 +331,18 @@ impl PanelView {
     fn move_by(&mut self, step: fn(&mut Panel), cx: &mut Context<Self>) {
         step(&mut self.list);
         self.status = None;
-        if let Some(rank) = self.list.selected() {
+        if self.kind == PanelKind::Vault {
+            self.reveal = true;
+        } else if let Some(rank) = self.list.selected() {
             self.scroll.scroll_to_item(rank);
         }
         cx.notify();
     }
 
     fn key_down(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+        if self.searching && self.search_key(event, cx) {
+            return;
+        }
         match event.keystroke.key.as_str() {
             "up" => self.move_by(Panel::previous, cx),
             "down" => self.move_by(Panel::next, cx),
@@ -268,15 +372,17 @@ impl PanelView {
 impl Render for PanelView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = appearance::interface(window.appearance(), cx);
-        let text = appearance::colour(theme.foreground);
         let paper = appearance::colour(theme.background);
         let border = appearance::colour(theme.border());
         let danger = appearance::colour(theme.ansi[1]);
         let selection = appearance::colour(theme.selection);
         let language = cx.global::<Preferences>().language;
         let kind = self.kind;
-        let vault = kind == PanelKind::Vault;
         let selected = self.list.selected();
+
+        if kind == PanelKind::Vault {
+            return self.vault_card(window, cx).into_any_element();
+        }
 
         let rows: Vec<_> = self
             .list
@@ -355,80 +461,6 @@ impl Render for PanelView {
                 button("save-tab", Text::SaveTab)
                     .on_click(cx.listener(|_, _, _, cx| cx.emit(PanelEvent::SaveTab))),
             );
-        } else if vault {
-            actions = actions.child(
-                button("add", Text::AddPassword)
-                    .on_click(cx.listener(|_, _, _, cx| cx.emit(PanelEvent::AddPassword))),
-            );
-            if self.chosen_password().is_some() {
-                actions = actions.child(
-                    button("change", Text::ChangeKept)
-                        .on_click(cx.listener(|view, _, _, cx| view.change_chosen(cx))),
-                );
-            }
-            let on = servers::fills_everywhere(cx);
-            actions = actions.child(
-                div()
-                    .id("everywhere")
-                    .flex()
-                    .w_full()
-                    .items_center()
-                    .gap_2()
-                    .child(
-                        div()
-                            .flex()
-                            .flex_none()
-                            .items_center()
-                            .justify_center()
-                            .size(px(16.0))
-                            .rounded_sm()
-                            .border_1()
-                            .border_color(appearance::colour(theme.muted()))
-                            .when(on, |tick| tick.child("✓")),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w(px(0.0))
-                            .child(language.text(Text::FillEverywhere)),
-                    )
-                    .on_click(cx.listener(|view, _, _, cx| view.toggle_everywhere(cx))),
-            );
-            if selected.is_some() {
-                let label = if self.list.armed() {
-                    Text::ConfirmForget
-                } else {
-                    Text::Forget
-                };
-                actions = actions.child(
-                    button("forget", label)
-                        .when(self.list.armed(), |button| button.text_color(danger))
-                        .on_click(cx.listener(|view, _, _, cx| view.forget(cx))),
-                );
-            }
-            actions = actions.child(button("lock", Text::Lock).on_click(cx.listener(
-                |_, _, _, cx| {
-                    secrets::lock(cx);
-                    cx.emit(PanelEvent::Closed);
-                },
-            )));
-            actions = actions.child(
-                button("password", Text::ChangeMasterPassword)
-                    .on_click(cx.listener(|_, _, _, cx| cx.emit(PanelEvent::ChangePassword))),
-            );
-            let secrets = cx.global::<Secrets>();
-            if secrets.vault.with(|vault| vault.trusts_device()) {
-                actions = actions.child(
-                    button("distrust", Text::DisableTouchId)
-                        .on_click(cx.listener(|_, _, _, cx| cx.emit(PanelEvent::DistrustTouchId))),
-                );
-            } else if self.touch_id {
-                actions =
-                    actions
-                        .child(button("trust", Text::EnableTouchId).on_click(
-                            cx.listener(|_, _, _, cx| cx.emit(PanelEvent::TrustTouchId)),
-                        ));
-            }
         } else {
             if selected.is_some() {
                 actions = actions.child(
@@ -495,6 +527,21 @@ impl Render for PanelView {
                     .child(close),
             );
 
+        self.over(card.into_any_element(), window, cx)
+            .into_any_element()
+    }
+}
+
+impl PanelView {
+    /// Puts a card over the terminals, which gets the keyboard.
+    fn over(
+        &self,
+        card: AnyElement,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let theme = appearance::interface(window.appearance(), cx);
+        let text = appearance::colour(theme.foreground);
         div()
             .absolute()
             .top_0()
@@ -514,5 +561,336 @@ impl Render for PanelView {
             .on_scroll(|_, _, cx| cx.stop_propagation())
             .on_key_down(cx.listener(Self::key_down))
             .child(card)
+    }
+
+    /// The window of the vault: what it keeps by kind, then its settings.
+    fn vault_card(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let theme = appearance::interface(window.appearance(), cx);
+        let paper = appearance::colour(theme.background);
+        let chrome = appearance::colour(theme.chrome);
+        let border = appearance::colour(theme.border());
+        let ring = appearance::colour(theme.focus_ring());
+        let danger = appearance::colour(theme.ansi[1]);
+        let muted = appearance::colour(theme.muted());
+        let selection = appearance::colour(theme.selection);
+        let language = cx.global::<Preferences>().language;
+        let selected = self.list.selected();
+        let armed = self.list.armed();
+        let changeable = self.chosen_password().is_some();
+
+        let button = |id: &'static str, label: Text, look: Look| {
+            ui::button(id, language.text(label), look, false, theme)
+        };
+
+        let header = div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .child(
+                div()
+                    .text_size(px(16.0))
+                    .font_weight(gpui::FontWeight::BOLD)
+                    .child(language.text(Text::VaultTitle)),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .text_color(muted)
+                    .child(SharedString::from(language.vault_holds(self.held))),
+            )
+            .child(
+                button("lock", Text::Lock, Look::Plain).on_click(cx.listener(|_, _, _, cx| {
+                    secrets::lock(cx);
+                    cx.emit(PanelEvent::Closed);
+                })),
+            );
+
+        let composing = if self.searching {
+            self.composing.as_str()
+        } else {
+            ""
+        };
+        let (shown, cursor) = self.search.shown(composing);
+        let placeholder = (!self.searching && self.search.text().is_empty())
+            .then(|| language.text(Text::VaultSearch).into());
+        let line = FieldLine {
+            id: ("vault-search", 0),
+            text: shown,
+            placeholder,
+            cursor,
+            active: self.searching,
+            selected: self
+                .search
+                .shown_selection()
+                .filter(|_| composing.is_empty()),
+            onwards: false,
+            among: false,
+            clickable: composing.is_empty(),
+            padding: px(8.0),
+            cursor_height: px(16.0),
+            selection,
+        }
+        .draw(cx.listener(|view, pointer: &Pointer, window, cx| {
+            window.focus(&view.focus, cx);
+            view.searching = true;
+            pointer.act_on(&mut view.search, cx);
+            cx.notify();
+        }))
+        .size_full();
+        // Only a search being typed takes the input method: the letters are
+        // otherwise shortcuts of the list.
+        let input = self.searching.then(|| {
+            let view = cx.entity();
+            let focus = self.focus.clone();
+            canvas(
+                |_, _, _| (),
+                move |bounds, (), window, cx| {
+                    window.handle_input(&focus, ElementInputHandler::new(bounds, view), cx);
+                },
+            )
+            .absolute()
+            .size_full()
+        });
+        let search = div()
+            .id("vault-search-box")
+            .relative()
+            .flex_none()
+            .h(px(28.0))
+            .rounded_md()
+            .border_1()
+            .border_color(if self.searching { ring } else { chrome })
+            .bg(paper)
+            .children(input)
+            .child(line)
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|view, _, window, cx| {
+                    window.focus(&view.focus, cx);
+                    view.searching = true;
+                    cx.notify();
+                }),
+            );
+
+        let mut lines: Vec<AnyElement> = Vec::new();
+        let mut headed = None;
+        // Which line of the list each row is, headings counted.
+        let mut places = Vec::new();
+        for (rank, row) in self.list.rows.iter().enumerate() {
+            if row.group != headed {
+                headed = row.group;
+                lines.extend(headed.map(|group| {
+                    div()
+                        .flex_none()
+                        .pt_2()
+                        .px_2()
+                        .text_size(px(11.0))
+                        .text_color(muted)
+                        .child(language.text(group.text()))
+                        .into_any_element()
+                }));
+            }
+            places.push(lines.len());
+            let drawing = match row.group {
+                Some(VaultGroup::Folders) => Icon::Folder,
+                Some(VaultGroup::Sudo) => Icon::Terminal,
+                Some(VaultGroup::Keys) => Icon::File,
+                Some(VaultGroup::Kerberos) => Icon::Info,
+                Some(VaultGroup::Servers) | None => Icon::Server,
+            };
+            let chosen = selected == Some(rank);
+            let words = div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_w(px(0.0))
+                .child(
+                    div()
+                        .truncate()
+                        .child(SharedString::from(row.title.clone())),
+                )
+                .children((!row.detail.is_empty()).then(|| {
+                    div()
+                        .truncate()
+                        .text_size(px(11.0))
+                        .text_color(muted)
+                        .child(SharedString::from(row.detail.clone()))
+                }));
+            // What acts on a secret stands on its line.
+            let change = (chosen && changeable).then(|| {
+                button("change", Text::ChangeKept, Look::Plain)
+                    .on_click(cx.listener(|view, _, _, cx| view.change_chosen(cx)))
+            });
+            let forget = chosen.then(|| {
+                let label = if armed {
+                    Text::ConfirmForget
+                } else {
+                    Text::Forget
+                };
+                button("forget", label, Look::Plain)
+                    .when(armed, |button| button.text_color(danger))
+                    .on_click(cx.listener(|view, _, _, cx| view.forget(cx)))
+            });
+            lines.push(
+                div()
+                    .id(("row", rank))
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .gap_2()
+                    .px_2()
+                    .py_1()
+                    .rounded_md()
+                    .when(chosen, |line| line.bg(selection))
+                    .when(!chosen, |line| line.hover(|style| style.bg(chrome)))
+                    .child(icons::icon(drawing, 16.0, theme.muted()))
+                    .child(words)
+                    .children(change)
+                    .children(forget)
+                    .on_click(cx.listener(move |view, _, window, cx| {
+                        window.focus(&view.focus, cx);
+                        if view.list.selected() != Some(rank) {
+                            view.list.select(rank);
+                            view.status = None;
+                        }
+                        cx.notify();
+                    }))
+                    .into_any_element(),
+            );
+        }
+        if std::mem::take(&mut self.reveal)
+            && let Some(&line) = selected.and_then(|rank| places.get(rank))
+        {
+            // The first one keeps its heading in sight.
+            self.scroll.scroll_to_item(if line == 1 { 0 } else { line });
+        }
+        let empty = lines.is_empty().then(|| {
+            language.text(if self.held == 0 {
+                Text::VaultEmpty
+            } else {
+                Text::VaultNothingFound
+            })
+        });
+
+        let tick = |id: &'static str, label: Text, on: bool| {
+            div()
+                .id(id)
+                .flex()
+                .items_center()
+                .gap_2()
+                .child(
+                    div()
+                        .flex()
+                        .flex_none()
+                        .items_center()
+                        .justify_center()
+                        .size(px(16.0))
+                        .rounded_sm()
+                        .border_1()
+                        .border_color(muted)
+                        .when(on, |tick| tick.child("✓")),
+                )
+                .child(div().flex_1().min_w(px(0.0)).child(language.text(label)))
+        };
+        let trusted = cx
+            .global::<Secrets>()
+            .vault
+            .with(|vault| vault.trusts_device());
+        let touch_id = (trusted || self.touch_id).then(|| {
+            tick("touch-id", Text::TouchIdOpens, trusted).on_click(cx.listener(
+                move |_, _, _, cx| {
+                    cx.emit(if trusted {
+                        PanelEvent::DistrustTouchId
+                    } else {
+                        PanelEvent::TrustTouchId
+                    });
+                },
+            ))
+        });
+        let settings = div()
+            .flex()
+            .flex_col()
+            .flex_none()
+            .gap_2()
+            .pt_2()
+            .border_t_1()
+            .border_color(border)
+            .child(
+                div()
+                    .text_size(px(11.0))
+                    .text_color(muted)
+                    .child(language.text(Text::VaultSettings)),
+            )
+            .child(
+                tick(
+                    "everywhere",
+                    Text::FillEverywhere,
+                    servers::fills_everywhere(cx),
+                )
+                .on_click(cx.listener(|view, _, _, cx| view.toggle_everywhere(cx))),
+            )
+            .children(touch_id)
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .justify_between()
+                    .gap_2()
+                    .child(
+                        button("password", Text::ChangeMasterPassword, Look::Plain).on_click(
+                            cx.listener(|_, _, _, cx| cx.emit(PanelEvent::ChangePassword)),
+                        ),
+                    )
+                    .child(
+                        button("close", Text::Close, Look::Plain)
+                            .on_click(cx.listener(|_, _, _, cx| cx.emit(PanelEvent::Closed))),
+                    ),
+            );
+
+        let card = div()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .w(px(560.0))
+            .max_w_full()
+            .max_h_full()
+            .overflow_hidden()
+            .p_4()
+            .rounded_xl()
+            .border_1()
+            .border_color(border)
+            .bg(paper)
+            .shadow_lg()
+            .child(header)
+            .child(search)
+            .child(
+                div()
+                    .id("rows")
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .track_scroll(&self.scroll)
+                    .children(lines),
+            )
+            .children(empty.map(|empty| div().text_color(muted).child(empty)))
+            .children(
+                self.status
+                    .clone()
+                    .map(|status| div().child(SharedString::from(status))),
+            )
+            .child(
+                div().flex().child(
+                    button("add", Text::AddPassword, Look::Main)
+                        .on_click(cx.listener(|_, _, _, cx| cx.emit(PanelEvent::AddPassword))),
+                ),
+            )
+            .child(settings);
+
+        self.over(card.into_any_element(), window, cx)
     }
 }

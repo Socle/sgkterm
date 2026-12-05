@@ -69,7 +69,11 @@ impl ShortcutList {
                     detail = format!("{detail} — {}", language.text(Text::ShortcutChanged));
                 }
                 let title = name(command, language, shortcuts.system()).to_owned();
-                Row { title, detail }
+                Row {
+                    title,
+                    detail,
+                    group: None,
+                }
             })
             .collect();
         self.list.replace(rows);

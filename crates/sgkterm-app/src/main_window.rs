@@ -28,6 +28,7 @@ use sgkterm_core::{
     tabs::{self, Tabs},
     ticket::{TicketPreferences, TicketStatus},
     updates,
+    vault::SharedVault,
     vault::{SecretId, VaultState},
 };
 
@@ -80,6 +81,16 @@ mod workspaces;
 
 use panes::{Place, Tab};
 pub use title_bar::TRAFFIC_LIGHTS;
+
+/// Tells a form what the vault keeps, or what was noted of it while closed.
+fn tell_kept(form: &mut Dialog, vault: &SharedVault, state: VaultState) {
+    // With no vault, it is certain that none is kept.
+    if state != VaultState::Locked {
+        form.set_kept(vault.with(|vault| vault.entries()));
+    } else {
+        form.set_noted(vault.with(|vault| vault.noted()));
+    }
+}
 
 /// What is shown over the terminals: one thing at a time.
 enum Overlay {
@@ -942,6 +953,11 @@ impl MainWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let mut form = form;
+        let secrets = cx.global::<Secrets>();
+        if form.keeps_passwords() {
+            tell_kept(&mut form, &secrets.vault.clone(), secrets.state());
+        }
         let dialog = cx.new(|cx| DialogView::new(form, cx));
         let inventory = inventory.clone();
         cx.subscribe_in(&dialog, window, move |main, dialog, event, window, cx| {
@@ -950,6 +966,42 @@ impl MainWindow {
             if let Some(opened) = servers::opens(&dialog.read(cx).dialog, role, cx) {
                 let over = Some(dialog.clone());
                 main.present(&inventory, opened, over, window, cx);
+                return;
+            }
+            // Opened to see what it keeps, the vault leads back to the form.
+            if role == Role::OpenVault {
+                let gate = cx.new(|cx| VaultGate::new(window, cx));
+                let waiting = dialog.clone();
+                cx.subscribe_in(&gate, window, move |main, _, _, window, cx| {
+                    let secrets = cx.global::<Secrets>();
+                    let (vault, state) = (secrets.vault.clone(), secrets.state());
+                    waiting.update(cx, |view, cx| {
+                        tell_kept(&mut view.dialog, &vault, state);
+                        cx.notify();
+                    });
+                    main.show(Overlay::Form(waiting.clone()), window, cx);
+                })
+                .detach();
+                main.show(Overlay::Gate(gate), window, cx);
+                return;
+            }
+            // A password to keep or erase waits for the vault, and nothing is
+            // written until it is open.
+            if role == Role::Accept
+                && dialog.read(cx).dialog.writes_vault()
+                && cx.global::<Secrets>().state() != VaultState::Open
+            {
+                let gate = cx.new(|cx| VaultGate::new(window, cx));
+                let waiting = dialog.clone();
+                cx.subscribe_in(&gate, window, move |main, _, event, window, cx| {
+                    let GateEvent::Closed { done } = event;
+                    main.show(Overlay::Form(waiting.clone()), window, cx);
+                    if *done {
+                        waiting.update(cx, |_, cx| cx.emit(DialogEvent::Chosen(Role::Accept)));
+                    }
+                })
+                .detach();
+                main.show(Overlay::Gate(gate), window, cx);
                 return;
             }
             let mut said = None;
@@ -964,8 +1016,26 @@ impl MainWindow {
                     if !done {
                         return;
                     }
+                    let (erased, kept) = dialog.update(cx, |view, _| {
+                        let erased = view.dialog.passwords_to_erase();
+                        (erased, view.dialog.password_to_keep())
+                    });
+                    let vault = cx.global::<Secrets>().vault.clone();
+                    // Erased first: what was typed anew for the same stays.
+                    let unsaved = vault.with(|vault| {
+                        let mut failed = None;
+                        for id in &erased {
+                            failed = failed.or(vault.forget(id).err());
+                        }
+                        let kept = kept.and_then(|(id, secret)| vault.remember(id, &secret).err());
+                        failed.or(kept)
+                    });
                     inventory.update(cx, |view, cx| {
                         view.browser.applied(&dialog.read(cx).dialog);
+                        if let Some(error) = unsaved {
+                            let language = cx.global::<Preferences>().language;
+                            view.browser.error = Some(language.vault_error(&error));
+                        }
                     });
                     // What it leaves to ask is asked over the same list.
                     if let Some(asked) = servers::follow_up(&dialog.read(cx).dialog, cx) {
@@ -1374,6 +1444,7 @@ impl MainWindow {
         if showing && cx.global::<Secrets>().state() != VaultState::Open {
             self.dismiss(window, cx);
         }
+        self.tunnels_take_vault(window, cx);
         self.refresh_sync(cx);
     }
 

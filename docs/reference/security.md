@@ -10,8 +10,20 @@ over and lists the keys of `~/.ssh`. Its file is `vault.toml`, next to
 
 **Keeping secrets**
 
-- When a connection asks for a password or passphrase, the dialog offers to create
-  or unlock the vault, then to remember it.
+- When a connection asks for a password or passphrase, the dialog offers to
+  remember it. If the vault is not open, accepting unlocks it (or creates it)
+  first; giving up there returns to the question. *Unlock the vault* alone uses
+  the secret it already holds.
+- When a connection asks for a secret and the vault is closed, unlocking it is
+  proposed at once; on a Mac where Touch ID opens it, the finger is asked for
+  directly. Cancelling Touch ID leaves the master password; cancelling that
+  leaves the question, where the secret can be typed. A tab not shown proposes it
+  when you go to it. It is proposed once, and not after a refused password.
+- One unlocking serves everyone: panes and tunnels waiting for a secret take it
+  from the vault, however it was opened, unless something was already typed in
+  their question. The same account then waits for its password to prove right
+  before it is sent to another server. Giving the proposal up gives it up for
+  every connection already started.
 - A secret is kept only once it has proved right.
 - A kept password answers only a prompt asking for the account password, never a
   one-time code.
@@ -19,7 +31,23 @@ over and lists the keys of `~/.ssh`. Its file is `vault.toml`, next to
   without a server is the `sudo` password of that account name: offered at `sudo`
   on any server that has none of its own, never used to log in.
 
-**Locking.** It never opens by itself. It locks before the computer sleeps and
+**Passwords of a folder or a server.** The *Access* tab of their window keeps a
+password in the vault, for the account named on the *Connection* tab. It answers the password prompt of
+the destination when the vault is open, that account has no password of its own
+there, and the server, or one of its folders (nearest first), has one for that
+account. It is sent without asking: moving a server into a folder, by hand or by
+a classification rule, gives it that folder's password. Jump hosts and proxies
+never receive it. At a `sudo` prompt it is offered, never sent without your
+validation, when the account on that server has no password of its own. The
+window erases it on saving; the vault list erases it at once.
+
+So that these windows can say whether a password is kept while the vault is
+closed, `vault.places.toml`, beside the vault, lists **in clear** the folders,
+servers and account names that have one, never a password. It is rewritten when
+the vault is opened or changed, and is not synchronized: after a vault is
+received, the window says nothing until it is opened.
+
+**Locking.** It never opens without your master password or your finger. It locks before the computer sleeps and
 after 15 minutes without activity. While a secret is typed in a dialog, macOS
 secure input keeps other programs from reading the keyboard.
 
@@ -37,6 +65,8 @@ secure input keeps other programs from reading the keyboard.
 **Touch ID** (Mac)
 
 - Off by default; the master password always works.
+- Wherever the vault is to be opened, the finger is asked for at once; cancel it
+  to type the master password.
 - After adding or removing a fingerprint, disable and enable it again.
 - Disabling it asks for the master password and changes the vault key.
 

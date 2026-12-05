@@ -12,7 +12,7 @@ use std::{
 
 use sgkterm_core::{
     browser::{Browser, BrowserAction, BrowserState},
-    dialog::{Dialog, Page, Role, TagOrigin, Target},
+    dialog::{Dialog, Page, Role, RowList, TagOrigin, Target},
     discovery::{Access, DiscoveredServer, Discovery, Gap, Part},
     i18n::Language,
     inventory::{
@@ -21,6 +21,7 @@ use sgkterm_core::{
     },
     ssh::{Defaults, Delegation, SshConfig, route},
 };
+use sgkterm_core::{ssh::Secret, vault::SecretId};
 
 const DAY: Duration = Duration::from_secs(24 * 3600);
 
@@ -909,8 +910,248 @@ fn every_setting_has_its_page() {
         let held = form.fields.len() + form.choices.len() + form.toggles.len();
         assert_eq!(
             asked.len(),
-            held + usize::from(form.tags.is_some()),
+            // Besides, what adds a variable and what adds a command.
+            held + usize::from(form.tags.is_some()) + 2,
             "{action:?}"
         );
     }
+}
+
+#[test]
+fn variables_and_commands_are_asked_one_a_line() {
+    let mut world = World::new();
+    let folder = world.folder("Lab");
+    let server = world.manual("web-lab", "lab.sgkterm.test", folder);
+    let type_in = |form: &mut Dialog, rank: usize, text: &str| {
+        form.focus(Target::Field(rank));
+        form.field_mut().unwrap().insert(text);
+    };
+    let mut form = world.form(BrowserAction::EditServer).unwrap();
+    form.show_page(Page::Session);
+    assert!(form.rows(RowList::Variables).is_empty());
+    form.add_row(RowList::Variables);
+    let name = form.rows(RowList::Variables)[0];
+    assert_eq!(form.target(), Target::Field(name));
+    type_in(&mut form, name, "LANG");
+    type_in(&mut form, name + 1, "C");
+    for command in ["cd /tmp", "ls; id"] {
+        form.add_row(RowList::Commands);
+        let row = *form.rows(RowList::Commands).last().unwrap();
+        type_in(&mut form, row, command);
+    }
+    assert_eq!(form.own_settings(Page::Session), 2);
+    assert!(world.apply(&mut form), "{:?}", form.error);
+    let held = world.organisation.server(server).unwrap().settings.clone();
+    assert_eq!(held.env.as_deref(), Some("LANG=C"));
+    assert_eq!(held.script.as_deref(), Some("cd /tmp\nls; id"));
+    let defaults = world.defaults();
+    let opening = sgkterm_core::ssh::destination("web-lab", "", "", &defaults).unwrap();
+    assert_eq!(opening.script, ["cd /tmp", "ls; id"]);
+
+    // They come back as lines, and a line can be taken off.
+    let mut form = world.form(BrowserAction::EditServer).unwrap();
+    let rows = form.rows(RowList::Commands);
+    assert_eq!(rows.len(), 2);
+    form.remove_row(rows[0]);
+    assert!(world.apply(&mut form), "{:?}", form.error);
+    let held = &world.organisation.server(server).unwrap().settings;
+    assert_eq!(held.script.as_deref(), Some("ls; id"));
+
+    // A semicolon would make two variables of one.
+    let mut form = world.form(BrowserAction::EditServer).unwrap();
+    let name = form.rows(RowList::Variables)[0];
+    type_in(&mut form, name + 1, ";D=1");
+    assert!(!world.apply(&mut form));
+
+    // The box takes nothing, from above either.
+    let mut form = world.form(BrowserAction::EditServer).unwrap();
+    form.show_page(Page::Session);
+    form.toggle_option(1);
+    assert!(!form.widgets().contains(&Target::AddRow(RowList::Commands)));
+    assert!(world.apply(&mut form), "{:?}", form.error);
+    let held = &world.organisation.server(server).unwrap().settings;
+    assert_eq!(held.script.as_deref(), Some(""));
+}
+
+/// Types the account the form connects with.
+fn name_account(form: &mut Dialog, account: &str) {
+    let rank = form.fields.iter().position(|f| f.label == "Account");
+    form.focus(Target::Field(rank.unwrap()));
+    form.field_mut().unwrap().insert(account);
+}
+
+#[test]
+fn a_form_says_what_the_vault_already_keeps() {
+    let mut world = World::new();
+    let folder = world.folder("Lab");
+    let server = world.manual("web-lab", "lab.sgkterm.test", folder);
+    let mut form = world.form(BrowserAction::EditServer).unwrap();
+    // The account is the one of the connection: it is asked once.
+    name_account(&mut form, "bob");
+    assert!(
+        form.kept_note(Language::English)
+            .unwrap()
+            .contains("closed")
+    );
+    let id = SecretId::Inventory {
+        place: format!("manual:{server}"),
+        account: "bob".to_owned(),
+    };
+    form.set_kept(Vec::new());
+    assert_eq!(form.kept_here(), None);
+    assert_eq!(form.erasable(), []);
+    form.set_kept(vec![id.clone()]);
+    assert_eq!(form.erasable(), std::slice::from_ref(&id));
+    // Closed, what was noted is said, and can still be erased.
+    form.set_noted(Some(vec![id.clone()]));
+    assert!(form.offers_vault());
+    assert_eq!(form.erasable(), [id]);
+    let said = form.kept_note(Language::English).unwrap();
+    assert!(
+        said.contains("last opening") && said.contains("already") && said.contains("bob"),
+        "{said}"
+    );
+}
+
+/// A password kept for another account than the one connected with is said,
+/// and can be erased.
+#[test]
+fn a_password_of_another_account_is_not_left_unseen() {
+    let mut world = World::new();
+    let folder = world.folder("Lab");
+    let server = world.manual("web-lab", "lab.sgkterm.test", folder);
+    let mut form = world.form(BrowserAction::EditServer).unwrap();
+    let id = SecretId::Inventory {
+        place: format!("manual:{server}"),
+        account: "carol".to_owned(),
+    };
+    form.set_noted(Some(vec![id.clone()]));
+    assert_eq!(form.kept_here(), None);
+    assert_eq!(form.erasable(), [id]);
+    assert!(!form.holds_password());
+    let said = form.kept_note(Language::English).unwrap();
+    assert!(
+        said.contains("carol") && said.contains("it is not sent"),
+        "{said}"
+    );
+}
+
+/// Erasing is part of the edit: nothing is lost by giving the edit up.
+#[test]
+fn a_password_is_erased_only_once_the_form_is_saved() {
+    let mut world = World::new();
+    let folder = world.folder("Lab");
+    let server = world.manual("web-lab", "lab.sgkterm.test", folder);
+    let mut form = world.form(BrowserAction::EditServer).unwrap();
+    name_account(&mut form, "bob");
+    let id = SecretId::Inventory {
+        place: format!("manual:{server}"),
+        account: "bob".to_owned(),
+    };
+    form.set_noted(Some(vec![id.clone()]));
+    assert_eq!(form.own_settings(Page::Access), 1);
+    assert!(!form.writes_vault());
+    form.toggle_erase(&id);
+    assert!(form.will_erase(&id));
+    assert!(form.writes_vault());
+    assert_eq!(form.own_settings(Page::Access), 0);
+    let said = form.kept_note(Language::English).unwrap();
+    assert!(said.contains("on saving"), "{said}");
+    // Thought better of.
+    form.toggle_erase(&id);
+    assert!(!form.writes_vault());
+    form.toggle_erase(&id);
+    // Nothing is handed over until the form is applied.
+    assert!(form.passwords_to_erase().is_empty());
+    assert!(world.apply(&mut form), "{:?}", form.error);
+    assert_eq!(form.passwords_to_erase(), [id]);
+}
+
+/// A password typed counts as one set, as soon as it is.
+#[test]
+fn a_password_typed_marks_its_page() {
+    let mut world = World::new();
+    let folder = world.folder("Lab");
+    world.manual("web-lab", "lab.sgkterm.test", folder);
+    let mut form = world.form(BrowserAction::EditServer).unwrap();
+    assert_eq!(form.own_settings(Page::Access), 0);
+    let secret = form.fields.iter().position(|f| f.input.masked).unwrap();
+    form.focus(Target::Field(secret));
+    form.field_mut().unwrap().insert("open");
+    assert_eq!(form.own_settings(Page::Access), 1);
+}
+
+#[test]
+fn variables_are_inherited_one_by_one() {
+    let mut world = World::new();
+    let folder = world.folder("Lab");
+    world.manual("web-lab", "lab.sgkterm.test", folder);
+    let set = |world: &mut World, id, line: &str| {
+        let settings = ServerSettings {
+            env: Some(line.to_owned()),
+            ..ServerSettings::default()
+        };
+        world.organisation.set_folder_settings(id, settings)
+    };
+    set(&mut world, folder, "EDITOR=vim; LANG=C").unwrap();
+    let defaults = world.defaults();
+    let opening = sgkterm_core::ssh::destination("web-lab", "", "", &defaults).unwrap();
+    assert_eq!(
+        opening.env,
+        [
+            ("EDITOR".to_owned(), "vim".to_owned()),
+            ("LANG".to_owned(), "C".to_owned())
+        ]
+    );
+    for refused in ["1X=a", "NOVALUE", "A B=c", "=x"] {
+        assert!(set(&mut world, folder, refused).is_err(), "{refused}");
+    }
+}
+
+#[test]
+fn a_password_is_kept_for_a_folder_and_an_account() {
+    let mut world = World::new();
+    let folder = world.folder("Lab");
+    let server = world.manual("web-lab", "lab.sgkterm.test", folder);
+    let opening = sgkterm_core::ssh::destination("bob@web-lab", "", "", &world.defaults()).unwrap();
+    let places = [format!("manual:{server}"), format!("folder:{}", folder.0)];
+    let wanted: Vec<SecretId> = places
+        .into_iter()
+        .map(|place| SecretId::Inventory {
+            place,
+            account: "bob".to_owned(),
+        })
+        .collect();
+    assert_eq!(opening.route.last().unwrap().shared[..2], wanted[..]);
+
+    let mut browser = world.browser_in(Language::English);
+    let defaults = world.defaults();
+    let mut form = (0..6)
+        .find_map(|row| {
+            browser.select_row(row);
+            browser
+                .form(BrowserAction::EditFolder, Language::English, &defaults)
+                .filter(|form| form.fields.iter().any(|f| f.input.text() == "Lab"))
+        })
+        .unwrap();
+    name_account(&mut form, "bob");
+    form.show_page(Page::Access);
+    let typed = |form: &mut Dialog, rank: usize, text: &str| {
+        let secrets: Vec<usize> = (0..form.fields.len()).collect();
+        form.focus(Target::Field(secrets[rank]));
+        form.field_mut().unwrap().insert(text);
+    };
+    let password = form
+        .fields
+        .iter()
+        .position(|field| field.input.masked)
+        .unwrap();
+    assert!(!form.holds_password());
+    typed(&mut form, password, "open");
+    assert!(form.holds_password());
+    assert!(world.apply(&mut form), "{:?}", form.error);
+    assert_eq!(
+        form.password_to_keep(),
+        Some((wanted[1].clone(), Secret::from("open")))
+    );
 }

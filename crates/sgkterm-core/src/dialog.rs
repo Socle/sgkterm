@@ -12,7 +12,7 @@ use crate::{
     i18n::{Language, Text},
     inventory::DirectorySettings,
     openings::MANY,
-    panel::vault_rows,
+    panel::vault_row,
     recent::Destination,
     server_address::ServerAddress,
     ssh::{Answer, Hop, Question, Secret, printable},
@@ -24,6 +24,7 @@ use crate::{
 mod field;
 mod forms;
 mod kerberos;
+mod lists;
 mod pages;
 mod settings;
 mod snippets;
@@ -33,6 +34,7 @@ mod tunnels;
 
 pub use field::TextField;
 pub use kerberos::Written;
+pub use lists::RowList;
 pub use pages::Page;
 pub use table::{Table, TableRow};
 pub use tags::{Chip, Kept, TagInput, TagOrigin};
@@ -73,6 +75,20 @@ pub struct Inheritance {
     pub from: String,
     /// What else there is to know.
     pub note: Option<String>,
+}
+
+impl Field {
+    fn plain(label: String) -> Self {
+        Self {
+            label,
+            input: TextField::default(),
+            hint: None,
+            picks_folder: false,
+            picks_file: false,
+            inherited: None,
+            key: None,
+        }
+    }
 }
 
 /// A labelled choice among a few options.
@@ -155,6 +171,8 @@ impl Choice {
 /// What a button does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Role {
+    /// Opens the vault, to see what it keeps.
+    OpenVault,
     /// Goes on with what was typed, or trusts.
     Accept,
     /// Opens each server in a tab of its own.
@@ -278,6 +296,8 @@ pub enum Target {
     Choice(usize),
     /// A box, by its rank.
     Toggle(usize),
+    /// What adds a line to a list.
+    AddRow(RowList),
     /// A button, by its rank.
     Button(usize),
 }
@@ -406,10 +426,22 @@ pub struct Dialog {
     names: Vec<String>,
     /// The page shown, in a form that has several.
     page: Option<Page>,
+    /// The vault, in a question about a secret.
+    vault: Option<VaultState>,
     /// The page of what the last attempt refused.
     refused: std::cell::Cell<Option<Page>>,
     /// What a form changes.
     form: Option<forms::Form>,
+    /// What the folders above give each list asked one entry a line.
+    above: [Option<Inheritance>; 2],
+    /// Where a password kept by this form belongs.
+    kept_place: Option<String>,
+    /// The kept passwords to erase once the form is saved.
+    erasing: Vec<SecretId>,
+    /// What the vault holds, while it is open.
+    kept: Option<Vec<SecretId>>,
+    /// Whether the vault is closed, what is kept being only as noted.
+    vault_closed: bool,
     /// What a form says is inherited, for each folder that can be chosen.
     inheritance: Vec<forms::Hints>,
     /// The list of options open, if one is.
@@ -445,8 +477,14 @@ impl Dialog {
             focus: 0,
             names: Vec::new(),
             page: None,
+            vault: None,
             refused: std::cell::Cell::new(None),
             form: None,
+            above: [None, None],
+            kept_place: None,
+            erasing: Vec::new(),
+            kept: None,
+            vault_closed: true,
             inheritance: Vec::new(),
             list: None,
             recent: Vec::new(),
@@ -649,17 +687,9 @@ impl Dialog {
     }
 
     fn field(mut self, label: String, masked: bool) -> Self {
-        let mut input = TextField::default();
-        input.masked = masked;
-        self.fields.push(Field {
-            label,
-            input,
-            hint: None,
-            picks_folder: false,
-            picks_file: false,
-            inherited: None,
-            key: None,
-        });
+        let mut field = Field::plain(label);
+        field.input.masked = masked;
+        self.fields.push(field);
         self
     }
 
@@ -1374,11 +1404,17 @@ impl Dialog {
                 language,
                 &[(Text::Change, Role::Accept), (Text::Cancel, Role::Cancel)],
             );
-        let rows = vault_rows(language, std::slice::from_ref(id));
-        dialog.body.extend(
-            rows.into_iter()
-                .map(|row| format!("{} · {}", row.title, row.detail)),
-        );
+        // Which folder or server is not known here: the account says enough.
+        let row = vault_row(id, &|_| Some(String::new()));
+        let kind = row
+            .group
+            .map(|group| language.text(group.text()).to_owned());
+        let said: Vec<String> = [Some(row.title), Some(row.detail), kind]
+            .into_iter()
+            .flatten()
+            .filter(|part| !part.is_empty())
+            .collect();
+        dialog.body.push(said.join(" · "));
         dialog
     }
 
@@ -1601,19 +1637,21 @@ impl Dialog {
         }
     }
 
-    /// Offers what the vault can do about a secret being asked.
+    /// Offers what the vault can do about a secret being asked: keep it,
+    /// whether the vault is open yet or not, and give the one it holds.
     fn with_vault(mut self, language: Language, state: Option<VaultState>) -> Self {
+        let Some(state) = state else {
+            return self;
+        };
+        self.toggles = vec![Toggle {
+            label: language.text(Text::RememberSecret).to_owned(),
+            on: false,
+        }];
+        self.vault = Some(state);
         let offer = match state {
-            None => return self,
-            Some(VaultState::Open) => {
-                self.toggles = vec![Toggle {
-                    label: language.text(Text::RememberSecret).to_owned(),
-                    on: false,
-                }];
-                return self;
-            }
-            Some(VaultState::Locked) => Text::UnlockVault,
-            Some(VaultState::Absent) => Text::CreateVault,
+            VaultState::Open => return self,
+            VaultState::Locked => Text::UnlockVault,
+            VaultState::Absent => Text::CreateVault,
         };
         let button = Button {
             label: language.text(offer).to_owned(),
@@ -1623,6 +1661,15 @@ impl Dialog {
         self.buttons.insert(1.min(self.buttons.len()), button);
         // The focus stays where it was, counted among the buttons.
         self
+    }
+
+    /// Whether the vault has to be opened, or created, before this answer is
+    /// given: the secret is to be kept and the vault is not open.
+    pub fn needs_vault(&self, role: Role) -> bool {
+        role == Role::Accept
+            && matches!(self.kind, Kind::Secret | Kind::Interactive)
+            && self.vault.is_some_and(|state| state != VaultState::Open)
+            && self.ticked(0)
     }
 
     /// Puts a question of a session. Everything coming from outside is cleaned.
@@ -1661,6 +1708,40 @@ impl Dialog {
                     language.labelled(Text::FingerprintLabel, fingerprint),
                 ];
                 // Return alone must not trust an unknown server.
+                dialog.focus = 1;
+                dialog
+            }
+            Question::HostKeyChanged {
+                server,
+                algorithm,
+                fingerprint,
+                previous,
+                file,
+                line,
+            } => {
+                let mut dialog = Self::new(Kind::HostKey, language.text(Text::HostKeyChangedTitle))
+                    .buttons(
+                        language,
+                        &[
+                            (Text::ReplaceKey, Role::Accept),
+                            (Text::Refuse, Role::Cancel),
+                        ],
+                    );
+                dialog.body = vec![
+                    text(Text::HostKeyChangedExplanation),
+                    language.labelled(Text::ServerLabel, server),
+                ];
+                for recorded in previous {
+                    let line = language.labelled(Text::RecordedKeyLabel, recorded);
+                    dialog.body.push(line);
+                }
+                let place = format!("{}:{line}", file.display());
+                dialog.body.extend([
+                    language.labelled(Text::RecordedInLabel, &printable(&place)),
+                    language.labelled(Text::AlgorithmLabel, algorithm),
+                    language.labelled(Text::NewKeyLabel, fingerprint),
+                ]);
+                // Return alone must not replace a key.
                 dialog.focus = 1;
                 dialog
             }
@@ -1770,6 +1851,7 @@ impl Dialog {
             | Target::Area
             | Target::Choice(_)
             | Target::Toggle(_)
+            | Target::AddRow(_)
             | Target::Button(_) => false,
         }
     }
@@ -1975,6 +2057,7 @@ impl Dialog {
             | Target::Area
             | Target::Choice(_)
             | Target::Toggle(_)
+            | Target::AddRow(_)
             | Target::Button(_) => {
                 return None;
             }
@@ -2037,6 +2120,10 @@ impl Dialog {
                 .map(|button| button.role),
             Target::Toggle(rank) => {
                 self.toggle_option(rank);
+                None
+            }
+            Target::AddRow(list) => {
+                self.add_row(list);
                 None
             }
             Target::Field(field)
@@ -2106,7 +2193,8 @@ impl Dialog {
                 | Role::Beside
                 | Role::Diagnose
                 | Role::Licences
-                | Role::Apart,
+                | Role::Apart
+                | Role::OpenVault,
                 _,
             ) => Answer::Cancel,
             (Role::Accept, Kind::HostKey) => Answer::Accept,

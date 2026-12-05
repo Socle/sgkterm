@@ -54,7 +54,12 @@ SGKterm reads `~/.ssh/config` and never writes it.
 - SGKterm reads the known hosts files of OpenSSH.
 - Keys you accept are recorded in its own `known_hosts` file. It never writes to
   `~/.ssh`.
-- A server whose key changed is refused.
+- When a server presents another key than the recorded one, the window shows
+  both fingerprints and where the former is recorded. Nothing is sent meanwhile,
+  and Return alone refuses. *Replace the key* records the new one and sets the
+  former aside in the file of SGKterm; the files of `~/.ssh` are not changed, so
+  `ssh` keeps refusing until you update them. A revoked key, or one the directory
+  does not publish, cannot be replaced. A diagnosis only reports.
 
 ## Kerberos
 

@@ -7,6 +7,7 @@
 //! A session asks its questions, about a server key or a secret, as events; the
 //! interface answers them through [`Session::answer`](crate::session::Session::answer).
 
+use crate::vault::SecretId;
 use std::{fmt, path::PathBuf, time::Duration};
 
 use zeroize::Zeroizing;
@@ -126,6 +127,9 @@ pub struct Hop {
     pub alias: Option<String>,
     /// Options of the configuration file that apply but are not honoured.
     pub ignored: Vec<String>,
+    /// Passwords of the inventory to look for in the vault when the account on
+    /// this server has none of its own, the nearest first.
+    pub shared: Vec<SecretId>,
 }
 
 impl Hop {
@@ -149,6 +153,7 @@ impl Hop {
             keepalive_max: None,
             alias: None,
             ignored: Vec::new(),
+            shared: Vec::new(),
         }
     }
 
@@ -181,6 +186,9 @@ pub struct SshRequest {
     pub summary: bool,
     /// Lines typed in the shell as soon as it is open, in order.
     pub script: Vec<String>,
+    /// The variables the server is asked to set for the shell. It takes those
+    /// it accepts and says nothing of the others.
+    pub env: Vec<(String, String)>,
     /// Whether the shell is made to signal its commands, when the account has
     /// one that can.
     pub signal_commands: bool,
@@ -201,6 +209,7 @@ impl SshRequest {
             kept_passwords: PasswordTurns::default(),
             summary: false,
             script: Vec::new(),
+            env: Vec::new(),
             signal_commands: false,
             proxy: None,
         }
@@ -353,6 +362,22 @@ pub struct Prompt {
 /// What a session needs from the user.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Question {
+    /// Whether to replace the keys recorded for a server by the one it now
+    /// presents. Only [`Answer::Accept`] does.
+    HostKeyChanged {
+        /// The server.
+        server: String,
+        /// Algorithm of the presented key.
+        algorithm: String,
+        /// Its fingerprint.
+        fingerprint: String,
+        /// Fingerprints of the recorded keys.
+        previous: Vec<String>,
+        /// File holding the first of them.
+        file: PathBuf,
+        /// Its line.
+        line: usize,
+    },
     /// Whether to trust a server seen for the first time.
     HostKey {
         /// The server.
@@ -398,9 +423,35 @@ pub enum Question {
     },
 }
 
+impl Question {
+    /// Whether opening the vault is to be proposed as soon as it is asked: a
+    /// secret is wanted for the first time and the vault, closed, may hold it.
+    pub fn proposes_vault(&self) -> bool {
+        matches!(
+            self,
+            Self::Password {
+                retry: false,
+                vault: Some(VaultState::Locked),
+                ..
+            } | Self::Passphrase {
+                retry: false,
+                vault: Some(VaultState::Locked),
+                ..
+            } | Self::Interactive {
+                retry: false,
+                vault: Some(VaultState::Locked),
+                ..
+            }
+        )
+    }
+}
+
 /// The answer of the user to a [`Question`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Answer {
+    /// The vault was opened since the question: what it holds answers, sent
+    /// with the care any kept password is sent with.
+    VaultOpened,
     /// Trust the server key.
     Accept,
     /// A password or a passphrase.

@@ -131,6 +131,7 @@ impl Home {
             )
             .unwrap();
         SshRequest {
+            env: Vec::new(),
             signal_commands: false,
             route: vec![Hop::new("alice", address)],
             known_hosts,

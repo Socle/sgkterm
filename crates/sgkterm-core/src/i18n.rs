@@ -348,6 +348,22 @@ texts! {
         "Vérifiez cette empreinte auprès de l’administrateur du serveur avant de lui faire confiance.",
         "Compruebe esta huella con el administrador del servidor antes de confiar en él."
     ),
+    /// Title of the question about a server whose key changed.
+    HostKeyChangedTitle => ("The server key changed", "La clé du serveur a changé", "La clave del servidor ha cambiado"),
+    /// What that question means.
+    HostKeyChangedExplanation => (
+        "The server presents another key than the one recorded. It may have been reinstalled, or someone may be intercepting the connection. Replace the key only once its administrator confirms the new fingerprint.",
+        "Le serveur présente une autre clé que celle enregistrée. Il a pu être réinstallé, ou quelqu’un intercepte la connexion. Ne remplacez la clé qu’après confirmation de la nouvelle empreinte par son administrateur.",
+        "El servidor presenta una clave distinta de la registrada. Puede que se haya reinstalado, o que alguien esté interceptando la conexión. Sustituya la clave solo cuando su administrador confirme la nueva huella."
+    ),
+    /// Accepts the new key of a server in place of the recorded one.
+    ReplaceKey => ("Replace the key", "Remplacer la clé", "Sustituir la clave"),
+    /// Names a fingerprint recorded before.
+    RecordedKeyLabel => ("Recorded fingerprint", "Empreinte enregistrée", "Huella registrada"),
+    /// Names where a key is recorded.
+    RecordedInLabel => ("Recorded in", "Enregistrée dans", "Registrada en"),
+    /// Names the fingerprint now presented.
+    NewKeyLabel => ("New fingerprint", "Nouvelle empreinte", "Nueva huella"),
     /// Names the server of a key.
     ServerLabel => ("Server", "Serveur", "Servidor"),
     /// Names the algorithm of a key.
@@ -926,7 +942,13 @@ texts! {
     Inherited => ("Inherited", "Hérité", "Heredado"),
     /// Label of the setting lending the SSH agent to a server.
     AgentForwardingLabel => ("Agent forwarding", "Transfert d’agent", "Reenvío del agente"),
-    /// Whether a server asks to be confirmed before synchronized input.
+    /// What marking a server sensitive does.
+    SensitiveNote => (
+        "Asks before it takes part in what reaches several servers at once: synchronized input, snippets, a command on a folder or a tag.",
+        "Demande avant qu’il participe à ce qui touche plusieurs serveurs à la fois : saisie synchronisée, extraits, commande sur un dossier ou une étiquette.",
+        "Pide confirmación antes de que participe en lo que llega a varios servidores a la vez: escritura sincronizada, fragmentos, orden a una carpeta o etiqueta."
+    ),
+    /// Names the choice marking a server sensitive.
     SensitiveLabel => ("Sensitive server", "Serveur sensible", "Servidor sensible"),
     /// Menu holding the commands about panes.
     PaneMenu => ("Pane", "Panneau", "Panel"),
@@ -1616,12 +1638,56 @@ texts! {
     ),
     /// The button giving the kept password to the prompt that asks for it.
     FillButton => ("Fill", "Remplir", "Rellenar"),
-    /// The commands typed once the shell is open.
-    ScriptLabel => (
-        "Commands on opening (\"none\" cuts those above)",
-        "Commandes à l’ouverture (« none » coupe celles du dessus)",
-        "Comandos al abrir (\"none\" corta los de arriba)"
+    /// Names the part of a form that keeps a password.
+    KeptPasswordTitle => ("Kept password", "Mot de passe gardé", "Contraseña guardada"),
+    /// The vault is not open.
+    KeptUnknown => ("The vault is closed: it cannot say whether one is kept.", "Coffre fermé : impossible de dire si un mot de passe est gardé.", "Cofre cerrado: no se sabe si hay una contraseña guardada."),
+    /// What follows was noted when the vault was last open.
+    AsLastOpened => ("This is as of the last opening of the vault.", "D’après la dernière ouverture du coffre.", "Dato de la última apertura del cofre."),
+    /// Opens the vault from a form.
+    OpenVaultNow => ("Open the vault", "Ouvrir le coffre", "Abrir el cofre"),
+    /// Shown in the empty field of a password already kept.
+    KeptPlaceholder => ("Saved. Type to replace it.", "Enregistré. Saisir pour le remplacer.", "Guardada. Escriba para cambiarla."),
+    /// Forgets the password kept.
+    ForgetKept => ("Erase", "Effacer", "Borrar"),
+    /// Said of a password marked to be erased.
+    ErasedOnSave => ("It will be erased on saving.", "Il sera effacé à l’enregistrement.", "Se borrará al guardar."),
+    /// Takes back the erasing of a password.
+    KeepAfterAll => ("Do not erase", "Ne pas effacer", "No borrar"),
+    /// Shown in the empty search of the vault.
+    VaultSearch => ("Search account, server or folder", "Chercher compte, serveur ou dossier", "Buscar cuenta, servidor o carpeta"),
+    /// Heads the settings of the vault.
+    VaultSettings => ("Settings", "Réglages", "Ajustes"),
+    /// Whether Touch ID opens the vault.
+    TouchIdOpens => ("Open with Touch ID", "Ouvrir avec Touch ID", "Abrir con Touch ID"),
+    /// Said when a search finds nothing.
+    VaultNothingFound => ("Nothing found.", "Rien trouvé.", "No se encontró nada."),
+    /// The name of a variable.
+    VariableName => ("Name", "Nom", "Nombre"),
+    /// The value of a variable.
+    VariableValue => ("Value", "Valeur", "Valor"),
+    /// Adds a line to the variables.
+    AddVariable => ("+ Add a variable", "+ Ajouter une variable", "+ Añadir variable"),
+    /// Adds a command.
+    AddCommand => ("+ Add a command", "+ Ajouter une commande", "+ Añadir comando"),
+    /// Takes no variable.
+    NoVariables => ("No variables, not even those from above", "Aucune variable, même celles du dessus", "Ninguna variable, tampoco las de arriba"),
+    /// Runs no command.
+    NoCommands => ("No commands, not even those from above", "Aucune commande, même celles du dessus", "Ningún comando, tampoco los de arriba"),
+    /// Names the variables of a session.
+    EnvLabel => ("Variables", "Variables", "Variables"),
+    /// What the vault list says of a password of the inventory.
+    SharedKind => ("Password of the inventory", "Mot de passe de l’inventaire", "Contraseña del inventario"),
+    /// Names a password kept for a folder or a server.
+    SharedPasswordLabel => ("Password", "Mot de passe", "Contraseña"),
+    /// What keeping that password means.
+    SharedPasswordHint => (
+        "Kept in the vault for the account of the Connection tab, and sent only when connecting as it. Empty changes nothing.",
+        "Gardé dans le coffre pour le compte de l’onglet Connexion, et envoyé seulement quand on se connecte avec lui. Vide : rien ne change.",
+        "Se guarda en el cofre para la cuenta de la pestaña Conexión y solo se envía al conectar con ella. Vacío: no cambia nada."
     ),
+    /// Names the commands typed on opening.
+    ScriptLabel => ("Commands on opening", "Commandes à l’ouverture", "Comandos al abrir"),
     /// The proxy a session goes through.
     ProxyLabel => (
         "Proxy (socks5:// or http://, \"none\" cuts the one above)",
@@ -2446,6 +2512,33 @@ impl Language {
         )
     }
 
+    /// That the vault holds a password for this account.
+    pub fn kept_for(self, account: &str) -> String {
+        match self {
+            Self::English => format!("One is already kept for {account}."),
+            Self::French => format!("Un mot de passe est déjà gardé pour {account}."),
+            Self::Spanish => format!("Ya hay una guardada para {account}."),
+        }
+    }
+
+    /// That a password for another account would never be sent.
+    pub fn connects_as(self, user: &str) -> String {
+        match self {
+            Self::English => format!("This server connects as {user}: it is not sent."),
+            Self::French => format!("Ce serveur se connecte avec {user} : il n’est pas envoyé."),
+            Self::Spanish => format!("Este servidor conecta como {user}: no se envía."),
+        }
+    }
+
+    /// That it holds none.
+    pub fn none_kept_for(self, account: &str) -> String {
+        match self {
+            Self::English => format!("None is kept for {account}."),
+            Self::French => format!("Aucun mot de passe gardé pour {account}."),
+            Self::Spanish => format!("No hay ninguna guardada para {account}."),
+        }
+    }
+
     /// Says why the vault did not do what was asked.
     pub fn vault_error(self, error: &VaultError) -> String {
         let fixed = |english: &str, french: &str, spanish: &str| {
@@ -3184,6 +3277,7 @@ impl Language {
                 (false, printable(account))
             }
             SecretId::Passphrase(file) => (false, printable(&file.display().to_string())),
+            SecretId::Inventory { account, .. } => (false, printable(account)),
         };
         let which = match (self, anywhere) {
             (Self::English, false) => format!("The kept password of {account}"),
@@ -3867,6 +3961,46 @@ impl Language {
         )
     }
 
+    /// How many settings of a page are set there, not inherited.
+    pub fn set_here(self, count: usize) -> String {
+        let one = count == 1;
+        self.choose(
+            format!("{count} setting{} set here", if one { "" } else { "s" }),
+            format!(
+                "{count} réglage{} défini{} ici",
+                if count < 2 { "" } else { "s" },
+                if count < 2 { "" } else { "s" }
+            ),
+            format!(
+                "{count} ajuste{} propio{}",
+                if one { "" } else { "s" },
+                if one { "" } else { "s" }
+            ),
+        )
+    }
+
+    /// Erases the password of one account among several.
+    pub fn erase_for(self, account: &str) -> String {
+        self.choose(
+            format!("Erase that of {account}"),
+            format!("Effacer celui de {account}"),
+            format!("Borrar la de {account}"),
+        )
+    }
+
+    /// How many passwords the open vault holds.
+    pub fn vault_holds(self, count: usize) -> String {
+        let one = count == 1;
+        self.choose(
+            format!("open · {count} password{}", if one { "" } else { "s" }),
+            format!(
+                "ouvert · {count} mot{0} de passe",
+                if count < 2 { "" } else { "s" }
+            ),
+            format!("abierto · {count} contraseña{}", if one { "" } else { "s" }),
+        )
+    }
+
     /// How many tabs a workspace opens.
     pub fn tab_count(self, count: usize) -> String {
         let one = count == 1;
@@ -4287,13 +4421,71 @@ impl Language {
         asked
     }
 
-    /// Asks before removing a folder.
-    pub fn delete_folder(self, folder: &str, into: &str) -> String {
-        let (folder, into) = (printable(folder), printable(into));
+    /// Asks before removing a folder; `into` is where its folders go, if it
+    /// holds any.
+    pub fn delete_folder(self, folder: &str, into: Option<&str>) -> String {
+        let folder = printable(folder);
+        let asked = self.choose(
+            format!("Delete the folder {folder}?"),
+            format!("Supprimer le dossier {folder} ?"),
+            format!("¿Eliminar la carpeta {folder}?"),
+        );
+        let Some(into) = into.map(printable) else {
+            return asked;
+        };
+        let moved = self.choose(
+            format!("Its folders move to {into}, with what they hold."),
+            format!("Ses dossiers passent dans {into}, avec leur contenu."),
+            format!("Sus carpetas pasan a {into}, con su contenido."),
+        );
+        format!("{asked} {moved}")
+    }
+
+    /// An option moving what a removed folder held.
+    pub fn move_to(self, folder: &str) -> String {
+        let folder = printable(folder);
         self.choose(
-            format!("Delete the folder {folder}? What it holds moves to {into}."),
-            format!("Supprimer le dossier {folder} ? Son contenu passe dans {into}."),
-            format!("¿Eliminar la carpeta {folder}? Su contenido pasa a {into}."),
+            format!("Move to {folder}"),
+            format!("Passer dans {folder}"),
+            format!("Pasar a {folder}"),
+        )
+    }
+
+    /// What is chosen for the servers added by hand a folder holds.
+    pub fn held_servers(self, count: usize) -> String {
+        self.choose(
+            format!("Its servers ({count})"),
+            format!("Ses serveurs ({count})"),
+            format!("Sus servidores ({count})"),
+        )
+    }
+
+    /// Says what becomes of the servers of the directory a folder holds.
+    pub fn discovered_wait(self, count: usize) -> String {
+        self.choose(
+            format!("Servers of the directory ({count}) return to Unsorted."),
+            format!("Les serveurs de l’annuaire ({count}) retournent dans À classer."),
+            format!("Los servidores del directorio ({count}) vuelven a Por clasificar."),
+        )
+    }
+
+    /// What is chosen for the filing rules into a removed folder.
+    pub fn held_rules(self, rules: &str) -> String {
+        let rules = printable(rules);
+        self.choose(
+            format!("Filing rules: {rules}"),
+            format!("Règles de classement : {rules}"),
+            format!("Reglas de clasificación: {rules}"),
+        )
+    }
+
+    /// Says that the filing rules into a removed folder go with it.
+    pub fn rules_removed(self, rules: &str) -> String {
+        let rules = printable(rules);
+        self.choose(
+            format!("Its filing rules are removed too: {rules}"),
+            format!("Ses règles de classement sont supprimées aussi : {rules}"),
+            format!("Sus reglas de clasificación se eliminan también: {rules}"),
         )
     }
 
@@ -4662,10 +4854,15 @@ impl Language {
                 "Le fichier de clé n’est pas un chemin.",
                 "El archivo de clave no es una ruta.",
             ),
+            OrganisationError::BadVariables => said(
+                "A variable needs a name of letters, digits and _, and a value without a semicolon.",
+                "Une variable demande un nom fait de lettres, chiffres et _, et une valeur sans point-virgule.",
+                "Una variable necesita un nombre de letras, cifras y _, y un valor sin punto y coma.",
+            ),
             OrganisationError::BadScript => said(
-                "The commands typed on opening may not hold a line break or a control character.",
-                "Les commandes à l’ouverture ne peuvent contenir ni saut de ligne ni caractère de contrôle.",
-                "Los comandos de apertura no pueden contener saltos de línea ni caracteres de control.",
+                "A command typed on opening may not hold a control character.",
+                "Une commande à l’ouverture ne peut contenir de caractère de contrôle.",
+                "Un comando de apertura no puede contener caracteres de control.",
             ),
             OrganisationError::BadProxy(why) => quoted(
                 why,

@@ -64,11 +64,17 @@ impl fmt::Display for KnownHostsError {
 
 impl std::error::Error for KnownHostsError {}
 
+/// Starts a line of the file of SGKterm setting aside a key the user replaced,
+/// wherever it is recorded. OpenSSH reads it as a comment.
+const REPLACED: &str = "# sgkterm-replaced ";
+
 /// A line naming the server.
 struct Entry {
     file: PathBuf,
     line: usize,
     revoked: bool,
+    /// The kind of the key and the key, as written.
+    written: String,
     /// Absent when the key cannot be understood.
     key: Option<PublicKey>,
 }
@@ -102,6 +108,12 @@ impl KnownHosts {
     fn entries(&self, host: &str, port: u16) -> Result<Vec<Entry>, KnownHostsError> {
         let name = name(host, port);
         let mut entries = Vec::new();
+        let replaced: Vec<String> = fs::read_to_string(&self.write)
+            .unwrap_or_default()
+            .lines()
+            .filter_map(|line| line.strip_prefix(REPLACED)?.strip_prefix(&name))
+            .filter_map(|rest| rest.strip_prefix(' ').map(str::to_owned))
+            .collect();
         for file in self.read.iter().chain([&self.write]) {
             let content = match fs::read(file) {
                 Ok(content) => content,
@@ -114,8 +126,13 @@ impl KnownHosts {
                 }
             };
             for (index, line) in String::from_utf8_lossy(&content).lines().enumerate() {
-                if let Some((revoked, key)) = parse(line, &name) {
+                if let Some((revoked, written, key)) = parse(line, &name) {
+                    // A revocation is never set aside.
+                    if !revoked && replaced.contains(&written) {
+                        continue;
+                    }
                     entries.push(Entry {
+                        written,
                         file: file.clone(),
                         line: index + 1,
                         revoked,
@@ -175,6 +192,52 @@ impl KnownHosts {
         Ok(algorithms)
     }
 
+    /// The keys recorded for a server, revoked ones apart.
+    pub fn recorded(&self, host: &str, port: u16) -> Result<Vec<PublicKey>, KnownHostsError> {
+        let entries = self.entries(host, port)?.into_iter();
+        Ok(entries
+            .filter(|entry| !entry.revoked)
+            .filter_map(|entry| entry.key)
+            .collect())
+    }
+
+    /// Records the key of a server in place of those it had. They are set aside
+    /// in the file of SGKterm: the files of OpenSSH are left as they are.
+    pub fn replace(&self, host: &str, port: u16, key: &PublicKey) -> Result<(), KnownHostsError> {
+        let failed = |source| KnownHostsError {
+            file: self.write.clone(),
+            source,
+        };
+        let name = name(host, port);
+        let bare = PublicKey::new(key.key_data().clone(), "");
+        let new = bare
+            .to_openssh()
+            .map_err(io::Error::other)
+            .map_err(failed)?;
+        let former = self.entries(host, port)?;
+        let content = match fs::read_to_string(&self.write) {
+            Ok(content) => content,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => String::new(),
+            Err(error) => return Err(failed(error)),
+        };
+        // The new key may be one set aside before.
+        let revived = format!("{REPLACED}{name} {new}");
+        let mut lines: Vec<String> = content
+            .lines()
+            .filter(|line| *line != revived)
+            .map(str::to_owned)
+            .collect();
+        for entry in former {
+            let line = format!("{REPLACED}{name} {}", entry.written);
+            if !entry.revoked && entry.written != new && !lines.contains(&line) {
+                lines.push(line);
+            }
+        }
+        lines.push(format!("{name} {new}"));
+        lines.push(String::new());
+        rewrite(&self.write, &lines.join("\n")).map_err(failed)
+    }
+
     /// Records the key of a server in the file of SGKterm.
     pub fn record(&self, host: &str, port: u16, key: &PublicKey) -> Result<(), KnownHostsError> {
         let bare = PublicKey::new(key.key_data().clone(), "");
@@ -206,8 +269,21 @@ fn append(file: &Path, line: &str) -> io::Result<()> {
     file.write_all(line.as_bytes())
 }
 
-/// Reads a line naming the server: whether it revokes, and its key.
-fn parse(line: &str, name: &str) -> Option<(bool, Option<PublicKey>)> {
+/// Puts a whole new content in a file readable by its owner only, which is
+/// never seen half written.
+fn rewrite(file: &Path, content: &str) -> io::Result<()> {
+    let unfinished = file.with_extension("new");
+    match fs::remove_file(&unfinished) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+        _ => {}
+    }
+    append(&unfinished, content)?;
+    fs::rename(&unfinished, file)
+}
+
+/// Reads a line naming the server: whether it revokes, and its key, as written
+/// and as understood.
+fn parse(line: &str, name: &str) -> Option<(bool, String, Option<PublicKey>)> {
     let mut words = line.split_whitespace();
     let mut first = words.next()?;
     if first.starts_with('#') {
@@ -226,8 +302,9 @@ fn parse(line: &str, name: &str) -> Option<(bool, Option<PublicKey>)> {
         return None;
     }
     let (kind, encoded) = (words.next()?, words.next()?);
-    let key = PublicKey::from_openssh(&format!("{kind} {encoded}")).ok();
-    Some((revoked, key))
+    let written = format!("{kind} {encoded}");
+    let key = PublicKey::from_openssh(&written).ok();
+    Some((revoked, written, key))
 }
 
 /// Whether the first field of a line designates a server.

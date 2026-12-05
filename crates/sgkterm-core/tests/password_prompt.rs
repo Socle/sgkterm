@@ -87,6 +87,28 @@ fn sudo_tries_the_password_of_the_server_then_that_of_the_user_anywhere() {
     );
 }
 
+/// The password of the server, or of one of its folders, serves `sudo` too:
+/// after the one of the account on this server, before the one used anywhere.
+#[test]
+fn sudo_takes_the_password_of_the_server_or_of_its_folders() {
+    let mut hop = Hop::new("alice", "web.example.test:22".parse().unwrap());
+    let held = |place: &str| SecretId::Inventory {
+        place: place.to_owned(),
+        account: "alice".to_owned(),
+    };
+    hop.shared = vec![held("manual:1"), held("folder:2")];
+    assert_eq!(
+        secret_ids(Asker::Sudo, &hop),
+        [
+            SecretId::Password(hop.account()),
+            held("manual:1"),
+            held("folder:2"),
+            SecretId::Sudo("alice".to_owned())
+        ]
+    );
+    assert_eq!(secret_ids(Asker::Su, &hop).len(), 1);
+}
+
 #[test]
 fn su_only_takes_the_password_of_root_at_the_server() {
     let hop = Hop::new("alice", "web.example.test:22".parse().unwrap());

@@ -43,6 +43,10 @@ asks whether to [group them as panes or open one tab each](#opening-several-serv
 
 ## Folders and tags
 
+- Deleting a folder moves the folders in it up, with what they hold. Its own
+  servers return to **Unsorted**; those you added can be removed instead. The
+  [filing rules](#filing-rules) into it can be moved up or removed.
+
 - A server is in one folder, or at the top.
 - Servers you add are **manual**.
 - Servers of the directory arrive in **Unsorted**. They can be filed, tagged and
@@ -101,8 +105,9 @@ All are off unless set.
 
 | Setting | Effect |
 |---|---|
-| Commands on opening | Typed in the shell when it opens, from the top folder down to the server; `none` cuts those above |
+| Commands on opening | Typed in the shell when it opens, one command a line (*+ Add a command*, *✕* to take one off), from the top folder down to the server. *No commands, not even those from above* cuts them all |
 | Offer the kept password to `sudo` and `su` | Offered in a banner under the terminal at their prompt and no other; sent only on ⌘↩ (Ctrl+↩) or a click. The vault panel can turn it on everywhere; a folder or server set to *No* stays off |
+| Variables | A name and a value a line, asked of the server with SSH `env` requests. The server sets only those its `AcceptEnv` allows and says nothing of the others. Added from the top folder down, a nearer value replacing the same name; *No variables, not even those from above* takes none. A value cannot hold a semicolon. Not for secrets: they are stored as written |
 | Resume in `tmux` | Reopening the server joins its `tmux` session again |
 | Record the session | Output only, as text or as a replayable asciicast, in files only you can read. It may hold secrets |
 | Proxy | `socks5://` or `http://`; its password is kept in the vault, never in the address |

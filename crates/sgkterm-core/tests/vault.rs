@@ -12,7 +12,7 @@ use std::{
 
 use sgkterm_core::{
     i18n::Language,
-    panel::vault_rows,
+    panel::{VaultGroup, vault_list},
     ssh::Secret,
     vault::{AutoLock, Cost, SecretId, SharedVault, Vault, VaultError, VaultState},
 };
@@ -135,9 +135,9 @@ fn a_kerberos_password_is_kept_apart_from_that_of_a_server() {
     assert_eq!(again.secret(&realm), Some(Secret::from("of the realm")));
     assert_eq!(again.secret(&server), Some(Secret::from("of the server")));
     for language in Language::ALL {
-        let rows = vault_rows(language, &again.entries());
+        let (_, rows) = vault_list(language, &again.entries(), |_| None, "");
         assert_eq!(rows.len(), 2);
-        assert_ne!(rows[0].detail, rows[1].detail);
+        assert_ne!(rows[0].group, rows[1].group);
     }
 }
 
@@ -153,9 +153,10 @@ fn a_sudo_password_of_a_user_survives_and_is_listed_as_such() {
     again.unlock(&master()).unwrap();
     assert_eq!(again.secret(&sudo), Some(Secret::from("for sudo")));
     for language in Language::ALL {
-        let rows = vault_rows(language, &again.entries());
+        let (_, rows) = vault_list(language, &again.entries(), |_| None, "");
         assert_eq!(rows[0].title, "alice");
-        assert!(rows[0].detail.contains("sudo"), "{}", rows[0].detail);
+        assert_eq!(rows[0].group, Some(VaultGroup::Sudo));
+        assert!(language.text(VaultGroup::Sudo.text()).contains("sudo"));
     }
 }
 
@@ -265,9 +266,12 @@ fn only_its_owner_reads_the_file() {
     vault.remember(account(), &Secret::from("x")).unwrap();
     let mode = fs::metadata(home.file()).unwrap().permissions().mode();
     assert_eq!(mode & 0o777, 0o600);
-    // Nothing is left beside it.
+    // Beside it stands only what it notes, as private.
+    let note = home.file().with_extension("places.toml");
+    let mode = fs::metadata(note).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o600);
     let files = fs::read_dir(home.file().parent().unwrap()).unwrap().count();
-    assert_eq!(files, 1);
+    assert_eq!(files, 2);
 }
 
 #[test]
@@ -733,8 +737,9 @@ fn only_one_former_vault_is_kept() {
     vault
         .replace(&Secret::from("a third password"), LIGHT)
         .unwrap();
+    // The vault, the one former vault and the note.
     let files = fs::read_dir(home.file().parent().unwrap()).unwrap().count();
-    assert_eq!(files, 2);
+    assert_eq!(files, 3);
     let mut old = Vault::new(former(&home));
     assert_eq!(old.unlock(&master()), Err(VaultError::WrongPassword));
     old.unlock(&other_master()).unwrap();
@@ -782,4 +787,30 @@ fn nothing_is_replaced_unless_the_new_vault_can_be_made() {
         assert_eq!(fs::read_to_string(home.file()).unwrap(), before);
         fs::remove_dir(&blocking).unwrap();
     }
+}
+
+/// A closed vault still says which folders and servers have a password, never
+/// the password itself, and only while nothing else changed the vault.
+#[test]
+fn a_closed_vault_says_where_a_password_is_kept() {
+    let home = Home::new();
+    assert_eq!(home.vault().noted(), Some(Vec::new()));
+    let mut vault = home.created();
+    let id = SecretId::Inventory {
+        place: "folder:3".to_owned(),
+        account: "alice".to_owned(),
+    };
+    vault.remember(id.clone(), &Secret::from("sesame")).unwrap();
+    vault.remember(account(), &Secret::from("other")).unwrap();
+    vault.lock();
+    assert_eq!(home.vault().noted(), Some(vec![id]));
+    let note = home.file().with_extension("places.toml");
+    let written = fs::read_to_string(&note).unwrap();
+    assert!(!written.contains("sesame") && !written.contains("server.sgkterm.test"));
+
+    // Rewritten by another hand, the vault may hold something else.
+    let later = SystemTime::now() + Duration::from_secs(60);
+    let file = fs::File::options().write(true).open(home.file()).unwrap();
+    file.set_modified(later).unwrap();
+    assert_eq!(home.vault().noted(), None);
 }

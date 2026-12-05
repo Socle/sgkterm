@@ -303,6 +303,9 @@ struct Found {
     /// The key accepted for this connection, which rekeying must keep.
     key: Option<PublicKey>,
     unknown: bool,
+    /// Another key than those recorded: what is asked about it, and the error
+    /// if they are kept.
+    changed: Option<(Question, SshError)>,
     refusal: Option<SshError>,
 }
 
@@ -367,12 +370,25 @@ impl client::Handler for Verifier {
                 found.unknown = true;
                 None
             }
-            Ok(HostKeyVerdict::Changed { file, line }) => Some(SshError::HostKeyChanged {
-                server,
-                file,
-                line,
-                fingerprint: fingerprint(key),
-            }),
+            Ok(HostKeyVerdict::Changed { file, line }) => {
+                let previous = known_hosts.recorded(host, port).unwrap_or_default();
+                let question = Question::HostKeyChanged {
+                    server: server.clone(),
+                    algorithm: key.algorithm().to_string(),
+                    fingerprint: fingerprint(key),
+                    previous: previous.iter().map(fingerprint).collect(),
+                    file: file.clone(),
+                    line,
+                };
+                let error = SshError::HostKeyChanged {
+                    server,
+                    file,
+                    line,
+                    fingerprint: fingerprint(key),
+                };
+                found.changed = Some((question, error));
+                None
+            }
             Ok(HostKeyVerdict::Revoked { file, line }) => {
                 Some(SshError::HostKeyRevoked { server, file, line })
             }
@@ -606,13 +622,14 @@ where
         .map_err(|_| SshError::TimedOut {
             server: server.clone(),
         })?;
-    let (unknown, trusted) = {
+    let (unknown, changed, trusted) = {
         let mut found = found.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(refusal) = found.refusal.take() {
             return Err(refusal);
         }
         (
             found.unknown.then(|| found.key.clone()).flatten(),
+            found.changed.take(),
             found.key.clone(),
         )
     };
@@ -621,6 +638,7 @@ where
         reason: error.to_string(),
     })?;
     let unknown_before = unknown.is_some();
+    let changed_before = changed.is_some();
     if let Some(key) = unknown {
         let question = Question::HostKey {
             server: server.clone(),
@@ -637,8 +655,22 @@ where
                 reason: error.to_string(),
             })?;
     }
+    // Nothing was sent yet. A diagnosis only reports: it changes nothing.
+    if let Some((question, kept)) = changed {
+        if asker.traced() || !matches!(asker.ask(question).await, Ok(Answer::Accept)) {
+            return Err(kept);
+        }
+        if let Some(key) = &trusted {
+            let (known_hosts, host, port) = known(request, hop);
+            known_hosts
+                .replace(host, port, key)
+                .map_err(|error| SshError::KnownHosts {
+                    reason: error.to_string(),
+                })?;
+        }
+    }
     if let Some(key) = trusted {
-        let source = if unknown_before {
+        let source = if unknown_before || changed_before {
             KeySource::Accepted
         } else if directory_keys(hop).is_empty() {
             KeySource::Recorded
@@ -673,6 +705,7 @@ async fn run(
     let apart = Apart {
         summary: request.summary,
         script: request.script.clone(),
+        env: request.env.clone(),
         signals: request.signal_commands,
         delay: delay(&request, hop).min(APART_DELAY),
     };
@@ -836,7 +869,7 @@ async fn through_proxy(
                     remember = Some(password.clone());
                     Some(password)
                 }
-                Answer::UseVault => {
+                Answer::UseVault | Answer::VaultOpened => {
                     known = kept();
                     continue;
                 }
@@ -902,6 +935,8 @@ struct Apart {
     summary: bool,
     /// The lines typed in the shell once it is open.
     script: Vec<String>,
+    /// The variables asked of the server for the shell.
+    env: Vec<(String, String)>,
     /// Whether the shell is made to signal its commands.
     signals: bool,
     delay: Duration,
@@ -1072,6 +1107,10 @@ async fn shell(
             None => Progress::NoAgentToLend { server },
         };
         asker.tell(SessionEvent::Progress(step)).await?;
+    }
+    for (name, value) in &apart.env {
+        let (name, value) = (name.as_str(), value.as_str());
+        channel.set_env(false, name, value).await.map_err(lost)?;
     }
     channel.request_shell(true).await.map_err(lost)?;
     asker

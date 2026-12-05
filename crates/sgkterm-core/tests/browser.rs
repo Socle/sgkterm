@@ -17,6 +17,7 @@ use sgkterm_core::{
     dialog::{Dialog, Role, Target},
     discovery::{Access, DiscoveredServer, Discovery, Gap},
     i18n::{Language, Text},
+    inventory::Criterion,
     inventory::{
         AlertColour, AlertLabel, Catalog, FolderId, Group, Inventory, Jump, MethodGroup, NewServer,
         Organisation, ServerId, ServerSettings,
@@ -660,6 +661,7 @@ fn a_new_server_goes_into_the_folder_shown() {
             forward_agent: None,
             summary: None,
             script: None,
+            env: None,
             fill_passwords: None,
             resume: None,
             record: None,
@@ -693,6 +695,7 @@ fn a_form_left_as_it_is_changes_nothing() {
         forward_agent: Some(true),
         summary: Some(true),
         script: Some("cd /srv".to_owned()),
+        env: None,
         fill_passwords: Some(true),
         resume: None,
         record: None,
@@ -985,8 +988,41 @@ fn deleting_asks_first_and_return_does_not_confirm() {
     assert_eq!(world.organisation.folders().count(), 0);
     assert_eq!(
         world.organisation.servers().next().unwrap().folder,
-        FolderId::ROOT
+        FolderId::UNSORTED
     );
+}
+
+/// What a removed folder held is chosen in the box that asks, and nothing is
+/// removed with it unless said.
+#[test]
+fn removing_a_folder_offers_to_remove_its_servers_and_rules() {
+    let mut world = World::new();
+    let top = world.folder(FolderId::ROOT, "top");
+    let web = world.folder(top, "web");
+    world.server("alpha", web);
+    world
+        .organisation
+        .add_rule(Criterion::Name("web*".to_owned()), web)
+        .unwrap();
+    let mut browser = world.browser();
+    browser.open_group_menu(Group::Folder(web));
+    let mut form = world.form(&browser, BrowserAction::DeleteFolder);
+    assert_eq!(form.submit(), Some(Role::Cancel));
+    assert_eq!(form.choices.len(), 2);
+    assert!(form.choices.iter().all(|choice| choice.chosen == 0));
+    assert!(form.choices[1].label.contains("web*"));
+
+    let before = world.organisation.clone();
+    assert!(world.apply(&mut form));
+    assert_eq!(world.organisation.rules()[0].folder, top);
+
+    world.organisation = before;
+    let mut form = world.form(&browser, BrowserAction::DeleteFolder);
+    form.cycle_choice(0, true);
+    form.cycle_choice(1, true);
+    assert!(world.apply(&mut form));
+    assert_eq!(world.organisation.servers().count(), 0);
+    assert!(world.organisation.rules().is_empty());
 }
 
 #[test]
@@ -1890,6 +1926,7 @@ fn a_folder_shown_or_a_group_pointed_at_offers_to_open_all_it_holds() {
     // A right click on a folder offers it wherever one is.
     browser.select_row(0);
     browser.open_group_menu(Group::Folder(web));
+    assert_eq!(browser.pointed(), Some(&Group::Folder(web)));
     let menu = browser.menu();
     assert_eq!(menu.len(), 5);
     assert_eq!(menu[0].action, BrowserAction::OpenAll);
@@ -1906,6 +1943,36 @@ fn a_folder_shown_or_a_group_pointed_at_offers_to_open_all_it_holds() {
             .all(|button| button.action != BrowserAction::OpenAll)
     );
     assert_eq!(browser.group(), None);
+}
+
+/// As on a server, a right click chooses: the card of the folder takes the
+/// choice, and the server chosen until then loses it.
+#[test]
+fn a_right_click_on_the_card_of_a_folder_chooses_it() {
+    let mut world = World::new();
+    let web = world.folder(FolderId::ROOT, "web");
+    world.server("a", FolderId::ROOT);
+    world.server("b", web);
+    let mut browser = world.browser();
+    browser.click_line(0);
+    assert!(browser.server_chosen());
+    assert!(browser.sheet().is_some());
+    let rank = browser
+        .tiles()
+        .iter()
+        .position(|tile| tile.kind == TileKind::Folder(web))
+        .unwrap();
+    let scope = browser.scope();
+    browser.choose_tile(rank);
+    browser.open_group_menu(Group::Folder(web));
+    browser.close_menu();
+    // Nothing is opened, and the choice stays once the menu is gone.
+    assert_eq!(browser.scope(), scope);
+    assert_eq!((browser.zone(), browser.tile_cursor()), (Zone::Tiles, rank));
+    assert!(!browser.server_chosen());
+    assert!(browser.sheet().is_none());
+    browser.click_line(0);
+    assert!(browser.server_chosen());
 }
 
 #[test]
