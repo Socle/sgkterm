@@ -58,7 +58,6 @@ impl Page {
                 Some(Key::Delegation),
                 Some(Key::ForwardAgent),
                 Some(Key::Fill),
-                Some(Key::SecretAccount),
                 Some(Key::Secret),
             ],
             Self::Session => &[
@@ -79,7 +78,6 @@ fn inheritable(key: Key) -> bool {
         Key::Name
             | Key::Address
             | Key::Folder
-            | Key::SecretAccount
             | Key::Secret
             | Key::EnvName
             | Key::EnvValue

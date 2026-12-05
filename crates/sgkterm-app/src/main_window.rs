@@ -977,6 +977,7 @@ impl MainWindow {
                     let (vault, state) = (secrets.vault.clone(), secrets.state());
                     waiting.update(cx, |view, cx| {
                         tell_kept(&mut view.dialog, &vault, state);
+                        view.vault_answered(cx);
                         cx.notify();
                     });
                     main.show(Overlay::Form(waiting.clone()), window, cx);

@@ -188,20 +188,13 @@ impl Dialog {
         self.fields.iter().any(|f| f.key == Some(Key::Secret))
     }
 
-    /// Whether the field is the account of the password to keep.
-    pub fn names_account(&self, field: usize) -> bool {
-        self.fields.get(field).and_then(|f| f.key) == Some(Key::SecretAccount)
-    }
-
-    /// The account a password typed would be for.
+    /// The account a password typed would be for: the one the form connects
+    /// with, set here or inherited.
     pub fn account_here(&self) -> Option<String> {
-        let held = |key| {
-            let field = self.fields.iter().find(|f| f.key == Some(key))?;
-            let typed = Some(field.input.text().trim()).filter(|text| !text.is_empty());
-            typed.or_else(|| field.inherited.as_ref().map(|held| held.value.as_str()))
-        };
-        held(Key::SecretAccount)
-            .or_else(|| held(Key::User))
+        let field = self.fields.iter().find(|f| f.key == Some(Key::User))?;
+        let typed = Some(field.input.text().trim()).filter(|text| !text.is_empty());
+        typed
+            .or_else(|| field.inherited.as_ref().map(|held| held.value.as_str()))
             .filter(|user| {
                 !user.contains(|c: char| c == '@' || c.is_whitespace() || c.is_control())
             })
@@ -212,7 +205,6 @@ impl Dialog {
     pub fn set_kept(&mut self, entries: Vec<SecretId>) {
         self.kept = Some(entries);
         self.vault_closed = false;
-        self.show_kept_account();
     }
 
     /// Tells the form the vault is closed, with what was last noted of it, if
@@ -220,7 +212,6 @@ impl Dialog {
     pub fn set_noted(&mut self, noted: Option<Vec<SecretId>>) {
         self.kept = noted;
         self.vault_closed = true;
-        self.show_kept_account();
     }
 
     /// The accounts that have a password for what the form edits.
@@ -238,25 +229,6 @@ impl Dialog {
         accounts.collect()
     }
 
-    /// Writes the account a password is kept for, when the one the form would
-    /// otherwise speak of has none: what was saved is seen again.
-    fn show_kept_account(&mut self) {
-        let here = self.account_here();
-        let accounts = self.kept_accounts();
-        let covered = here.is_some_and(|here| accounts.contains(&here.as_str()));
-        let Some(account) = accounts.first().filter(|_| !covered) else {
-            return;
-        };
-        let account = (*account).to_owned();
-        let field = self
-            .fields
-            .iter_mut()
-            .find(|f| f.key == Some(Key::SecretAccount));
-        if let Some(field) = field.filter(|f| f.input.text().is_empty()) {
-            field.input.preset(&account);
-        }
-    }
-
     /// Whether opening the vault would say more of the password kept.
     pub fn offers_vault(&self) -> bool {
         self.kept_place.is_some() && self.vault_closed
@@ -272,9 +244,17 @@ impl Dialog {
         self.kept.as_ref()?.contains(&id).then_some(id)
     }
 
-    /// The password that can be forgotten now.
-    pub fn forgettable(&self) -> Option<SecretId> {
-        self.kept_here().filter(|_| !self.vault_closed)
+    /// The passwords kept for what the form edits, whatever the account: each
+    /// can be erased, once the vault is open.
+    pub fn erasable(&self) -> Vec<SecretId> {
+        let place = self.kept_place.clone().unwrap_or_default();
+        self.kept_accounts()
+            .into_iter()
+            .map(|account| SecretId::Inventory {
+                place: place.clone(),
+                account: account.to_owned(),
+            })
+            .collect()
     }
 
     /// What there is to say of the password already kept.
@@ -286,9 +266,9 @@ impl Dialog {
         let accounts = self.kept_accounts().join(", ");
         let said = match self.account_here() {
             Some(account) if self.kept_here().is_some() => language.kept_for(&account),
+            _ if !accounts.is_empty() => language.kept_for(&accounts),
             Some(account) => language.none_kept_for(&account),
-            None if accounts.is_empty() => return None,
-            None => language.kept_for(&accounts),
+            None => return None,
         };
         let said = if self.vault_closed {
             format!("{said} {}", language.text(Text::AsLastOpened))
@@ -308,9 +288,8 @@ impl Dialog {
         if !matches!(self.form, Some(Form::Server { .. })) {
             return None;
         }
-        let field = self.fields.iter().find(|f| f.key == Some(Key::User))?;
-        let typed = Some(field.input.text().trim()).filter(|text| !text.is_empty());
-        let user = typed.or_else(|| field.inherited.as_ref().map(|held| held.value.as_str()))?;
-        (self.account_here()? != user).then(|| user.to_owned())
+        let user = self.account_here()?;
+        let other = !self.kept_accounts().is_empty() && self.kept_here().is_none();
+        other.then_some(user)
     }
 }

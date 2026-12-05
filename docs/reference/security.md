@@ -32,12 +32,13 @@ over and lists the keys of `~/.ssh`. Its file is `vault.toml`, next to
   on any server that has none of its own, never used to log in.
 
 **Passwords of a folder or a server.** The *Access* tab of their window keeps a
-password for one account name, in the vault. It answers the password prompt of
+password in the vault, for the account named on the *Connection* tab. It answers the password prompt of
 the destination when the vault is open, that account has no password of its own
 there, and the server, or one of its folders (nearest first), has one for that
 account. It is sent without asking: moving a server into a folder, by hand or by
 a classification rule, gives it that folder's password. Jump hosts, proxies and
-`sudo` never receive it. The vault list shows and forgets them.
+`sudo` never receive it. The window and the vault list erase them, also one kept
+for an account no longer used there.
 
 So that these windows can say whether a password is kept while the vault is
 closed, `vault.places.toml`, beside the vault, lists **in clear** the folders,

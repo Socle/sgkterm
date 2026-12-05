@@ -973,17 +973,21 @@ fn variables_and_commands_are_asked_one_a_line() {
     assert_eq!(held.script.as_deref(), Some(""));
 }
 
+/// Types the account the form connects with.
+fn name_account(form: &mut Dialog, account: &str) {
+    let rank = form.fields.iter().position(|f| f.label == "Account");
+    form.focus(Target::Field(rank.unwrap()));
+    form.field_mut().unwrap().insert(account);
+}
+
 #[test]
 fn a_form_says_what_the_vault_already_keeps() {
     let mut world = World::new();
     let folder = world.folder("Lab");
     let server = world.manual("web-lab", "lab.sgkterm.test", folder);
     let mut form = world.form(BrowserAction::EditServer).unwrap();
-    let account = (0..form.fields.len())
-        .find(|&rank| form.names_account(rank))
-        .unwrap();
-    form.focus(Target::Field(account));
-    form.field_mut().unwrap().insert("bob");
+    // The account is the one of the connection: it is asked once.
+    name_account(&mut form, "bob");
     assert!(
         form.kept_note(Language::English)
             .unwrap()
@@ -995,41 +999,41 @@ fn a_form_says_what_the_vault_already_keeps() {
     };
     form.set_kept(Vec::new());
     assert_eq!(form.kept_here(), None);
+    assert_eq!(form.erasable(), []);
     form.set_kept(vec![id.clone()]);
-    assert_eq!(form.forgettable(), Some(id.clone()));
-    // Closed, what was noted is said, and nothing can be forgotten.
-    form.set_noted(Some(vec![id]));
+    assert_eq!(form.erasable(), std::slice::from_ref(&id));
+    // Closed, what was noted is said, and can still be erased.
+    form.set_noted(Some(vec![id.clone()]));
     assert!(form.offers_vault());
-    assert_eq!(form.forgettable(), None);
+    assert_eq!(form.erasable(), [id]);
     let said = form.kept_note(Language::English).unwrap();
     assert!(
-        said.contains("last opening") && said.contains("already"),
+        said.contains("last opening") && said.contains("already") && said.contains("bob"),
         "{said}"
     );
-    assert!(form.kept_note(Language::English).unwrap().contains("bob"));
 }
 
-/// Whatever account was typed, the form shows it again.
+/// A password kept for another account than the one connected with is said,
+/// and can be erased.
 #[test]
-fn the_account_of_a_kept_password_is_shown_again() {
+fn a_password_of_another_account_is_not_left_unseen() {
     let mut world = World::new();
     let folder = world.folder("Lab");
     let server = world.manual("web-lab", "lab.sgkterm.test", folder);
     let mut form = world.form(BrowserAction::EditServer).unwrap();
-    let account = (0..form.fields.len())
-        .find(|&rank| form.names_account(rank))
-        .unwrap();
     let id = SecretId::Inventory {
         place: format!("manual:{server}"),
         account: "carol".to_owned(),
     };
     form.set_noted(Some(vec![id.clone()]));
-    assert_eq!(form.fields[account].input.text(), "carol");
-    assert_eq!(form.kept_here(), Some(id));
+    assert_eq!(form.kept_here(), None);
+    assert_eq!(form.erasable(), [id]);
     assert!(!form.holds_password());
-    // The server connects as someone else: that is said.
     let said = form.kept_note(Language::English).unwrap();
-    assert!(said.contains("it is not sent"), "{said}");
+    assert!(
+        said.contains("carol") && said.contains("it is not sent"),
+        "{said}"
+    );
 }
 
 #[test]
@@ -1085,6 +1089,7 @@ fn a_password_is_kept_for_a_folder_and_an_account() {
                 .filter(|form| form.fields.iter().any(|f| f.input.text() == "Lab"))
         })
         .unwrap();
+    name_account(&mut form, "bob");
     form.show_page(Page::Access);
     let typed = |form: &mut Dialog, rank: usize, text: &str| {
         let secrets: Vec<usize> = (0..form.fields.len()).collect();
@@ -1097,7 +1102,6 @@ fn a_password_is_kept_for_a_folder_and_an_account() {
         .position(|field| field.input.masked)
         .unwrap();
     assert!(!form.holds_password());
-    typed(&mut form, password - 1, "bob");
     typed(&mut form, password, "open");
     assert!(form.holds_password());
     assert!(world.apply(&mut form), "{:?}", form.error);

@@ -1649,7 +1649,7 @@ texts! {
     /// Shown in the empty field of a password already kept.
     KeptPlaceholder => ("Saved. Type to replace it.", "Enregistré. Saisir pour le remplacer.", "Guardada. Escriba para cambiarla."),
     /// Forgets the password kept.
-    ForgetKept => ("Forget", "Oublier", "Olvidar"),
+    ForgetKept => ("Erase", "Effacer", "Borrar"),
     /// The name of a variable.
     VariableName => ("Name", "Nom", "Nombre"),
     /// The value of a variable.
@@ -1666,15 +1666,13 @@ texts! {
     EnvLabel => ("Variables", "Variables", "Variables"),
     /// What the vault list says of a password of the inventory.
     SharedKind => ("Password of the inventory", "Mot de passe de l’inventaire", "Contraseña del inventario"),
-    /// Names the account a password is kept for.
-    SharedAccountLabel => ("Account", "Compte", "Cuenta"),
     /// Names a password kept for a folder or a server.
     SharedPasswordLabel => ("Password", "Mot de passe", "Contraseña"),
     /// What keeping that password means.
     SharedPasswordHint => (
-        "Kept in the vault, and sent to the servers here only when connecting as this account. Empty changes nothing.",
-        "Gardé dans le coffre, et envoyé aux serveurs d’ici seulement quand on s’y connecte avec ce compte. Vide : rien ne change.",
-        "Se guarda en el cofre y se envía a los servidores de aquí solo al conectar con esta cuenta. Vacío: no cambia nada."
+        "Kept in the vault for the account of the Connection tab, and sent only when connecting as it. Empty changes nothing.",
+        "Gardé dans le coffre pour le compte de l’onglet Connexion, et envoyé seulement quand on se connecte avec lui. Vide : rien ne change.",
+        "Se guarda en el cofre para la cuenta de la pestaña Conexión y solo se envía al conectar con ella. Vacío: no cambia nada."
     ),
     /// Names the commands typed on opening.
     ScriptLabel => ("Commands on opening", "Commandes à l’ouverture", "Comandos al abrir"),
@@ -3948,6 +3946,33 @@ impl Language {
             format!("{count} server{}", if one { "" } else { "s" }),
             format!("{count} serveur{}", if count < 2 { "" } else { "s" }),
             format!("{count} servidor{}", if one { "" } else { "es" }),
+        )
+    }
+
+    /// How many settings of a page are set there, not inherited.
+    pub fn set_here(self, count: usize) -> String {
+        let one = count == 1;
+        self.choose(
+            format!("{count} setting{} set here", if one { "" } else { "s" }),
+            format!(
+                "{count} réglage{} défini{} ici",
+                if count < 2 { "" } else { "s" },
+                if count < 2 { "" } else { "s" }
+            ),
+            format!(
+                "{count} ajuste{} propio{}",
+                if one { "" } else { "s" },
+                if one { "" } else { "s" }
+            ),
+        )
+    }
+
+    /// Erases the password of one account among several.
+    pub fn erase_for(self, account: &str) -> String {
+        self.choose(
+            format!("Erase that of {account}"),
+            format!("Effacer celui de {account}"),
+            format!("Borrar la de {account}"),
         )
     }
 

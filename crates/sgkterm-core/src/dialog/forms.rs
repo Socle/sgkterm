@@ -90,7 +90,6 @@ pub(super) enum Key {
     Script,
     EnvName,
     EnvValue,
-    SecretAccount,
     Secret,
     Proxy,
     Fill,
@@ -487,11 +486,11 @@ impl Dialog {
         Some((SecretId::Inventory { place, account }, password))
     }
 
-    /// The account the password typed is for: the one named, or else the one
-    /// this form sets or inherits.
+    /// The account the password typed is for: the one this form sets or
+    /// inherits.
     fn secret_account(&self, language: Language) -> Result<String, String> {
         self.account_here().ok_or_else(|| {
-            self.refused.set(Some(Page::Access));
+            self.refused.set(Some(Page::Connection));
             language.text(Text::AccountNameWanted).to_owned()
         })
     }
@@ -606,7 +605,6 @@ impl Dialog {
             .asking(language, Text::JumpHostsLabel, Key::Jumps, &jumps)
             .asking(language, Text::KeyFileLabel, Key::File, &key_file)
             .asking(language, Text::ProxyLabel, Key::Proxy, &proxy)
-            .asking(language, Text::SharedAccountLabel, Key::SecretAccount, "")
             .asking_password(language)
             .choosing(
                 language.text(Text::SignInOrder),
