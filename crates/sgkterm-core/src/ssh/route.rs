@@ -461,7 +461,8 @@ pub fn applied(entry: &Entry, defaults: &Defaults) -> Applied {
     );
     // Said to come from the nearest that adds a line.
     let nearest = effective.scripts.last().map(|line| line.from.into());
-    let lines = effective.scripts.into_iter().map(|line| line.value);
+    let lines = effective.scripts.into_iter();
+    let lines = lines.flat_map(|line| commands(&line.value));
     let script = from(
         lines.collect(),
         nearest.unwrap_or(SettingOrigin::Application),
@@ -844,7 +845,7 @@ impl Resolver<'_> {
         let mut script: Vec<String> = effective
             .scripts
             .iter()
-            .map(|line| line.value.clone())
+            .flat_map(|line| commands(&line.value))
             .collect();
         // Last: the shell of the server runs the lines above, then is replaced.
         if let Some(entry) = entry
@@ -1152,4 +1153,10 @@ pub(super) fn substitute(
         }
     }
     Ok(text)
+}
+
+/// The commands one level records, one a line.
+fn commands(recorded: &str) -> Vec<String> {
+    let lines = recorded.split('\n').filter(|line| !line.is_empty());
+    lines.map(str::to_owned).collect()
 }

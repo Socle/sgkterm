@@ -12,7 +12,7 @@ use std::{
 
 use sgkterm_core::{
     browser::{Browser, BrowserAction, BrowserState},
-    dialog::{Dialog, Page, Role, TagOrigin, Target},
+    dialog::{Dialog, Page, Role, RowList, TagOrigin, Target},
     discovery::{Access, DiscoveredServer, Discovery, Gap, Part},
     i18n::Language,
     inventory::{
@@ -910,10 +910,94 @@ fn every_setting_has_its_page() {
         let held = form.fields.len() + form.choices.len() + form.toggles.len();
         assert_eq!(
             asked.len(),
-            held + usize::from(form.tags.is_some()),
+            // Besides, what adds a variable and what adds a command.
+            held + usize::from(form.tags.is_some()) + 2,
             "{action:?}"
         );
     }
+}
+
+#[test]
+fn variables_and_commands_are_asked_one_a_line() {
+    let mut world = World::new();
+    let folder = world.folder("Lab");
+    let server = world.manual("web-lab", "lab.sgkterm.test", folder);
+    let type_in = |form: &mut Dialog, rank: usize, text: &str| {
+        form.focus(Target::Field(rank));
+        form.field_mut().unwrap().insert(text);
+    };
+    let mut form = world.form(BrowserAction::EditServer).unwrap();
+    form.show_page(Page::Session);
+    assert!(form.rows(RowList::Variables).is_empty());
+    form.add_row(RowList::Variables);
+    let name = form.rows(RowList::Variables)[0];
+    assert_eq!(form.target(), Target::Field(name));
+    type_in(&mut form, name, "LANG");
+    type_in(&mut form, name + 1, "C");
+    for command in ["cd /tmp", "ls; id"] {
+        form.add_row(RowList::Commands);
+        let row = *form.rows(RowList::Commands).last().unwrap();
+        type_in(&mut form, row, command);
+    }
+    assert_eq!(form.own_settings(Page::Session), 2);
+    assert!(world.apply(&mut form), "{:?}", form.error);
+    let held = world.organisation.server(server).unwrap().settings.clone();
+    assert_eq!(held.env.as_deref(), Some("LANG=C"));
+    assert_eq!(held.script.as_deref(), Some("cd /tmp\nls; id"));
+    let defaults = world.defaults();
+    let opening = sgkterm_core::ssh::destination("web-lab", "", "", &defaults).unwrap();
+    assert_eq!(opening.script, ["cd /tmp", "ls; id"]);
+
+    // They come back as lines, and a line can be taken off.
+    let mut form = world.form(BrowserAction::EditServer).unwrap();
+    let rows = form.rows(RowList::Commands);
+    assert_eq!(rows.len(), 2);
+    form.remove_row(rows[0]);
+    assert!(world.apply(&mut form), "{:?}", form.error);
+    let held = &world.organisation.server(server).unwrap().settings;
+    assert_eq!(held.script.as_deref(), Some("ls; id"));
+
+    // A semicolon would make two variables of one.
+    let mut form = world.form(BrowserAction::EditServer).unwrap();
+    let name = form.rows(RowList::Variables)[0];
+    type_in(&mut form, name + 1, ";D=1");
+    assert!(!world.apply(&mut form));
+
+    // The box takes nothing, from above either.
+    let mut form = world.form(BrowserAction::EditServer).unwrap();
+    form.show_page(Page::Session);
+    form.toggle_option(1);
+    assert!(!form.widgets().contains(&Target::AddRow(RowList::Commands)));
+    assert!(world.apply(&mut form), "{:?}", form.error);
+    let held = &world.organisation.server(server).unwrap().settings;
+    assert_eq!(held.script.as_deref(), Some(""));
+}
+
+#[test]
+fn a_form_says_what_the_vault_already_keeps() {
+    let mut world = World::new();
+    let folder = world.folder("Lab");
+    let server = world.manual("web-lab", "lab.sgkterm.test", folder);
+    let mut form = world.form(BrowserAction::EditServer).unwrap();
+    let account = (0..form.fields.len())
+        .find(|&rank| form.names_account(rank))
+        .unwrap();
+    form.focus(Target::Field(account));
+    form.field_mut().unwrap().insert("bob");
+    assert!(
+        form.kept_note(Language::English)
+            .unwrap()
+            .contains("closed")
+    );
+    let id = SecretId::Inventory {
+        place: format!("manual:{server}"),
+        account: "bob".to_owned(),
+    };
+    form.set_kept(Some(Vec::new()));
+    assert_eq!(form.kept_here(), None);
+    form.set_kept(Some(vec![id.clone()]));
+    assert_eq!(form.kept_here(), Some(id));
+    assert!(form.kept_note(Language::English).unwrap().contains("bob"));
 }
 
 #[test]

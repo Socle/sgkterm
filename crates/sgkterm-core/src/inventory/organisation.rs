@@ -716,7 +716,10 @@ impl Organisation {
                 .chain(self.servers.values().map(|server| &server.settings))
                 .chain(self.notes.values().map(|note| &note.settings))
         };
-        if settings().any(|settings| settings.env.is_some()) {
+        let several_commands = |script: &String| script.contains('\n');
+        if settings().any(|settings| {
+            settings.env.is_some() || settings.script.as_ref().is_some_and(several_commands)
+        }) {
             return WITH_VARIABLES;
         }
         if !self.tag_rules.is_empty() {

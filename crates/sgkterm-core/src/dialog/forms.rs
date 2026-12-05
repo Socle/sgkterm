@@ -6,7 +6,8 @@
 
 use super::TagOrigin;
 use super::{Chip, Choice, Dialog, Kept, Kind, Role, Table, TagInput, Target, tags::distinct};
-use super::{Inheritance, Page};
+use super::{Inheritance, Page, RowList, Toggle};
+use crate::inventory::variables;
 use crate::{
     inventory::{folder_place, server_place},
     ssh::Secret as SecretString,
@@ -87,7 +88,8 @@ pub(super) enum Key {
     ForwardAgent,
     Summary,
     Script,
-    Env,
+    EnvName,
+    EnvValue,
     SecretAccount,
     Secret,
     Proxy,
@@ -110,6 +112,8 @@ pub(super) struct Hints {
     texts: Vec<(Key, String)>,
     /// The same, taken apart for a form in pages.
     inherits: Vec<(Key, Inheritance)>,
+    /// What is said of a value there is none of.
+    nothing: String,
     /// The tags the folder gives.
     tags: Vec<String>,
 }
@@ -185,6 +189,7 @@ impl Hints {
         Self {
             texts,
             inherits,
+            nothing: language.key_files(None),
             tags: Vec::new(),
         }
     }
@@ -225,7 +230,7 @@ fn inherits(language: Language, applied: &Applied, catalog: &Catalog) -> Vec<(Ke
     let none_held = language.key_files(None);
     let script = match applied.script.value.as_slice() {
         [] => none_held.clone(),
-        lines => lines.join(" ; "),
+        lines => lines.join("\n"),
     };
     let variables = match applied.env.value.as_slice() {
         [] => none_held.clone(),
@@ -235,7 +240,7 @@ fn inherits(language: Language, applied: &Applied, catalog: &Catalog) -> Vec<(Ke
         }
     };
     vec![
-        said(Key::Env, &variables, applied.env.origin),
+        said(Key::EnvName, &variables, applied.env.origin),
         said(Key::Script, &script, applied.script.origin),
         said(
             Key::Proxy,
@@ -483,21 +488,10 @@ impl Dialog {
     /// The account the password typed is for: the one named, or else the one
     /// this form sets or inherits.
     fn secret_account(&self, language: Language) -> Result<String, String> {
-        let held = |key| {
-            let field = self.fields.iter().find(|f| f.key == Some(key))?;
-            let typed = Some(field.input.text().trim()).filter(|text| !text.is_empty());
-            typed.or_else(|| field.inherited.as_ref().map(|held| held.value.as_str()))
-        };
-        held(Key::SecretAccount)
-            .or_else(|| held(Key::User))
-            .filter(|user| {
-                !user.contains(|c: char| c == '@' || c.is_whitespace() || c.is_control())
-            })
-            .map(str::to_owned)
-            .ok_or_else(|| {
-                self.refused.set(Some(Page::Access));
-                language.text(Text::AccountNameWanted).to_owned()
-            })
+        self.account_here().ok_or_else(|| {
+            self.refused.set(Some(Page::Access));
+            language.text(Text::AccountNameWanted).to_owned()
+        })
     }
 
     pub(super) fn choosing(
@@ -588,16 +582,6 @@ impl Dialog {
             Some("") => NONE.to_owned(),
             Some(proxy) => proxy.to_owned(),
         };
-        let script = match own.script.as_deref() {
-            None => String::new(),
-            Some("") => NONE.to_owned(),
-            Some(line) => line.to_owned(),
-        };
-        let env = match own.env.as_deref() {
-            None => String::new(),
-            Some("") => NONE.to_owned(),
-            Some(line) => line.to_owned(),
-        };
         let inherit = language.text(Text::Inherited).to_owned();
         let options = |texts: Vec<String>| {
             let mut options = vec![inherit.clone()];
@@ -614,13 +598,12 @@ impl Dialog {
             .iter()
             .map(|&colour| language.colour(Some(colour)).to_owned())
             .collect();
-        self.asking(language, Text::AccountLabel, Key::User, &user)
+        self.asking_lists(language, own)
+            .asking(language, Text::AccountLabel, Key::User, &user)
             .asking(language, Text::PortLabel, Key::Port, &port)
             .asking(language, Text::JumpHostsLabel, Key::Jumps, &jumps)
             .asking(language, Text::KeyFileLabel, Key::File, &key_file)
-            .asking(language, Text::ScriptLabel, Key::Script, &script)
             .asking(language, Text::ProxyLabel, Key::Proxy, &proxy)
-            .asking(language, Text::EnvLabel, Key::Env, &env)
             .asking(language, Text::SharedAccountLabel, Key::SecretAccount, "")
             .asking_password(language)
             .choosing(
@@ -703,6 +686,31 @@ impl Dialog {
             )
     }
 
+    /// The lines of the variables and commands set here, and the boxes that
+    /// take none.
+    fn asking_lists(mut self, language: Language, own: &ServerSettings) -> Self {
+        self.language = Some(language);
+        for label in [Text::NoVariables, Text::NoCommands] {
+            self.toggles.push(Toggle {
+                label: language.text(label).to_owned(),
+                on: false,
+            });
+        }
+        if let Some(line) = own.env.as_deref() {
+            for (name, value) in variables(line).unwrap_or_default() {
+                self.push_row(RowList::Variables, &name, &value);
+            }
+            self.toggles[RowList::Variables.toggle()].on = line.is_empty();
+        }
+        if let Some(script) = own.script.as_deref() {
+            for line in script.split('\n').filter(|line| !line.is_empty()) {
+                self.push_row(RowList::Commands, line, "");
+            }
+            self.toggles[RowList::Commands.toggle()].on = script.is_empty();
+        }
+        self
+    }
+
     /// Says under each setting what it inherits.
     fn hinted(mut self, hints: &Hints) -> Self {
         self.say(hints);
@@ -711,6 +719,17 @@ impl Dialog {
 
     fn say(&mut self, hints: &Hints) {
         for (key, inherited) in &hints.inherits {
+            let list = match key {
+                Key::EnvName => Some(RowList::Variables),
+                Key::Script => Some(RowList::Commands),
+                _ => None,
+            };
+            if let Some(list) = list {
+                // Nothing is said of what gives nothing.
+                let nothing = inherited.value == hints.nothing;
+                self.above[list.toggle()] = (!nothing).then(|| inherited.clone());
+                continue;
+            }
             for field in &mut self.fields {
                 if field.key == Some(*key) {
                     field.inherited = Some(inherited.clone());
@@ -789,6 +808,7 @@ impl Dialog {
             folders: ids.clone(),
         };
         let mut dialog = Self::form(language.text(title), form);
+        dialog.kept_place = id.map(server_place);
         if let Some(ServerId::Discovered(_)) = id {
             dialog.body.push(crate::ssh::printable(&entry.name));
         } else {
@@ -867,6 +887,7 @@ impl Dialog {
             folders: ids.clone(),
         };
         let mut dialog = Self::form(language.text(title), form);
+        dialog.kept_place = id.map(folder_place);
         if unsorted {
             dialog.body.push(language.text(Text::Unsorted).to_owned());
         } else {
@@ -1756,30 +1777,15 @@ impl Dialog {
         {
             return Err(wrong(OrganisationError::BadProxy(why.to_string())));
         }
-        let script = typed(Key::Script).map(|line| {
-            if line.eq_ignore_ascii_case(NONE) {
-                String::new()
-            } else {
-                line.to_owned()
-            }
-        });
-        if let Some(line) = &script
-            && line.chars().any(char::is_control)
+        let script = self.typed_commands();
+        if let Some(lines) = &script
+            && lines.chars().any(|c| c.is_control() && c != '\n')
         {
             return Err(wrong(OrganisationError::BadScript));
         }
-        let env = typed(Key::Env).map(|line| {
-            if line.eq_ignore_ascii_case(NONE) {
-                String::new()
-            } else {
-                line.to_owned()
-            }
-        });
-        if let Some(line) = &env
-            && crate::inventory::variables(line).is_none()
-        {
-            return Err(wrong(OrganisationError::BadVariables));
-        }
+        let env = self
+            .typed_variables()
+            .map_err(|()| wrong(OrganisationError::BadVariables))?;
         let at = |key| self.chosen(key).and_then(|rank| rank.checked_sub(1));
         Ok(ServerSettings {
             env,

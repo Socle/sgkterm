@@ -5,7 +5,7 @@
 //! The pages of the forms of a server and of a folder, which ask too much to
 //! show it all at once.
 
-use super::{Dialog, Target, forms::Key};
+use super::{Dialog, RowList, Target, forms::Key};
 use crate::i18n::Text;
 
 /// A page of a form.
@@ -62,7 +62,7 @@ impl Page {
                 Some(Key::Secret),
             ],
             Self::Session => &[
-                Some(Key::Env),
+                Some(Key::EnvName),
                 Some(Key::Script),
                 Some(Key::Record),
                 Some(Key::Resume),
@@ -76,7 +76,14 @@ impl Page {
 fn inheritable(key: Key) -> bool {
     !matches!(
         key,
-        Key::Name | Key::Address | Key::Folder | Key::SecretAccount | Key::Secret
+        Key::Name
+            | Key::Address
+            | Key::Folder
+            | Key::SecretAccount
+            | Key::Secret
+            | Key::EnvName
+            | Key::EnvValue
+            | Key::Script
     )
 }
 
@@ -115,16 +122,36 @@ impl Dialog {
 
     /// What a page asks, from the top.
     pub(super) fn page_widgets(&self, page: Page) -> impl Iterator<Item = Target> {
-        page.keys().iter().filter_map(|key| match key {
-            None => self.tags.as_ref().map(|_| Target::Tags),
-            Some(key) => {
-                let field = self.fields.iter().position(|f| f.key == Some(*key));
-                field.map(Target::Field).or_else(|| {
-                    let choice = self.choices.iter().position(|c| c.key == *key);
-                    choice.map(Target::Choice)
-                })
+        let mut widgets = Vec::new();
+        for key in page.keys() {
+            match key {
+                None => widgets.extend(self.tags.as_ref().map(|_| Target::Tags)),
+                Some(Key::EnvName) => self.list_widgets(RowList::Variables, &mut widgets),
+                Some(Key::Script) => self.list_widgets(RowList::Commands, &mut widgets),
+                Some(key) => {
+                    let field = self.fields.iter().position(|f| f.key == Some(*key));
+                    widgets.extend(field.map(Target::Field).or_else(|| {
+                        let choice = self.choices.iter().position(|c| c.key == *key);
+                        choice.map(Target::Choice)
+                    }));
+                }
             }
-        })
+        }
+        widgets.into_iter()
+    }
+
+    /// The lines of a list, what adds one, and the box that takes none.
+    fn list_widgets(&self, list: RowList, widgets: &mut Vec<Target>) {
+        if !self.takes_none(list) {
+            for row in self.rows(list) {
+                widgets.push(Target::Field(row));
+                if list == RowList::Variables {
+                    widgets.push(Target::Field(row + 1));
+                }
+            }
+            widgets.push(Target::AddRow(list));
+        }
+        widgets.push(Target::Toggle(list.toggle()));
     }
 
     /// The page that asks something.
@@ -153,7 +180,14 @@ impl Dialog {
 
     /// How many settings of a page are set here.
     pub fn own_settings(&self, page: Page) -> usize {
-        self.page_widgets(page)
+        let lists = [RowList::Variables, RowList::Commands];
+        let said = lists
+            .into_iter()
+            .filter(|_| page == Page::Session)
+            .filter(|&list| self.list_is_own(list))
+            .count();
+        said + self
+            .page_widgets(page)
             .filter(|&target| self.is_own(target))
             .count()
     }

@@ -119,7 +119,7 @@ pub struct ServerSettings {
     /// Whether a session reads the summary of the machine once connected.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub summary: Option<bool>,
-    /// A line typed in the shell once it is open. The lines of a server and of
+    /// Lines typed in the shell once it is open, one command each. The lines of a server and of
     /// the folders above it follow one another, the top one first; an empty
     /// line cuts those above.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -207,7 +207,7 @@ impl ServerSettings {
             return Err(OrganisationError::BadKeyFile);
         }
         if let Some(script) = &self.script
-            && script.chars().any(char::is_control)
+            && script.chars().any(|c| c.is_control() && c != '\n')
         {
             return Err(OrganisationError::BadScript);
         }

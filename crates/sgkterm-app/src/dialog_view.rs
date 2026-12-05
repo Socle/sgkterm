@@ -6,6 +6,7 @@
 //! core; this view draws them and passes on the keyboard and the mouse.
 
 use crate::file_window;
+use std::collections::HashMap;
 use std::io;
 
 use gpui::{
@@ -15,13 +16,14 @@ use gpui::{
     px, rgba,
 };
 use sgkterm_core::{
-    dialog::{Choice, Dialog, Page, Role, TagOrigin, Target, TextField},
+    dialog::{Choice, Dialog, Page, Role, RowList, TagOrigin, Target, TextField},
     geometry,
     i18n::Text,
     recent,
     ssh::printable,
     text_area::{Movement, TextArea},
     theme::tag_colour,
+    vault::SecretId,
 };
 use sgkterm_macos::SecureInput;
 
@@ -31,6 +33,7 @@ use crate::{
     appearance,
     field_line::{FieldLine, Pointer},
     icons, keys, preferences,
+    secrets::Secrets,
     text_input::{TextInput, text_input},
     text_menu,
     ui::{self, Look},
@@ -307,6 +310,11 @@ impl DialogView {
                     self.dialog.toggle_option(rank);
                 }
             }
+            "space" if matches!(self.dialog.target(), Target::AddRow(_)) => {
+                if let Target::AddRow(list) = self.dialog.target() {
+                    self.dialog.add_row(list);
+                }
+            }
             "space" if on_button => {
                 if let Some(role) = self.dialog.submit() {
                     self.choose(role, cx);
@@ -487,6 +495,168 @@ impl DialogView {
             }));
         // As wide as its label only.
         Some(div().flex().child(button).into_any_element())
+    }
+
+    /// The lines of the lists, by the field each starts at: name and value
+    /// together, the first line under the name of its list.
+    fn line_widgets(
+        &self,
+        fields: &mut [Option<impl IntoElement>],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> HashMap<usize, AnyElement> {
+        let theme = appearance::interface(window.appearance(), cx);
+        let language = cx.global::<Preferences>().language;
+        let mut made = HashMap::new();
+        // A title sets apart what keeps a password.
+        let account = (0..fields.len()).find(|&rank| self.dialog.names_account(rank));
+        if let Some(rank) = account
+            && let Some(field) = fields[rank].take()
+        {
+            let title = div()
+                .pt_2()
+                .font_weight(gpui::FontWeight::BOLD)
+                .child(SharedString::from(language.text(Text::KeptPasswordTitle)));
+            let block = div().flex().flex_col().gap_3().child(title).child(field);
+            made.insert(rank, block.into_any_element());
+        }
+        for list in [RowList::Variables, RowList::Commands] {
+            for (line, rank) in self.dialog.rows(list).into_iter().enumerate() {
+                let Some(first) = fields.get_mut(rank).and_then(Option::take) else {
+                    continue;
+                };
+                let mut control = div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(div().flex_1().min_w_0().child(first));
+                if list == RowList::Variables {
+                    let value = fields.get_mut(rank + 1).and_then(Option::take);
+                    control = control
+                        .child("=")
+                        .children(value.map(|value| div().flex_1().min_w_0().child(value)));
+                }
+                let remove = ui::button(
+                    ("remove-row", rank),
+                    SharedString::from("✕"),
+                    Look::Plain,
+                    false,
+                    theme,
+                )
+                .on_click(cx.listener(move |view, _, window, cx| {
+                    view.dialog.remove_row(rank);
+                    window.focus(&view.focus, cx);
+                    cx.notify();
+                }));
+                let label = if line == 0 {
+                    language.text(list.text()).to_owned()
+                } else {
+                    String::new()
+                };
+                let control = control.child(remove).into_any_element();
+                made.insert(rank, row(label, control, None));
+            }
+        }
+        made
+    }
+
+    /// What adds a line to a list, under what the folders above give it.
+    fn add_row_widget(
+        &self,
+        list: RowList,
+        focused: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let theme = appearance::interface(window.appearance(), cx);
+        let language = cx.global::<Preferences>().language;
+        let active = focused && self.dialog.target() == Target::AddRow(list);
+        let label = SharedString::from(language.text(list.add_text()));
+        let id = match list {
+            RowList::Variables => "add-variable",
+            RowList::Commands => "add-command",
+        };
+        let add = ui::button(id, label, Look::Plain, active, theme).on_click(cx.listener(
+            move |view, _, window, cx| {
+                view.dialog.add_row(list);
+                view.reveal();
+                window.focus(&view.focus, cx);
+                cx.notify();
+            },
+        ));
+        // Above, what comes before what is set here.
+        let given = self.dialog.given_above(list).map(|given| {
+            let lines = given.value.split(['\n', ';']).map(str::trim);
+            let lines = match list {
+                RowList::Variables => lines.collect::<Vec<_>>(),
+                RowList::Commands => given.value.lines().collect(),
+            };
+            let said = std::iter::once(given.from.clone())
+                .chain(lines.into_iter().map(|line| format!("  {line}")));
+            div().flex().flex_col().children(said.map(hint))
+        });
+        let control = div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .children(given)
+            .child(div().flex().child(add))
+            .into_any_element();
+        let name = if self.dialog.rows(list).is_empty() {
+            language.text(list.text()).to_owned()
+        } else {
+            String::new()
+        };
+        row(name, control, None)
+    }
+
+    /// The title of the password to keep and what is already kept, to stand
+    /// after the widget given.
+    fn kept_widget(
+        &self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<(Target, AnyElement)> {
+        if !self.dialog.keeps_passwords() {
+            return None;
+        }
+        let secret =
+            (0..self.dialog.fields.len()).find(|&rank| self.dialog.fields[rank].input.masked)?;
+        let theme = appearance::interface(window.appearance(), cx);
+        let language = cx.global::<Preferences>().language;
+        let note = self.dialog.kept_note(language)?;
+        let forget = self.dialog.kept_here().map(|id| {
+            let label = SharedString::from(language.text(Text::ForgetKept));
+            ui::button("forget-kept", label, Look::Plain, false, theme).on_click(cx.listener(
+                move |view, _, window, cx| {
+                    view.forget_kept(&id, cx);
+                    window.focus(&view.focus, cx);
+                },
+            ))
+        });
+        let control = div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .child(div().flex_1().min_w_0().child(hint(note)))
+            .children(forget)
+            .into_any_element();
+        // After the password itself.
+        Some((Target::Field(secret), row(String::new(), control, None)))
+    }
+
+    /// Forgets a password the vault holds, saying so if it cannot.
+    fn forget_kept(&mut self, id: &SecretId, cx: &mut Context<Self>) {
+        let vault = cx.global::<Secrets>().vault.clone();
+        let forgotten = vault.with(|vault| vault.forget(id).map(|()| vault.entries()));
+        match forgotten {
+            Ok(entries) => self.dialog.set_kept(Some(entries)),
+            Err(error) => {
+                let language = cx.global::<Preferences>().language;
+                self.dialog.error = Some(language.vault_error(&error));
+            }
+        }
+        cx.notify();
     }
 
     /// Scrolls to what has the keyboard, in a form longer than the window.
@@ -1063,7 +1233,14 @@ impl Render for DialogView {
                     .inherited
                     .as_ref()
                     .filter(|_| paged)
-                    .map(|held| held.value.clone().into()),
+                    .map(|held| held.value.clone().into())
+                    .or_else(|| {
+                        let account = self.dialog.names_account(rank);
+                        account
+                            .then(|| self.dialog.account_here())
+                            .flatten()
+                            .map(Into::into)
+                    }),
                 cursor,
                 active,
                 selected: field
@@ -1116,6 +1293,10 @@ impl Render for DialogView {
             } else {
                 line.into_any_element()
             };
+            // A line of a list, or the value beside its name.
+            if self.dialog.row_list(rank).is_some() || self.dialog.row_value(rank) {
+                return line.into_any_element();
+            }
             if paged {
                 // Where it comes from is said beside; the rest under.
                 let said = match &field.inherited {
@@ -1143,6 +1324,7 @@ impl Render for DialogView {
                 .into_any_element()
         });
         let mut fields: Vec<_> = fields.map(Some).collect();
+        let mut lines = self.line_widgets(&mut fields, window, cx);
         let list_width = if self.dialog.page().is_some() {
             // What is between the labels and the origins, inside the margins.
             PAGED_WIDTH - LABEL_WIDTH - ORIGIN_WIDTH - 50.0
@@ -1435,15 +1617,26 @@ impl Render for DialogView {
 
         let mut toggles: Vec<_> = toggles
             .into_iter()
-            .map(|toggle| Some(toggle.into_any_element()))
+            .map(|toggle| {
+                Some(if paged {
+                    row(String::new(), toggle.into_any_element(), None)
+                } else {
+                    toggle.into_any_element()
+                })
+            })
             .collect();
         let mut written = self.area_widget(focused, window, cx);
+        let kept = self.kept_widget(window, cx);
         let mut widgets: Vec<_> = self
             .dialog
             .widgets()
             .into_iter()
             .filter_map(|widget| match widget {
-                Target::Field(rank) => fields.get_mut(rank)?.take(),
+                Target::Field(rank) => match lines.remove(&rank) {
+                    Some(line) => Some(line),
+                    None => fields.get_mut(rank)?.take(),
+                },
+                Target::AddRow(list) => Some(self.add_row_widget(list, focused, window, cx)),
                 Target::Tags => tags.take(),
                 Target::Area => written.take().map(|area| {
                     div()
@@ -1462,6 +1655,13 @@ impl Render for DialogView {
                 Target::Pages | Target::Button(_) => None,
             })
             .collect();
+        // Under the password, what is already kept.
+        if let Some((after, note)) = kept
+            && let Some(at) = self.dialog.widgets().iter().position(|&w| w == after)
+        {
+            // The names of the pages are not among these.
+            widgets.insert((at).min(widgets.len()), note);
+        }
         // Just under the destination, which they complete.
         if let Some(completions) = completions {
             widgets.insert(1.min(widgets.len()), completions);

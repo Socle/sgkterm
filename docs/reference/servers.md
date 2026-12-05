@@ -101,9 +101,9 @@ All are off unless set.
 
 | Setting | Effect |
 |---|---|
-| Commands on opening | Typed in the shell when it opens, from the top folder down to the server; `none` cuts those above |
+| Commands on opening | Typed in the shell when it opens, one command a line (*+ Add a command*, *✕* to take one off), from the top folder down to the server. *No commands, not even those from above* cuts them all |
 | Offer the kept password to `sudo` and `su` | Offered in a banner under the terminal at their prompt and no other; sent only on ⌘↩ (Ctrl+↩) or a click. The vault panel can turn it on everywhere; a folder or server set to *No* stays off |
-| Variables | `NAME=value; OTHER=value`, asked of the server with SSH `env` requests. The server sets only those its `AcceptEnv` allows and says nothing of the others. Added from the top folder down, a nearer value replacing the same name; `none` takes none from above. A value cannot hold a semicolon. Not for secrets: they are stored as written |
+| Variables | A name and a value a line, asked of the server with SSH `env` requests. The server sets only those its `AcceptEnv` allows and says nothing of the others. Added from the top folder down, a nearer value replacing the same name; *No variables, not even those from above* takes none. A value cannot hold a semicolon. Not for secrets: they are stored as written |
 | Resume in `tmux` | Reopening the server joins its `tmux` session again |
 | Record the session | Output only, as text or as a replayable asciicast, in files only you can read. It may hold secrets |
 | Proxy | `socks5://` or `http://`; its password is kept in the vault, never in the address |

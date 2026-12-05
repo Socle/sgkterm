@@ -857,10 +857,10 @@ fn a_proxy_that_cannot_be_used_is_refused_and_none_cuts_the_one_above() {
 }
 
 #[test]
-fn a_script_with_a_line_break_or_a_control_character_is_refused() {
+fn a_script_with_a_control_character_is_refused() {
     let mut organisation = Organisation::default();
     let marked = organisation.add_folder(FolderId::ROOT, "a").unwrap();
-    for bad in ["ls\nrm x", "ls\r", "a\u{1b}[2J"] {
+    for bad in ["ls\r", "a\u{1b}[2J"] {
         let settings = ServerSettings {
             script: Some(bad.to_owned()),
             env: None,

@@ -942,6 +942,12 @@ impl MainWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let mut form = form;
+        let secrets = cx.global::<Secrets>();
+        if form.keeps_passwords() && secrets.state() == VaultState::Open {
+            let vault = secrets.vault.clone();
+            form.set_kept(Some(vault.with(|vault| vault.entries())));
+        }
         let dialog = cx.new(|cx| DialogView::new(form, cx));
         let inventory = inventory.clone();
         cx.subscribe_in(&dialog, window, move |main, dialog, event, window, cx| {

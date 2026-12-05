@@ -1632,18 +1632,32 @@ texts! {
     ),
     /// The button giving the kept password to the prompt that asks for it.
     FillButton => ("Fill", "Remplir", "Rellenar"),
+    /// Names the part of a form that keeps a password.
+    KeptPasswordTitle => ("Kept password", "Mot de passe gardé", "Contraseña guardada"),
+    /// The vault is not open.
+    KeptUnknown => ("The vault is closed: it cannot say whether one is kept.", "Coffre fermé : impossible de dire si un mot de passe est gardé.", "Bóveda cerrada: no se sabe si hay una contraseña guardada."),
+    /// Forgets the password kept.
+    ForgetKept => ("Forget", "Oublier", "Olvidar"),
+    /// The name of a variable.
+    VariableName => ("Name", "Nom", "Nombre"),
+    /// The value of a variable.
+    VariableValue => ("Value", "Valeur", "Valor"),
+    /// Adds a line to the variables.
+    AddVariable => ("+ Add a variable", "+ Ajouter une variable", "+ Añadir variable"),
+    /// Adds a command.
+    AddCommand => ("+ Add a command", "+ Ajouter une commande", "+ Añadir comando"),
+    /// Takes no variable.
+    NoVariables => ("No variables, not even those from above", "Aucune variable, même celles du dessus", "Ninguna variable, tampoco las de arriba"),
+    /// Runs no command.
+    NoCommands => ("No commands, not even those from above", "Aucune commande, même celles du dessus", "Ningún comando, tampoco los de arriba"),
     /// Names the variables of a session.
-    EnvLabel => (
-        "Variables (NAME=value; …)",
-        "Variables (NOM=valeur; …)",
-        "Variables (NOMBRE=valor; …)"
-    ),
+    EnvLabel => ("Variables", "Variables", "Variables"),
     /// What the vault list says of a password of the inventory.
     SharedKind => ("Password of the inventory", "Mot de passe de l’inventaire", "Contraseña del inventario"),
     /// Names the account a password is kept for.
-    SharedAccountLabel => ("Password for account (empty: the one used here)", "Mot de passe du compte (vide : celui d’ici)", "Contraseña de la cuenta (vacío: la de aquí)"),
+    SharedAccountLabel => ("Account", "Compte", "Cuenta"),
     /// Names a password kept for a folder or a server.
-    SharedPasswordLabel => ("Password to keep", "Mot de passe à garder", "Contraseña a guardar"),
+    SharedPasswordLabel => ("Password", "Mot de passe", "Contraseña"),
     /// What keeping that password means.
     SharedPasswordHint => (
         "Kept in the vault for this account, and sent to the servers here. Empty changes nothing.",
@@ -1651,11 +1665,7 @@ texts! {
         "Se guarda en la bóveda para esta cuenta y se envía a los servidores de aquí. Vacío: no cambia nada."
     ),
     /// Names the commands typed on opening.
-    ScriptLabel => (
-        "Commands on opening (\"none\" cuts those above)",
-        "Commandes à l’ouverture (« none » coupe celles du dessus)",
-        "Comandos al abrir (\"none\" corta los de arriba)"
-    ),
+    ScriptLabel => ("Commands on opening", "Commandes à l’ouverture", "Comandos al abrir"),
     /// The proxy a session goes through.
     ProxyLabel => (
         "Proxy (socks5:// or http://, \"none\" cuts the one above)",
@@ -2478,6 +2488,24 @@ impl Language {
             format!("Configuration SSH, ignoré pour {server} : {options}"),
             format!("Configuración SSH, ignorado para {server}: {options}"),
         )
+    }
+
+    /// That the vault holds a password for this account.
+    pub fn kept_for(self, account: &str) -> String {
+        match self {
+            Self::English => format!("One is already kept for {account}."),
+            Self::French => format!("Un mot de passe est déjà gardé pour {account}."),
+            Self::Spanish => format!("Ya hay una guardada para {account}."),
+        }
+    }
+
+    /// That it holds none.
+    pub fn none_kept_for(self, account: &str) -> String {
+        match self {
+            Self::English => format!("None is kept for {account}."),
+            Self::French => format!("Aucun mot de passe gardé pour {account}."),
+            Self::Spanish => format!("No hay ninguna guardada para {account}."),
+        }
     }
 
     /// Says why the vault did not do what was asked.
@@ -4698,14 +4726,14 @@ impl Language {
                 "El archivo de clave no es una ruta.",
             ),
             OrganisationError::BadVariables => said(
-                "Write variables as NAME=value, separated by semicolons.",
-                "Écrivez les variables NOM=valeur, séparées par des points-virgules.",
-                "Escriba las variables como NOMBRE=valor, separadas por punto y coma.",
+                "A variable needs a name of letters, digits and _, and a value without a semicolon.",
+                "Une variable demande un nom fait de lettres, chiffres et _, et une valeur sans point-virgule.",
+                "Una variable necesita un nombre de letras, cifras y _, y un valor sin punto y coma.",
             ),
             OrganisationError::BadScript => said(
-                "The commands typed on opening may not hold a line break or a control character.",
-                "Les commandes à l’ouverture ne peuvent contenir ni saut de ligne ni caractère de contrôle.",
-                "Los comandos de apertura no pueden contener saltos de línea ni caracteres de control.",
+                "A command typed on opening may not hold a control character.",
+                "Une commande à l’ouverture ne peut contenir de caractère de contrôle.",
+                "Un comando de apertura no puede contener caracteres de control.",
             ),
             OrganisationError::BadProxy(why) => quoted(
                 why,

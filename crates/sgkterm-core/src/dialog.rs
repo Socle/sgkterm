@@ -24,6 +24,7 @@ use crate::{
 mod field;
 mod forms;
 mod kerberos;
+mod lists;
 mod pages;
 mod settings;
 mod snippets;
@@ -33,6 +34,7 @@ mod tunnels;
 
 pub use field::TextField;
 pub use kerberos::Written;
+pub use lists::RowList;
 pub use pages::Page;
 pub use table::{Table, TableRow};
 pub use tags::{Chip, Kept, TagInput, TagOrigin};
@@ -73,6 +75,20 @@ pub struct Inheritance {
     pub from: String,
     /// What else there is to know.
     pub note: Option<String>,
+}
+
+impl Field {
+    fn plain(label: String) -> Self {
+        Self {
+            label,
+            input: TextField::default(),
+            hint: None,
+            picks_folder: false,
+            picks_file: false,
+            inherited: None,
+            key: None,
+        }
+    }
 }
 
 /// A labelled choice among a few options.
@@ -278,6 +294,8 @@ pub enum Target {
     Choice(usize),
     /// A box, by its rank.
     Toggle(usize),
+    /// What adds a line to a list.
+    AddRow(RowList),
     /// A button, by its rank.
     Button(usize),
 }
@@ -412,6 +430,12 @@ pub struct Dialog {
     refused: std::cell::Cell<Option<Page>>,
     /// What a form changes.
     form: Option<forms::Form>,
+    /// What the folders above give each list asked one entry a line.
+    above: [Option<Inheritance>; 2],
+    /// Where a password kept by this form belongs.
+    kept_place: Option<String>,
+    /// What the vault holds, while it is open.
+    kept: Option<Vec<SecretId>>,
     /// What a form says is inherited, for each folder that can be chosen.
     inheritance: Vec<forms::Hints>,
     /// The list of options open, if one is.
@@ -450,6 +474,9 @@ impl Dialog {
             vault: None,
             refused: std::cell::Cell::new(None),
             form: None,
+            above: [None, None],
+            kept_place: None,
+            kept: None,
             inheritance: Vec::new(),
             list: None,
             recent: Vec::new(),
@@ -652,17 +679,9 @@ impl Dialog {
     }
 
     fn field(mut self, label: String, masked: bool) -> Self {
-        let mut input = TextField::default();
-        input.masked = masked;
-        self.fields.push(Field {
-            label,
-            input,
-            hint: None,
-            picks_folder: false,
-            picks_file: false,
-            inherited: None,
-            key: None,
-        });
+        let mut field = Field::plain(label);
+        field.input.masked = masked;
+        self.fields.push(field);
         self
     }
 
@@ -1818,6 +1837,7 @@ impl Dialog {
             | Target::Area
             | Target::Choice(_)
             | Target::Toggle(_)
+            | Target::AddRow(_)
             | Target::Button(_) => false,
         }
     }
@@ -2023,6 +2043,7 @@ impl Dialog {
             | Target::Area
             | Target::Choice(_)
             | Target::Toggle(_)
+            | Target::AddRow(_)
             | Target::Button(_) => {
                 return None;
             }
@@ -2085,6 +2106,10 @@ impl Dialog {
                 .map(|button| button.role),
             Target::Toggle(rank) => {
                 self.toggle_option(rank);
+                None
+            }
+            Target::AddRow(list) => {
+                self.add_row(list);
                 None
             }
             Target::Field(field)
