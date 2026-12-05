@@ -25,6 +25,7 @@ use sgkterm_core::{
     },
 };
 use support::{Client, Rules, Server, no_question};
+use tokio::net::TcpSocket;
 
 const PATIENCE: Duration = Duration::from_secs(10);
 
@@ -63,12 +64,12 @@ fn flood() -> SocketAddr {
     address
 }
 
-/// A port nothing listens on.
-fn closed() -> SocketAddr {
-    TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
+/// A port nothing listens on, for as long as the socket given with it is kept:
+/// a port only let go may be handed to a test running beside this one.
+fn closed() -> (SocketAddr, TcpSocket) {
+    let socket = TcpSocket::new_v4().unwrap();
+    socket.bind((Ipv4Addr::LOCALHOST, 0).into()).unwrap();
+    (socket.local_addr().unwrap(), socket)
 }
 
 fn connected(port: u16) -> TcpStream {
@@ -224,7 +225,7 @@ fn a_tunnel_opens_no_shell() {
 #[test]
 fn a_destination_that_cannot_be_reached_is_said_and_the_tunnel_stays() {
     let (server, home) = (server(), Home::new());
-    let gone = closed();
+    let (gone, _held) = closed();
     let (mut client, port) = home.listening(&server, to(gone));
     assert!(ends(&mut connected(port)));
     let said = client.until(no_question, |progress| match progress {
@@ -370,7 +371,8 @@ fn a_proxy_refuses_what_it_does_not_do() {
     assert_eq!(status, 1);
     assert!(ends(&mut stream));
     // A destination the server cannot reach.
-    let (mut stream, status) = ask(port, 1, 1, &[127, 0, 0, 1], closed().port());
+    let (gone, _held) = closed();
+    let (mut stream, status) = ask(port, 1, 1, &[127, 0, 0, 1], gone.port());
     assert_eq!(status, 5);
     assert!(ends(&mut stream));
     assert!(!server.log().iter().any(|entry| entry.contains("a b")));
