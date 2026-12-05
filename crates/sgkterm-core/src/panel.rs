@@ -4,6 +4,7 @@
 
 //! Lists the user walks through: what the vault keeps, and their keys.
 
+use crate::inventory::Catalog;
 use crate::{
     arrangement::Shape,
     i18n::{Language, Text},
@@ -109,6 +110,7 @@ pub fn vault_rows(language: Language, entries: &[SecretId]) -> Vec<Row> {
                 }
                 SecretId::Kerberos(principal) => (printable(principal), Text::KerberosKind),
                 SecretId::Sudo(user) => (printable(user), Text::SudoKind),
+                SecretId::Inventory { account, .. } => (printable(account), Text::SharedKind),
             };
             Row {
                 title,
@@ -116,6 +118,17 @@ pub fn vault_rows(language: Language, entries: &[SecretId]) -> Vec<Row> {
             }
         })
         .collect()
+}
+
+/// Says which folder or server each password of the inventory is for.
+pub fn name_places(rows: &mut [Row], entries: &[SecretId], catalog: &Catalog) {
+    for (row, entry) in rows.iter_mut().zip(entries) {
+        if let SecretId::Inventory { place, .. } = entry {
+            let name = catalog.place_name(place);
+            let name = name.as_deref().unwrap_or(place);
+            row.detail = format!("{}: {}", row.detail, printable(name));
+        }
+    }
 }
 
 /// The rows of the workspaces: their names, and what each opens.

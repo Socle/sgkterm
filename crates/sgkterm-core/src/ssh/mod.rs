@@ -7,6 +7,7 @@
 //! A session asks its questions, about a server key or a secret, as events; the
 //! interface answers them through [`Session::answer`](crate::session::Session::answer).
 
+use crate::vault::SecretId;
 use std::{fmt, path::PathBuf, time::Duration};
 
 use zeroize::Zeroizing;
@@ -126,6 +127,9 @@ pub struct Hop {
     pub alias: Option<String>,
     /// Options of the configuration file that apply but are not honoured.
     pub ignored: Vec<String>,
+    /// Passwords of the inventory to look for in the vault when the account on
+    /// this server has none of its own, the nearest first.
+    pub shared: Vec<SecretId>,
 }
 
 impl Hop {
@@ -149,6 +153,7 @@ impl Hop {
             keepalive_max: None,
             alias: None,
             ignored: Vec::new(),
+            shared: Vec::new(),
         }
     }
 

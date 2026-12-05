@@ -1634,9 +1634,21 @@ texts! {
     FillButton => ("Fill", "Remplir", "Rellenar"),
     /// Names the variables of a session.
     EnvLabel => (
-        "Variables (NAME=value; …), \"none\" takes none from above",
-        "Variables (NOM=valeur; …), « none » n’en reprend aucune",
-        "Variables (NOMBRE=valor; …), \"none\" no toma las de arriba"
+        "Variables (NAME=value; …)",
+        "Variables (NOM=valeur; …)",
+        "Variables (NOMBRE=valor; …)"
+    ),
+    /// What the vault list says of a password of the inventory.
+    SharedKind => ("Password of the inventory", "Mot de passe de l’inventaire", "Contraseña del inventario"),
+    /// Names the account a password is kept for.
+    SharedAccountLabel => ("Password for account (empty: the one used here)", "Mot de passe du compte (vide : celui d’ici)", "Contraseña de la cuenta (vacío: la de aquí)"),
+    /// Names a password kept for a folder or a server.
+    SharedPasswordLabel => ("Password to keep", "Mot de passe à garder", "Contraseña a guardar"),
+    /// What keeping that password means.
+    SharedPasswordHint => (
+        "Kept in the vault for this account, and sent to the servers here. Empty changes nothing.",
+        "Gardé dans le coffre pour ce compte, et envoyé aux serveurs d’ici. Vide : rien ne change.",
+        "Se guarda en la bóveda para esta cuenta y se envía a los servidores de aquí. Vacío: no cambia nada."
     ),
     /// Names the commands typed on opening.
     ScriptLabel => (
@@ -3206,6 +3218,7 @@ impl Language {
                 (false, printable(account))
             }
             SecretId::Passphrase(file) => (false, printable(&file.display().to_string())),
+            SecretId::Inventory { account, .. } => (false, printable(account)),
         };
         let which = match (self, anywhere) {
             (Self::English, false) => format!("The kept password of {account}"),

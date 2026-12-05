@@ -952,6 +952,25 @@ impl MainWindow {
                 main.present(&inventory, opened, over, window, cx);
                 return;
             }
+            // A password to keep waits for the vault, and nothing is written
+            // until it is open.
+            if role == Role::Accept
+                && dialog.read(cx).dialog.holds_password()
+                && cx.global::<Secrets>().state() != VaultState::Open
+            {
+                let gate = cx.new(|cx| VaultGate::new(window, cx));
+                let waiting = dialog.clone();
+                cx.subscribe_in(&gate, window, move |main, _, event, window, cx| {
+                    let GateEvent::Closed { done } = event;
+                    main.show(Overlay::Form(waiting.clone()), window, cx);
+                    if *done {
+                        waiting.update(cx, |_, cx| cx.emit(DialogEvent::Chosen(Role::Accept)));
+                    }
+                })
+                .detach();
+                main.show(Overlay::Gate(gate), window, cx);
+                return;
+            }
             let mut said = None;
             match role {
                 Role::Cancel => {}
@@ -964,8 +983,18 @@ impl MainWindow {
                     if !done {
                         return;
                     }
+                    let unsaved = dialog
+                        .update(cx, |view, _| view.dialog.password_to_keep())
+                        .and_then(|(id, secret)| {
+                            let vault = cx.global::<Secrets>().vault.clone();
+                            vault.with(|vault| vault.remember(id, &secret)).err()
+                        });
                     inventory.update(cx, |view, cx| {
                         view.browser.applied(&dialog.read(cx).dialog);
+                        if let Some(error) = unsaved {
+                            let language = cx.global::<Preferences>().language;
+                            view.browser.error = Some(language.vault_error(&error));
+                        }
                     });
                     // What it leaves to ask is asked over the same list.
                     if let Some(asked) = servers::follow_up(&dialog.read(cx).dialog, cx) {

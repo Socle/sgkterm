@@ -21,6 +21,14 @@ over and lists the keys of `~/.ssh`. Its file is `vault.toml`, next to
   without a server is the `sudo` password of that account name: offered at `sudo`
   on any server that has none of its own, never used to log in.
 
+**Passwords of a folder or a server.** The *Access* tab of their window keeps a
+password for one account name, in the vault. It answers the password prompt of
+the destination when the vault is open, that account has no password of its own
+there, and the server, or one of its folders (nearest first), has one for that
+account. It is sent without asking: moving a server into a folder, by hand or by
+a classification rule, gives it that folder's password. Jump hosts, proxies and
+`sudo` never receive it. The vault list shows and forgets them.
+
 **Locking.** It never opens by itself. It locks before the computer sleeps and
 after 15 minutes without activity. While a secret is typed in a dialog, macOS
 secure input keeps other programs from reading the keyboard.

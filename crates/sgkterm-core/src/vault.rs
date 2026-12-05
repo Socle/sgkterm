@@ -53,6 +53,15 @@ pub enum SecretId {
     /// The password `sudo` asks of an account name, on any server that has none
     /// of its own. Never offered to a server to log in.
     Sudo(String),
+    /// The password of an account name on the servers of a folder, or on one
+    /// server of the inventory, however it is reached.
+    Inventory {
+        /// `folder:` and its number, `manual:` and the number of a server, or
+        /// `name:` and the full name of a discovered one.
+        place: String,
+        /// The account name.
+        account: String,
+    },
 }
 
 /// Whether the vault can give secrets.
@@ -360,6 +369,7 @@ fn encode(secrets: &BTreeMap<SecretId, Secret>) -> Zeroizing<Vec<u8>> {
             SecretId::Passphrase(_) => 2,
             SecretId::Kerberos(_) => 3,
             SecretId::Sudo(_) => 4,
+            SecretId::Inventory { .. } => 5,
         });
         for part in [name(id).as_bytes(), secret.expose().as_bytes()] {
             // Far longer than any file the vault accepts.
@@ -377,6 +387,8 @@ fn name(id: &SecretId) -> std::borrow::Cow<'_, str> {
             account.into()
         }
         SecretId::Passphrase(file) => file.to_string_lossy(),
+        // An account name holds no line break.
+        SecretId::Inventory { place, account } => format!("{account}\n{place}").into(),
     }
 }
 
@@ -398,6 +410,13 @@ fn decode_secrets(mut bytes: &[u8]) -> Option<BTreeMap<SecretId, Secret>> {
             2 => SecretId::Passphrase(name.into()),
             3 => SecretId::Kerberos(name.to_owned()),
             4 => SecretId::Sudo(name.to_owned()),
+            5 => {
+                let (account, place) = name.split_once('\n')?;
+                SecretId::Inventory {
+                    place: place.to_owned(),
+                    account: account.to_owned(),
+                }
+            }
             _ => return None,
         };
         secrets.insert(id, Secret::from(part(&mut bytes)?));

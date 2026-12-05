@@ -7,6 +7,7 @@
 
 use crate::inventory::{Inherited, variables};
 use crate::recording::Record;
+use crate::vault::SecretId;
 use std::{
     collections::BTreeMap,
     env,
@@ -188,6 +189,15 @@ pub fn destination(
         resolver.through(&typed, &mut seen, &mut route)?;
     }
     let mut hop = target.hop;
+    // Nor is a jump host ever given a password of the inventory.
+    hop.shared = target
+        .places
+        .into_iter()
+        .map(|place| SecretId::Inventory {
+            place,
+            account: hop.user.clone(),
+        })
+        .collect();
     // A jump host is only crossed: it is never lent the agent, whatever says so.
     hop.forward_agent = target.forward_agent;
     // What the inventory says of delegation is for the destination alone.
@@ -513,6 +523,8 @@ struct Resolved {
     /// The lines the inventory has typed once the shell is open.
     script: Vec<String>,
     env: Vec<(String, String)>,
+    /// Where passwords of the inventory are looked for.
+    places: Vec<String>,
     /// Whether the inventory has the prompts of `sudo` and `su` filled.
     fill_passwords: bool,
     record: Option<Kind>,
@@ -850,6 +862,7 @@ impl Resolver<'_> {
         let env = merged(&effective.env);
         Ok(Resolved {
             env,
+            places: entry.map_or_else(Vec::new, |entry| self.defaults.catalog.places(entry)),
             name: consult.to_owned(),
             identity: entry.map_or_else(
                 || Identity::Name(consult.to_owned()),

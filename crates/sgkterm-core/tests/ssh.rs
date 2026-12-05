@@ -2926,3 +2926,35 @@ fn the_variables_of_a_session_are_asked_of_the_server() {
         server.log()
     );
 }
+
+#[test]
+fn the_password_of_a_folder_is_sent_when_the_server_has_none() {
+    let server = Server::start(Rules::password("open"));
+    let home = Home::new();
+    home.trust(&server);
+    let shared = SecretId::Inventory {
+        place: "folder:3".to_owned(),
+        account: "alice".to_owned(),
+    };
+    let mut vault = Vault::new(home.own_known_hosts().with_file_name("vault.toml"));
+    let cost = Cost {
+        memory_kib: 8,
+        iterations: 1,
+        lanes: 1,
+    };
+    vault
+        .create(&Secret::from("master password"), cost)
+        .unwrap();
+    vault
+        .remember(shared.clone(), &Secret::from("open"))
+        .unwrap();
+    let mut destination = hop(server.address);
+    destination.shared = vec![shared];
+    let mut request = home.request(vec![destination]);
+    request.vault = Some(SharedVault::new(vault));
+    let mut client = Client::new(sgkterm_core::ssh::connect(
+        request,
+        TerminalSize::new(80, 24),
+    ));
+    client.expect("welcome", no_question);
+}

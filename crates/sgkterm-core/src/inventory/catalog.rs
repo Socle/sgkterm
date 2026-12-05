@@ -661,6 +661,46 @@ impl Catalog {
         lines
     }
 
+    /// Where the passwords of the inventory for a server are looked for: the
+    /// server, then its folders, the nearest first.
+    pub fn places(&self, entry: &Entry) -> Vec<String> {
+        let mut places = vec![server_place(&entry.id)];
+        let mut next = entry.folder;
+        while next != FolderId::ROOT {
+            places.push(folder_place(next));
+            let Some(folder) = self.folders.get(&next) else {
+                break;
+            };
+            next = folder.parent;
+        }
+        places
+    }
+
+    /// The name of the folder or server a password is kept for, while it is
+    /// there.
+    pub fn place_name(&self, place: &str) -> Option<String> {
+        if let Some(folder) = self.entries.iter().find_map(|entry| {
+            self.places(entry)
+                .into_iter()
+                .position(|held| held == place)
+                .map(|rank| (entry, rank))
+        }) {
+            let (entry, rank) = folder;
+            return Some(match rank {
+                0 => entry.name.clone(),
+                _ => {
+                    let number = place.strip_prefix("folder:")?.parse().ok()?;
+                    self.path(FolderId(number))
+                }
+            });
+        }
+        let number = place.strip_prefix("folder:")?.parse().ok()?;
+        let folder = FolderId(number);
+        self.folders
+            .contains_key(&folder)
+            .then(|| self.path(folder))
+    }
+
     /// The warning a session on a server is shown with.
     pub fn alert(&self, entry: &Entry) -> Option<Alert> {
         let colour = self.effective(entry).colour?.value;
@@ -677,4 +717,17 @@ impl Catalog {
         };
         Some(Alert { colour, label })
     }
+}
+
+/// How a server is designated by the passwords kept for it.
+pub(crate) fn server_place(id: &ServerId) -> String {
+    match id {
+        ServerId::Manual(id) => format!("manual:{id}"),
+        ServerId::Discovered(name) => format!("name:{name}"),
+    }
+}
+
+/// How a folder is designated by the passwords kept for it.
+pub(crate) fn folder_place(folder: FolderId) -> String {
+    format!("folder:{}", folder.0)
 }

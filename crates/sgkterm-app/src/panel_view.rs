@@ -13,8 +13,9 @@ use gpui::{
 };
 use sgkterm_core::{
     i18n::Text,
+    inventory::Catalog,
     key_files::{self, KeyInfo},
-    panel::{Panel, key_rows, vault_rows, workspace_rows},
+    panel::{Panel, key_rows, name_places, vault_rows, workspace_rows},
     vault::SecretId,
 };
 
@@ -22,6 +23,7 @@ use crate::{
     Preferences, appearance, saved,
     secrets::{self, Secrets},
     servers,
+    servers::Servers,
     ui::{self, Look},
 };
 
@@ -118,7 +120,11 @@ impl PanelView {
         let rows = match self.kind {
             PanelKind::Vault => {
                 self.entries = cx.global::<Secrets>().vault.with(|vault| vault.entries());
-                vault_rows(language, &self.entries)
+                let mut rows = vault_rows(language, &self.entries);
+                let servers = cx.global::<Servers>();
+                let catalog = Catalog::new(&servers.inventory, &servers.organisation);
+                name_places(&mut rows, &self.entries, &catalog);
+                rows
             }
             PanelKind::Keys => {
                 self.keys = key_files::list(&key_folder());

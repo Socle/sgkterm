@@ -442,6 +442,13 @@ impl<H: Handler> Attempt<'_, H> {
         self.vault?.with(|vault| vault.secret(id))
     }
 
+    /// The password the vault holds for this account on this server, or else
+    /// one the inventory gives it.
+    fn kept_password(&self, id: &SecretId) -> Option<Secret> {
+        self.kept(id)
+            .or_else(|| self.hop.shared.iter().find_map(|id| self.kept(id)))
+    }
+
     /// Keeps a secret that proved right, saying so if that fails.
     async fn keep(&mut self, id: SecretId, secret: &Secret) -> Result<(), SshError> {
         let kept = self
@@ -485,7 +492,7 @@ impl<H: Handler> Attempt<'_, H> {
 
     async fn password(&mut self, mut offered: MethodSet) -> Result<Outcome, SshError> {
         let id = SecretId::Password(self.hop.account());
-        let mut kept = self.kept(&id);
+        let mut kept = self.kept_password(&id);
         let mut retry = false;
         let mut asked = 0;
         // Held from the first kept password sent until one proves right.
@@ -511,7 +518,7 @@ impl<H: Handler> Attempt<'_, H> {
                     Answer::Secret(password) => (password, false),
                     Answer::Remember(password) => (password, true),
                     Answer::UseVault => {
-                        kept = self.kept(&id);
+                        kept = self.kept_password(&id);
                         chosen = true;
                         continue;
                     }
@@ -545,7 +552,7 @@ impl<H: Handler> Attempt<'_, H> {
         use KeyboardInteractiveAuthResponse as Reply;
 
         let id = SecretId::Password(self.hop.account());
-        let mut kept = self.kept(&id);
+        let mut kept = self.kept_password(&id);
         let mut retry = false;
         let mut asked = 0;
         let mut turn = None;
@@ -606,7 +613,7 @@ impl<H: Handler> Attempt<'_, H> {
                                 break vec![secret];
                             }
                             Answer::UseVault => {
-                                if let Some(secret) = self.kept(&id).filter(|_| password) {
+                                if let Some(secret) = self.kept_password(&id).filter(|_| password) {
                                     break vec![secret];
                                 }
                                 // The vault may be in another state now.

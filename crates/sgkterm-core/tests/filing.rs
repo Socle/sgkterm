@@ -21,6 +21,7 @@ use sgkterm_core::{
     },
     ssh::{Defaults, Delegation, SshConfig, route},
 };
+use sgkterm_core::{ssh::Secret, vault::SecretId};
 
 const DAY: Duration = Duration::from_secs(24 * 3600);
 
@@ -940,4 +941,52 @@ fn variables_are_inherited_one_by_one() {
     for refused in ["1X=a", "NOVALUE", "A B=c", "=x"] {
         assert!(set(&mut world, folder, refused).is_err(), "{refused}");
     }
+}
+
+#[test]
+fn a_password_is_kept_for_a_folder_and_an_account() {
+    let mut world = World::new();
+    let folder = world.folder("Lab");
+    let server = world.manual("web-lab", "lab.sgkterm.test", folder);
+    let opening = sgkterm_core::ssh::destination("bob@web-lab", "", "", &world.defaults()).unwrap();
+    let places = [format!("manual:{server}"), format!("folder:{}", folder.0)];
+    let wanted: Vec<SecretId> = places
+        .into_iter()
+        .map(|place| SecretId::Inventory {
+            place,
+            account: "bob".to_owned(),
+        })
+        .collect();
+    assert_eq!(opening.route.last().unwrap().shared[..2], wanted[..]);
+
+    let mut browser = world.browser_in(Language::English);
+    let defaults = world.defaults();
+    let mut form = (0..6)
+        .find_map(|row| {
+            browser.select_row(row);
+            browser
+                .form(BrowserAction::EditFolder, Language::English, &defaults)
+                .filter(|form| form.fields.iter().any(|f| f.input.text() == "Lab"))
+        })
+        .unwrap();
+    form.show_page(Page::Access);
+    let typed = |form: &mut Dialog, rank: usize, text: &str| {
+        let secrets: Vec<usize> = (0..form.fields.len()).collect();
+        form.focus(Target::Field(secrets[rank]));
+        form.field_mut().unwrap().insert(text);
+    };
+    let password = form
+        .fields
+        .iter()
+        .position(|field| field.input.masked)
+        .unwrap();
+    assert!(!form.holds_password());
+    typed(&mut form, password - 1, "bob");
+    typed(&mut form, password, "open");
+    assert!(form.holds_password());
+    assert!(world.apply(&mut form), "{:?}", form.error);
+    assert_eq!(
+        form.password_to_keep(),
+        Some((wanted[1].clone(), Secret::from("open")))
+    );
 }

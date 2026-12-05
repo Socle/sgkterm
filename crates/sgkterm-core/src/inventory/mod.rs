@@ -16,6 +16,7 @@ pub(crate) use settings::variables;
 pub use catalog::{
     Alert, AlertLabel, Catalog, Effective, Entry, Group, Inherited, JumpError, Source,
 };
+pub(crate) use catalog::{folder_place, server_place};
 pub use discovered::{Changes, DirectorySettings, Inventory, InventoryServer, Schedule};
 pub(crate) use organisation::is_tag;
 pub use organisation::{

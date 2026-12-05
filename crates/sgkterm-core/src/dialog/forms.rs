@@ -7,6 +7,11 @@
 use super::TagOrigin;
 use super::{Chip, Choice, Dialog, Kept, Kind, Role, Table, TagInput, Target, tags::distinct};
 use super::{Inheritance, Page};
+use crate::{
+    inventory::{folder_place, server_place},
+    ssh::Secret as SecretString,
+    vault::SecretId,
+};
 use std::collections::BTreeSet;
 
 use crate::{
@@ -83,6 +88,8 @@ pub(super) enum Key {
     Summary,
     Script,
     Env,
+    SecretAccount,
+    Secret,
     Proxy,
     Fill,
     Resume,
@@ -292,6 +299,8 @@ fn inherits(language: Language, applied: &Applied, catalog: &Catalog) -> Vec<(Ke
 pub(super) struct Outcome {
     /// What there is to say of it.
     said: Option<String>,
+    /// Where the password typed is to be kept, and for which account.
+    keeps: Option<(String, String)>,
     /// The rule just changed, with how many waiting servers it filed.
     changed: Option<(u64, usize)>,
 }
@@ -444,6 +453,53 @@ impl Dialog {
         self
     }
 
+    /// The password to keep for what the form edits, never shown again.
+    fn asking_password(mut self, language: Language) -> Self {
+        self = self.field(language.text(Text::SharedPasswordLabel).to_owned(), true);
+        if let Some(field) = self.fields.last_mut() {
+            field.key = Some(Key::Secret);
+            field.hint = Some(language.text(Text::SharedPasswordHint).to_owned());
+        }
+        self
+    }
+
+    /// Whether a password was typed to be kept, which needs the vault.
+    pub fn holds_password(&self) -> bool {
+        let field = self.fields.iter().find(|f| f.key == Some(Key::Secret));
+        field.is_some_and(|field| !field.input.text().is_empty())
+    }
+
+    /// The password to keep once the form was applied, emptying its field.
+    pub fn password_to_keep(&mut self) -> Option<(SecretId, SecretString)> {
+        let (place, account) = self.outcome.keeps.take()?;
+        let field = self
+            .fields
+            .iter_mut()
+            .find(|f| f.key == Some(Key::Secret))?;
+        let password = SecretString::from(field.input.take());
+        Some((SecretId::Inventory { place, account }, password))
+    }
+
+    /// The account the password typed is for: the one named, or else the one
+    /// this form sets or inherits.
+    fn secret_account(&self, language: Language) -> Result<String, String> {
+        let held = |key| {
+            let field = self.fields.iter().find(|f| f.key == Some(key))?;
+            let typed = Some(field.input.text().trim()).filter(|text| !text.is_empty());
+            typed.or_else(|| field.inherited.as_ref().map(|held| held.value.as_str()))
+        };
+        held(Key::SecretAccount)
+            .or_else(|| held(Key::User))
+            .filter(|user| {
+                !user.contains(|c: char| c == '@' || c.is_whitespace() || c.is_control())
+            })
+            .map(str::to_owned)
+            .ok_or_else(|| {
+                self.refused.set(Some(Page::Access));
+                language.text(Text::AccountNameWanted).to_owned()
+            })
+    }
+
     pub(super) fn choosing(
         mut self,
         label: &str,
@@ -565,6 +621,8 @@ impl Dialog {
             .asking(language, Text::ScriptLabel, Key::Script, &script)
             .asking(language, Text::ProxyLabel, Key::Proxy, &proxy)
             .asking(language, Text::EnvLabel, Key::Env, &env)
+            .asking(language, Text::SharedAccountLabel, Key::SecretAccount, "")
+            .asking_password(language)
             .choosing(
                 language.text(Text::SignInOrder),
                 Key::Methods,
@@ -1791,6 +1849,11 @@ impl Dialog {
         };
         match form {
             Form::Server { id, folders } => {
+                if let Some(id) = id
+                    && self.holds_password()
+                {
+                    outcome.keeps = Some((server_place(id), self.secret_account(language)?));
+                }
                 let settings = self.settings(language, catalog)?;
                 let tags: Vec<String> = self.chips()?.into_iter().map(|chip| chip.name).collect();
                 let name = self.typed(Key::Name).unwrap_or_default().to_owned();
@@ -1805,7 +1868,12 @@ impl Dialog {
                             tags,
                             settings,
                         };
-                        organisation.add_server(new).map(|_| ()).map_err(wrong)
+                        let id = organisation.add_server(new).map_err(wrong)?;
+                        if self.holds_password() {
+                            let place = server_place(&ServerId::Manual(id));
+                            outcome.keeps = Some((place, self.secret_account(language)?));
+                        }
+                        Ok(())
                     }
                     Some(ServerId::Manual(id)) => {
                         let old = organisation
@@ -1852,6 +1920,9 @@ impl Dialog {
                     }
                     None => organisation.add_folder(parent, name).map_err(wrong)?,
                 };
+                if self.holds_password() {
+                    outcome.keeps = Some((folder_place(id), self.secret_account(language)?));
+                }
                 organisation.set_folder_tags(id, &tags).map_err(wrong)?;
                 organisation
                     .set_folder_settings(id, settings)

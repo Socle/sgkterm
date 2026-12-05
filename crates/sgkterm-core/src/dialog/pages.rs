@@ -58,6 +58,8 @@ impl Page {
                 Some(Key::Delegation),
                 Some(Key::ForwardAgent),
                 Some(Key::Fill),
+                Some(Key::SecretAccount),
+                Some(Key::Secret),
             ],
             Self::Session => &[
                 Some(Key::Env),
@@ -72,7 +74,10 @@ impl Page {
 
 /// Whether a key is a setting that can be inherited.
 fn inheritable(key: Key) -> bool {
-    !matches!(key, Key::Name | Key::Address | Key::Folder)
+    !matches!(
+        key,
+        Key::Name | Key::Address | Key::Folder | Key::SecretAccount | Key::Secret
+    )
 }
 
 impl Dialog {
