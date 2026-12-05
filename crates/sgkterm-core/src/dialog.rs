@@ -276,6 +276,8 @@ pub struct Toggle {
     pub heading: Option<String>,
     /// How much it stands for, said at its end.
     pub detail: Option<String>,
+    /// What is said under it.
+    pub hint: Option<String>,
 }
 
 /// The list of options of a choice, while it is open.
@@ -859,6 +861,7 @@ impl Dialog {
                 indent: 0,
                 heading: None,
                 detail: None,
+                hint: None,
                 label: label(Text::SyncVaultToggle),
                 on: vault,
             },
@@ -866,6 +869,7 @@ impl Dialog {
                 indent: 0,
                 heading: None,
                 detail: None,
+                hint: None,
                 label: label(Text::SyncAutomaticToggle),
                 on: false,
             },
@@ -887,6 +891,7 @@ impl Dialog {
             indent: 0,
             heading: None,
             detail: None,
+            hint: None,
             label: language.text(Text::SyncReplaceToggle).to_owned(),
             on: false,
         });
@@ -1038,6 +1043,7 @@ impl Dialog {
                 indent: 0,
                 heading: None,
                 detail: None,
+                hint: None,
                 label: printable(server),
                 on: false,
             })
@@ -1602,6 +1608,7 @@ impl Dialog {
             indent: 0,
             heading: None,
             detail: None,
+            hint: None,
             label: label(text),
             on,
         })
@@ -1682,6 +1689,7 @@ impl Dialog {
             indent: 0,
             heading: None,
             detail: None,
+            hint: None,
             label: language.text(Text::RememberSecret).to_owned(),
             on: false,
         }];

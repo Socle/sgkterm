@@ -1966,6 +1966,24 @@ texts! {
     ExchangeDirectory => ("Servers of the directory", "Serveurs de l’annuaire", "Servidores del directorio"),
     /// The settings.
     ExchangeSettings => ("Settings of folders and servers", "Réglages des dossiers et serveurs", "Ajustes de carpetas y servidores"),
+    /// What accounts and key files are.
+    ExchangeAccountsHint => (
+        "Account names and paths of key files; never a key or a password.",
+        "Noms de compte et chemins des fichiers de clé ; jamais une clé ni un mot de passe.",
+        "Nombres de cuenta y rutas de los archivos de clave; nunca una clave ni una contraseña."
+    ),
+    /// What commands and variables are.
+    ExchangeCommandsHint => (
+        "What is run when a session opens. A secret written there goes in clear.",
+        "Ce qui est lancé à l’ouverture d’une session. Un secret écrit là part en clair.",
+        "Lo que se ejecuta al abrir una sesión. Un secreto escrito ahí sale en claro."
+    ),
+    /// What saved views are.
+    ExchangeViewsHint => (
+        "The searches you saved in the inventory.",
+        "Les recherches enregistrées dans l’inventaire.",
+        "Las búsquedas que ha guardado en el inventario."
+    ),
     /// Accounts and key files.
     ExchangeAccounts => ("Accounts and key files", "Comptes et fichiers de clé", "Cuentas y archivos de clave"),
     /// Commands and variables.

@@ -367,3 +367,13 @@ fn the_boxes_say_how_much_they_stand_for() {
         Some("1 · 1 already there")
     );
 }
+
+/// What is not ticked at first is explained.
+#[test]
+fn the_boxes_left_unticked_say_what_they_hold() {
+    let world = world();
+    let dialog = Dialog::export(Language::English, &world.organisation, &world.snippets);
+    for toggle in &dialog.toggles {
+        assert_eq!(toggle.hint.is_some(), !toggle.on, "{}", toggle.label);
+    }
+}

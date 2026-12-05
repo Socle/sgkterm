@@ -1659,17 +1659,30 @@ impl Render for DialogView {
                         window.focus(&view.focus, cx);
                         cx.notify();
                     }));
-                match &toggle.heading {
-                    Some(heading) => div()
-                        .flex()
-                        .flex_col()
-                        .flex_none()
-                        .gap_1()
-                        .child(div().pt_2().child(SharedString::from(heading.clone())))
-                        .child(line)
-                        .into_any_element(),
-                    None => line.into_any_element(),
+                if toggle.heading.is_none() && toggle.hint.is_none() {
+                    return line.into_any_element();
                 }
+                let heading = toggle
+                    .heading
+                    .clone()
+                    .map(|heading| div().pt_2().child(SharedString::from(heading)));
+                // Under the label, past the box.
+                let hint = toggle.hint.clone().map(|hint| {
+                    div()
+                        .pl(px(18.0 * toggle.indent as f32 + 24.0))
+                        .text_size(px(11.0))
+                        .opacity(0.6)
+                        .child(SharedString::from(hint))
+                });
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_none()
+                    .gap_1()
+                    .children(heading)
+                    .child(line)
+                    .children(hint)
+                    .into_any_element()
             })
             .collect();
 

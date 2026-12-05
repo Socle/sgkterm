@@ -90,6 +90,7 @@ impl Dialog {
                 indent: 0,
                 heading: None,
                 detail: None,
+                hint: None,
                 label: label(Text::OptionMetaToggle),
                 on: settings.option_as_meta,
             }];

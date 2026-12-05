@@ -706,6 +706,7 @@ impl Dialog {
                 indent: 0,
                 heading: None,
                 detail: None,
+                hint: None,
                 label: language.text(label).to_owned(),
                 on: false,
             });

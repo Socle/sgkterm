@@ -141,15 +141,18 @@ impl Dialog {
             false,
             1,
         );
+        dialog.explain(language.text(Text::ExchangeAccountsHint));
         dialog.add_box(
             Item::Commands,
             language.text(Text::ExchangeCommands),
             false,
             1,
         );
+        dialog.explain(language.text(Text::ExchangeCommandsHint));
         dialog.add_box(Item::Rules, language.text(Text::RulesButton), true, 0);
         dialog.add_box(Item::TagRules, language.text(Text::TagRulesButton), true, 0);
         dialog.add_box(Item::Views, language.text(Text::ExchangeViews), false, 0);
+        dialog.explain(language.text(Text::ExchangeViewsHint));
         dialog.add_snippets(language, snippets);
         dialog.set_buttons(
             language,
@@ -280,9 +283,17 @@ impl Dialog {
             indent,
             heading: None,
             detail: None,
+            hint: None,
         });
         if let Some(state) = &mut self.exchange {
             state.items.push(item);
+        }
+    }
+
+    /// Puts an explanation under the box just added.
+    fn explain(&mut self, hint: &str) {
+        if let Some(toggle) = self.toggles.last_mut() {
+            toggle.hint = Some(hint.to_owned());
         }
     }
 
