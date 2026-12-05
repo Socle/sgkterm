@@ -15,12 +15,13 @@ use gpui::{
     px, rgba,
 };
 use sgkterm_core::{
-    dialog::{Choice, Dialog, Role, Target, TextField},
+    dialog::{Choice, Dialog, Role, TagOrigin, Target, TextField},
     geometry,
     i18n::Text,
     recent,
     ssh::printable,
     text_area::{Movement, TextArea},
+    theme::tag_colour,
 };
 use sgkterm_macos::SecureInput;
 
@@ -366,18 +367,25 @@ impl DialogView {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         /// The width of each column; the one without takes what is left.
-        const WIDTHS: [Option<f32>; 5] = [Some(36.0), Some(120.0), None, Some(180.0), Some(64.0)];
+        const NUMBERED: &[Option<f32>] = &[Some(36.0), Some(120.0), None, Some(180.0), Some(64.0)];
+        /// The same where the rows have no rank.
+        const UNNUMBERED: &[Option<f32>] = &[Some(120.0), None, Some(180.0), Some(64.0)];
         let theme = appearance::interface(window.appearance(), cx);
         let chrome = appearance::colour(theme.chrome);
         let selection = appearance::colour(theme.selection);
         let ring = appearance::colour(theme.focus_ring());
         let border = appearance::colour(theme.border());
         let table = self.dialog.table.as_ref()?;
+        let widths = if table.headings.len() == UNNUMBERED.len() {
+            UNNUMBERED
+        } else {
+            NUMBERED
+        };
         let active = focused && self.dialog.target() == Target::Table;
         let cells = |texts: &[String]| {
             texts
                 .iter()
-                .zip(WIDTHS)
+                .zip(widths.iter().copied())
                 .map(|(text, width)| {
                     div()
                         .map(|cell| match width {
@@ -482,6 +490,8 @@ impl DialogView {
         let selection = appearance::colour(theme.selection);
         let ring = appearance::colour(theme.focus_ring());
         let border = appearance::colour(theme.border());
+        let language = cx.global::<Preferences>().language;
+        let origin_said = |origin: TagOrigin| language.text(origin.text()).to_owned();
         let tags = self.dialog.tags.as_ref()?;
         let active = focused && self.dialog.target() == Target::Tags;
         let chip = || {
@@ -506,6 +516,14 @@ impl DialogView {
                     None => held.name.clone(),
                 };
                 chip()
+                    .id(("tag", rank))
+                    .border_1()
+                    .when_some(tags.origin.and_then(tag_colour), |chip, colour| {
+                        chip.border_color(appearance::colour(colour))
+                    })
+                    .when_some(tags.origin, |chip, origin| {
+                        chip.tooltip(icons::tip(origin_said(origin)))
+                    })
                     .when(held.partial.is_some(), |chip| chip.opacity(0.6))
                     .child(SharedString::from(name))
                     .child(
@@ -603,23 +621,26 @@ impl DialogView {
         let kept: Vec<_> = tags
             .kept
             .iter()
-            .map(|kept| {
+            .enumerate()
+            .map(|(block, kept)| {
                 div()
                     .flex()
                     .flex_col()
                     .gap_1()
                     .child(SharedString::from(kept.label.clone()))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_wrap()
-                            .gap_1()
-                            .children(kept.tags.iter().map(|tag| {
-                                chip()
-                                    .opacity(0.6)
-                                    .child(SharedString::from(printable(tag)))
-                            })),
-                    )
+                    .child(div().flex().flex_wrap().gap_1().children(
+                        kept.tags.iter().enumerate().map(|(rank, tag)| {
+                            chip()
+                                .id(("kept-tag", block * 1000 + rank))
+                                .border_1()
+                                .border_color(appearance::colour(
+                                    tag_colour(kept.origin).unwrap_or(theme.border()),
+                                ))
+                                .tooltip(icons::tip(origin_said(kept.origin)))
+                                .opacity(0.8)
+                                .child(SharedString::from(printable(tag)))
+                        }),
+                    ))
             })
             .collect();
         Some(

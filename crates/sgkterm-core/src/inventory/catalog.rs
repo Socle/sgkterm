@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use super::{
     AlertColour, FilingRule, Folder, FolderId, Inventory, Jump, MethodGroup, Organisation,
-    ServerId, ServerSettings, SmartView, organisation,
+    ServerId, ServerSettings, SmartView, TagRule, organisation,
 };
 use crate::{discovery::Access, recording::Record, settings::TicketDelegation};
 
@@ -30,6 +30,8 @@ pub struct Entry {
     pub tags: Vec<String>,
     /// Those its folders give it, from the top.
     pub inherited: Vec<String>,
+    /// The tags the rules give it.
+    pub ruled: Vec<String>,
     /// The host groups of the directory, which the user cannot change.
     pub groups: Vec<String>,
     /// Other names it answers to.
@@ -58,6 +60,20 @@ pub struct Inherited<T> {
     pub from: Source,
 }
 
+/// The tags every rule fitting a server gives it, each once, in order.
+fn ruled(rules: &[TagRule], name: &str, groups: &[String]) -> Vec<String> {
+    let mut seen = BTreeSet::new();
+    let mut tags: Vec<String> = rules
+        .iter()
+        .filter(|rule| rule.criterion.fits(name, groups))
+        .flat_map(|rule| &rule.tags)
+        .filter(|tag| seen.insert(key(tag)))
+        .cloned()
+        .collect();
+    tags.sort_by_key(|tag| key(tag));
+    tags
+}
+
 /// Servers that may be opened together.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Group {
@@ -74,6 +90,7 @@ fn tagged(entry: &Entry) -> impl Iterator<Item = &String> {
         .tags
         .iter()
         .chain(&entry.inherited)
+        .chain(&entry.ruled)
         .chain(&entry.groups)
 }
 
@@ -155,6 +172,7 @@ pub struct Catalog {
     unsorted_tags: Vec<String>,
     views: Vec<SmartView>,
     rules: Vec<FilingRule>,
+    tag_rules: Vec<TagRule>,
     entries: Vec<Entry>,
     ids: BTreeMap<ServerId, usize>,
     /// The discovered servers, by full name.
@@ -200,6 +218,7 @@ impl Catalog {
                 folder: note.map_or(FolderId::UNSORTED, |note| note.folder),
                 tags: note.map_or_else(Vec::new, |note| note.tags.clone()),
                 inherited: Vec::new(),
+                ruled: Vec::new(),
                 groups: server.groups.clone(),
                 aliases: note.map_or_else(Vec::new, |note| note.aliases.clone()),
                 access: Some(server.access),
@@ -214,6 +233,7 @@ impl Catalog {
             folder: server.folder,
             tags: server.tags.clone(),
             inherited: Vec::new(),
+            ruled: Vec::new(),
             groups: Vec::new(),
             aliases: Vec::new(),
             access: None,
@@ -240,8 +260,10 @@ impl Catalog {
             .to_vec();
         for entry in &mut entries {
             entry.inherited = catalog.passed_tags(entry.folder);
+            entry.ruled = ruled(organisation.tag_rules(), &entry.name, &entry.groups);
         }
         catalog.rules = organisation.rules().to_vec();
+        catalog.tag_rules = organisation.tag_rules().to_vec();
         catalog.views = organisation.views().cloned().collect();
         catalog
             .views
@@ -316,6 +338,11 @@ impl Catalog {
     /// The filing rules, in the order they are tried.
     pub fn rules(&self) -> &[FilingRule] {
         &self.rules
+    }
+
+    /// The rules giving tags.
+    pub fn tag_rules(&self) -> &[TagRule] {
+        &self.tag_rules
     }
 
     /// The saved searches, by name.

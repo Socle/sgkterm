@@ -13,7 +13,7 @@ use sgkterm_core::{
     browser::{BrowserAction, Line, Scope, Sheet, Tile, TileKind, Zone},
     i18n::{Language, Text},
     inventory::{Alert, AlertColour, Group},
-    theme::{Rgb, Theme, alert_colours},
+    theme::{Rgb, Theme, alert_colours, tag_colour},
 };
 
 use super::InventoryView;
@@ -731,10 +731,20 @@ impl InventoryView {
             .tags
             .iter()
             .enumerate()
-            .map(|(rank, words)| {
-                let group = Group::Tag(words.clone());
-                tag(words.clone(), theme)
+            .map(|(rank, held)| {
+                let group = Group::Tag(held.name.clone());
+                let colour = tag_colour(held.origin).map(appearance::colour);
+                tag(held.name.clone(), theme)
+                    .when_some(colour, |tag, colour| {
+                        tag.border_color(colour).text_color(colour)
+                    })
                     .id(("sheet-tag", rank))
+                    .tooltip(icons::tip(
+                        cx.global::<Preferences>()
+                            .language
+                            .text(held.origin.text())
+                            .to_owned(),
+                    ))
                     .hover(|style| style.bg(hover))
                     .on_mouse_down(
                         MouseButton::Left,

@@ -52,6 +52,10 @@ asks whether to [group them as panes or open one tab each](#opening-several-serv
 - For several servers, a chip says how many carry it; typed again, it goes to all.
 - A tag on a folder applies to everything in it, subfolders included. Forms show
   such tags apart; they are removed on that folder only.
+- The colour of a tag says where it comes from: blue, written on the server;
+  violet, given by a folder; green, given by a [tag rule](#tag-rules); grey, a
+  directory group. Hovering it says so too. A tag given several times is shown
+  once, in that order. The list of servers shows tags as plain text.
 - In forms, lists of options open with a click, Space or an arrow, and typing
   reaches an option.
 
@@ -127,6 +131,18 @@ servers it matches.
   you confirm.
 - *File unsorted servers* appears when a rule fits a server still waiting: one you
   put back, or one left by a removed or reordered rule.
+
+## Tag rules
+
+*Tag rules* give tags to servers, by directory group or by name pattern, separately
+from filing rules. A pattern also fits manual servers, by their name.
+
+- Every rule that fits a server applies; there is no order.
+- Its tags stay only while it fits: edit or delete the rule, or take the server
+  out of the group, and they go. They cannot be removed on the server.
+- They are searched and opened together like any other tag.
+- Versions of SGKterm older than this feature cannot read an organisation that
+  holds tag rules; they leave the file as it is.
 
 **Duplicates.** A manual server naming a discovered one is listed under
 *Duplicates*. Once merged, the discovered server takes its folder, tags and settings and answers to

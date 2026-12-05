@@ -33,7 +33,7 @@ mod tunnels;
 pub use field::TextField;
 pub use kerberos::Written;
 pub use table::{Table, TableRow};
-pub use tags::{Chip, Kept, TagInput};
+pub use tags::{Chip, Kept, TagInput, TagOrigin};
 
 /// Most suggestions shown at once: more would slow the drawing down, and nobody
 /// reads that far.

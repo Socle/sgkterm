@@ -18,7 +18,7 @@ pub use discovered::{Changes, DirectorySettings, Inventory, InventoryServer, Sch
 pub(crate) use organisation::is_tag;
 pub use organisation::{
     Criterion, Duplicate, FilingRule, Folder, LoadError, ManualServer, NewServer, Note,
-    Organisation, OrganisationError, SmartView,
+    Organisation, OrganisationError, SmartView, TagRule,
 };
 pub use query::Query;
 pub(crate) use query::{folder_term, searched};

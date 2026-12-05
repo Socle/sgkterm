@@ -1708,6 +1708,42 @@ texts! {
         "À son arrivée, un serveur découvert va dans le dossier de la première règle qui lui convient. Enregistrer une règle range aussi les serveurs à classer qu’elle vise.",
         "Al llegar, un servidor descubierto va a la carpeta de la primera regla que le corresponda. Guardar una regla clasifica además los servidores pendientes a los que corresponda."
     ),
+    /// The rules giving tags.
+    TagRulesButton => ("Tag rules", "Règles de tags", "Reglas de etiquetas"),
+    /// What they do.
+    TagRulesExplanation => (
+        "A server has the tags of every rule that fits it, for as long as it does.",
+        "Un serveur porte les tags de toutes les règles qui lui conviennent, tant qu’elles lui conviennent.",
+        "Un servidor lleva las etiquetas de todas las reglas que le correspondan, mientras le correspondan."
+    ),
+    /// What a rule giving tags looks at.
+    TagRuleKind => ("Servers to tag", "Serveurs à taguer", "Servidores a etiquetar"),
+    /// How the groups of such a rule combine.
+    TagGroupsHint => (
+        "A server in any one of the ticked groups is tagged.",
+        "Un serveur de l’un des groupes cochés reçoit les tags.",
+        "Se etiqueta un servidor que esté en cualquiera de los grupos marcados."
+    ),
+    /// Asks before removing rules giving tags.
+    DeleteTagRules => (
+        "Delete these rules? The tags they give go with them.",
+        "Supprimer ces règles ? Les tags qu’elles donnent disparaissent avec elles.",
+        "¿Eliminar estas reglas? Las etiquetas que dan desaparecen con ellas."
+    ),
+    /// The tags rules give a server.
+    RuleTagsKept => (
+        "Given by tag rules (change them there)",
+        "Donnés par les règles de tags (à modifier dans les règles)",
+        "Dadas por las reglas de etiquetas (se cambian en las reglas)"
+    ),
+    /// Where a tag comes from.
+    TagOfServer => ("Written on the server", "Défini sur le serveur", "Definida en el servidor"),
+    /// A tag of a folder.
+    TagOfFolder => ("Given by a folder", "Donné par un dossier", "Dada por una carpeta"),
+    /// A tag of a rule.
+    TagOfRule => ("Given by a tag rule", "Donné par une règle de tags", "Dada por una regla de etiquetas"),
+    /// A group shown as a tag.
+    TagOfGroup => ("Directory group", "Groupe de l’annuaire", "Grupo del directorio"),
     /// Why there is no rule to add.
     RuleNeedsFolder => (
         "Make a folder first: a rule files into one.",
@@ -4281,6 +4317,30 @@ impl Language {
         format!("{rank}. {kind} {text} → {folder}")
     }
 
+    /// A line naming a rule that gives tags.
+    pub fn tag_rule(self, criterion: &Criterion, tags: &[String]) -> String {
+        let (text, tags) = (printable(&criterion.text()), printable(&tags.join(", ")));
+        let kind = match criterion {
+            Criterion::Group(_) => self.choose("group", "groupe", "grupo"),
+            Criterion::Groups(_) => self.choose("groups", "groupes", "grupos"),
+            Criterion::Name(_) => self.choose("name", "nom", "nombre"),
+        };
+        format!("{kind} {text} → {tags}")
+    }
+
+    /// Says which servers a rule giving tags fits.
+    pub fn tagging(self, names: &[&str]) -> String {
+        if names.is_empty() {
+            return self.matching(names, 0);
+        }
+        let (count, listed) = (names.len(), self.listed(names));
+        self.choose(
+            format!("Matching: {count}. {listed}"),
+            format!("Correspondent : {count}. {listed}"),
+            format!("Coinciden: {count}. {listed}"),
+        )
+    }
+
     /// Says how many servers the rules just filed.
     pub fn filed(self, count: usize) -> String {
         self.choose(
@@ -4648,6 +4708,11 @@ impl Language {
                 "This rule is gone.",
                 "Cette règle n’existe plus.",
                 "Esta regla ya no existe.",
+            ),
+            OrganisationError::NoTag => said(
+                "A rule needs at least one tag.",
+                "Une règle demande au moins un tag.",
+                "Una regla necesita al menos una etiqueta.",
             ),
             OrganisationError::FolderCycle => said(
                 "A folder cannot go inside itself.",

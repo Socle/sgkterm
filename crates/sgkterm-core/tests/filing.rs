@@ -12,7 +12,7 @@ use std::{
 
 use sgkterm_core::{
     browser::{Browser, BrowserAction, BrowserState},
-    dialog::{Dialog, Role, Target},
+    dialog::{Dialog, Role, TagOrigin, Target},
     discovery::{Access, DiscoveredServer, Discovery, Gap, Part},
     i18n::Language,
     inventory::{
@@ -800,4 +800,55 @@ fn adding_a_rule_is_not_offered_while_there_is_no_folder() {
     world.folder("web");
     let form = world.form(BrowserAction::Rules).unwrap();
     assert!(form.buttons.iter().all(|button| !button.disabled));
+}
+
+#[test]
+fn a_rule_giving_tags_is_made_over_its_own_list() {
+    let mut world = World::new();
+    world.found(&[("web1.sgkterm.test", &["front"])]);
+    let list = world.form(BrowserAction::TagRules).unwrap();
+    let form = list
+        .opens(
+            Role::AddRule,
+            Language::English,
+            &Catalog::new(&world.inventory, &world.organisation),
+        )
+        .unwrap();
+    assert_eq!(
+        form.widgets(),
+        [Target::Choice(0), Target::Choice(1), Target::Tags]
+    );
+}
+
+#[test]
+fn the_page_says_where_each_tag_comes_from() {
+    let mut world = World::new();
+    world.found(&[("web1.sgkterm.test", &["front"])]);
+    let id = ServerId::Discovered("web1.sgkterm.test".to_owned());
+    world
+        .organisation
+        .set_tags(&id, &["mine".to_owned(), "shared".to_owned()])
+        .unwrap();
+    world
+        .organisation
+        .add_tag_rule(
+            Criterion::Group("front".to_owned()),
+            &["shared".to_owned(), "public".to_owned()],
+        )
+        .unwrap();
+    let sheet = world.browser_in(Language::English).sheet().unwrap();
+    let said: Vec<(&str, TagOrigin)> = sheet
+        .tags
+        .iter()
+        .map(|tag| (tag.name.as_str(), tag.origin))
+        .collect();
+    assert_eq!(
+        said,
+        [
+            ("mine", TagOrigin::Server),
+            ("shared", TagOrigin::Server),
+            ("public", TagOrigin::Rule),
+            ("front", TagOrigin::Group),
+        ]
+    );
 }

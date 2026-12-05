@@ -93,6 +93,7 @@ pub(crate) fn searched(entry: &Entry) -> String {
         .chain(&entry.aliases)
         .chain(&entry.tags)
         .chain(&entry.inherited)
+        .chain(&entry.ruled)
         .chain(&entry.groups);
     for other in others {
         text.push('\n');
@@ -146,6 +147,7 @@ impl Query {
                     .tags
                     .iter()
                     .chain(&entry.inherited)
+                    .chain(&entry.ruled)
                     .chain(&entry.groups)
                     .any(|held| held.to_lowercase() == *tag),
                 Criterion::Folders(folders) => folders.contains(&entry.folder),

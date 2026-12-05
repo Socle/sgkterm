@@ -5,6 +5,7 @@
 //! The dialogs of snippets: writing one, giving its variables, and confirming
 //! what sending it would do.
 
+use super::TagOrigin;
 use super::{Dialog, Kind, Role, TagInput, Target, tags::Kept};
 use crate::{
     i18n::{Language, Text},
@@ -54,6 +55,7 @@ impl Dialog {
         }
         known.sort_by_key(|tag| tag.to_lowercase());
         let none = Kept {
+            origin: TagOrigin::Group,
             label: String::new(),
             tags: Vec::new(),
         };
