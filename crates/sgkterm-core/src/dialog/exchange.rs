@@ -5,7 +5,7 @@
 //! Choosing what of the inventory and of the snippets is written to a file, or
 //! taken from one.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::{Dialog, Kind, Role, Toggle, forms::Key};
 use crate::{
@@ -54,8 +54,8 @@ enum Item {
 pub(super) struct State {
     /// What each box stands for, in their order.
     items: Vec<Item>,
-    /// What is listed: mine to export, or what a file holds.
-    listed: Box<(Organisation, Snippets)>,
+    /// What is mine: what is exported, or what an import goes into.
+    mine: Box<(Organisation, Snippets)>,
     /// What a file holds, when one is read.
     file: Option<Box<Source>>,
 }
@@ -66,8 +66,16 @@ struct Source {
     /// The folders offered to put it in.
     folders: Vec<FolderId>,
     known: BTreeSet<String>,
-    organisation: Organisation,
-    snippets: Snippets,
+}
+
+/// What of a file is mine already.
+struct Already<'a> {
+    servers: BTreeSet<u64>,
+    notes: BTreeSet<&'a str>,
+    rules: usize,
+    tag_rules: usize,
+    views: usize,
+    snippets: BTreeSet<u64>,
 }
 
 /// The folders of an organisation, each after the one holding it, with how deep
@@ -116,7 +124,7 @@ impl Dialog {
             .push(language.text(Text::ExportNoSecrets).to_owned());
         dialog.exchange = Some(State {
             items: Vec::new(),
-            listed: Box::new((organisation.clone(), snippets.clone())),
+            mine: Box::new((organisation.clone(), snippets.clone())),
             file: None,
         });
         dialog.add_places(language, organisation, true, true);
@@ -178,7 +186,7 @@ impl Dialog {
     ) -> Self {
         let mut dialog = Self::new(Kind::Import, &language.import_from(name));
         dialog.language = Some(language);
-        let risks = bundle.risks();
+        let risks = bundle.risks(language.text(Text::Unsorted));
         if !risks.is_empty() {
             dialog
                 .body
@@ -225,7 +233,7 @@ impl Dialog {
             );
         dialog.exchange = Some(State {
             items: Vec::new(),
-            listed: Box::new((bundle.organisation.clone(), bundle.snippets.clone())),
+            mine: Box::new((organisation.clone(), snippets.clone())),
             file: None,
         });
         let held = &bundle.organisation;
@@ -259,8 +267,6 @@ impl Dialog {
                 bundle,
                 folders,
                 known,
-                organisation: organisation.clone(),
-                snippets: snippets.clone(),
             }));
         }
         dialog.set_buttons(
@@ -401,11 +407,10 @@ impl Dialog {
                 toggle.detail = detail;
             }
         }
-        let Some((import, source)) = self.import_chosen() else {
+        let (Some((import, source)), Some(state)) = (self.import_chosen(), &self.exchange) else {
             return;
         };
-        let (mut organisation, mut snippets) =
-            (source.organisation.clone(), source.snippets.clone());
+        let (mut organisation, mut snippets) = (*state.mine).clone();
         self.preview = Some(
             match source
                 .bundle
@@ -417,50 +422,26 @@ impl Dialog {
         );
     }
 
-    /// How much each box stands for.
+    /// How much each box stands for and, of a file, how much of it is mine
+    /// already.
     fn details(&self, language: Language) -> Vec<Option<String>> {
         let Some(state) = &self.exchange else {
             return Vec::new();
         };
-        let (held, snippets) = &*state.listed;
+        let (mine, my_snippets) = &*state.mine;
         let source = state.file.as_deref();
-        // Where a folder of the file would go among mine.
-        let target = |folder: FolderId| {
-            let source = source?;
-            if folder == FolderId::UNSORTED {
-                return Some(folder);
-            }
-            let chosen = self.chosen(Key::Folder).unwrap_or(0);
-            let into = source.folders.get(chosen).copied().unwrap_or_default();
-            let mine = &source.organisation;
-            let path = [mine.path(into), held.path(folder)]
-                .into_iter()
-                .filter(|part| !part.is_empty())
-                .collect::<Vec<_>>()
-                .join("/");
-            mine.find_folder(&path)
+        let (held, snippets) = match source {
+            Some(source) => (&source.bundle.organisation, &source.bundle.snippets),
+            None => (mine, my_snippets),
         };
-        let there = |name: &str, folder: FolderId| {
-            let (Some(source), Some(folder)) = (source, target(folder)) else {
-                return false;
-            };
-            source.organisation.servers().any(|server| {
-                server.folder == folder && server.name.to_lowercase() == name.to_lowercase()
-            })
-        };
-        // A server of the directory is here once listed or noted.
-        let listed_here = |name: &str| {
-            source.is_some_and(|source| {
-                source.known.contains(&name.to_lowercase())
-                    || source.organisation.note(name).is_some()
-            })
-        };
-        let counted = |all: usize, already: usize| {
-            (all > 0).then(|| match already {
+        let already = source.map(|source| self.already(source, mine, my_snippets));
+        let counted = |all: usize, there: usize| {
+            (all > 0).then(|| match there {
                 0 => all.to_string(),
-                _ => language.already_there(all, already),
+                _ => language.already_there(all, there),
             })
         };
+        let there = |count: fn(&Already) -> usize| already.as_ref().map_or(0, count);
         let (places, _) = self.places();
         state
             .items
@@ -479,95 +460,138 @@ impl Dialog {
                     };
                     let manual: Vec<_> = held.servers().filter(|s| within(s.folder)).collect();
                     let noted: Vec<_> = held.notes().filter(|n| within(n.folder)).collect();
-                    let already = manual.iter().filter(|s| there(&s.name, s.folder)).count()
-                        + noted.iter().filter(|n| listed_here(&n.name)).count();
-                    Some(
-                        counted(manual.len() + noted.len(), already)
-                            .unwrap_or_else(|| "0".to_owned()),
-                    )
+                    let all = manual.len() + noted.len();
+                    let known = already.as_ref().map_or(0, |already| {
+                        manual
+                            .iter()
+                            .filter(|s| already.servers.contains(&s.id))
+                            .count()
+                            + noted
+                                .iter()
+                                .filter(|n| already.notes.contains(n.name.as_str()))
+                                .count()
+                    });
+                    Some(counted(all, known).unwrap_or_else(|| "0".to_owned()))
                 }
-                Item::Manual => counted(
-                    held.servers().count(),
-                    held.servers().filter(|s| there(&s.name, s.folder)).count(),
-                ),
-                Item::Directory => counted(
-                    held.notes().count(),
-                    held.notes().filter(|n| listed_here(&n.name)).count(),
-                ),
-                Item::Rules => {
+                Item::Manual => counted(held.servers().count(), there(|a| a.servers.len())),
+                Item::Directory => counted(held.notes().count(), there(|a| a.notes.len())),
+                Item::Rules if source.is_none() => {
                     let all = held.rules().len();
                     let kept = held
                         .rules()
                         .iter()
                         .filter(|rule| places.contains(&rule.folder))
                         .count();
-                    let Some(source) = source else {
-                        return (all > 0).then(|| language.of_all(kept, all));
-                    };
-                    let already = held
-                        .rules()
-                        .iter()
-                        .filter(|rule| {
-                            target(rule.folder).is_some_and(|folder| {
-                                source.organisation.rules().iter().any(|mine| {
-                                    mine.folder == folder && mine.criterion == rule.criterion
-                                })
-                            })
-                        })
-                        .count();
-                    counted(all, already)
+                    (all > 0).then(|| language.of_all(kept, all))
                 }
-                Item::TagRules => counted(
-                    held.tag_rules().len(),
-                    source.map_or(0, |source| {
-                        held.tag_rules()
-                            .iter()
-                            .filter(|rule| {
-                                source.organisation.tag_rules().iter().any(|mine| {
-                                    mine.tags == rule.tags && mine.criterion == rule.criterion
-                                })
-                            })
-                            .count()
-                    }),
-                ),
-                Item::Views => counted(
-                    held.views().count(),
-                    source.map_or(0, |source| {
-                        held.views()
-                            .filter(|view| {
-                                source.organisation.views().any(|mine| {
-                                    mine.name.to_lowercase() == view.name.to_lowercase()
-                                })
-                            })
-                            .count()
-                    }),
-                ),
+                Item::Rules => counted(held.rules().len(), there(|a| a.rules)),
+                Item::TagRules => counted(held.tag_rules().len(), there(|a| a.tag_rules)),
+                Item::Views => counted(held.views().count(), there(|a| a.views)),
                 Item::Snippet(folder) => {
                     let below = format!("{folder}/");
-                    let listed: Vec<_> = snippets
-                        .all()
-                        .iter()
-                        .filter(|s| {
-                            s.folder == *folder
-                                || (!folder.is_empty() && s.folder.starts_with(&below))
-                        })
-                        .collect();
-                    let already = source.map_or(0, |source| {
+                    let listed = snippets.all().iter().filter(|s| {
+                        s.folder == *folder || (!folder.is_empty() && s.folder.starts_with(&below))
+                    });
+                    let known = already.as_ref().map_or(0, |already| {
                         listed
-                            .iter()
-                            .filter(|s| {
-                                source.snippets.all().iter().any(|mine| {
-                                    mine.folder.to_lowercase() == s.folder.to_lowercase()
-                                        && mine.name.to_lowercase() == s.name.to_lowercase()
-                                })
-                            })
+                            .clone()
+                            .filter(|s| already.snippets.contains(&s.id))
                             .count()
                     });
-                    counted(listed.len(), already)
+                    counted(listed.count(), known)
                 }
                 _ => None,
             })
             .collect()
+    }
+
+    /// What of a file is mine already, with the folder chosen to put it in.
+    fn already<'a>(
+        &self,
+        source: &'a Source,
+        mine: &Organisation,
+        my_snippets: &Snippets,
+    ) -> Already<'a> {
+        let held = &source.bundle.organisation;
+        let chosen = self.chosen(Key::Folder).unwrap_or(0);
+        let into = source.folders.get(chosen).copied().unwrap_or_default();
+        let under = mine.path(into);
+        // Where each folder of the file would go among mine, if it is there.
+        let mut targets: BTreeMap<FolderId, FolderId> =
+            BTreeMap::from([(FolderId::UNSORTED, FolderId::UNSORTED)]);
+        let folders = held.folders().map(|folder| folder.id);
+        for folder in folders.chain([FolderId::ROOT]) {
+            let path = [under.clone(), held.path(folder)]
+                .into_iter()
+                .filter(|part| !part.is_empty())
+                .collect::<Vec<_>>()
+                .join("/");
+            if let Some(found) = mine.find_folder(&path) {
+                targets.insert(folder, found);
+            }
+        }
+        let low = str::to_lowercase;
+        let servers: BTreeSet<(FolderId, String)> = mine
+            .servers()
+            .map(|server| (server.folder, low(&server.name)))
+            .collect();
+        let views: BTreeSet<String> = mine.views().map(|view| low(&view.name)).collect();
+        let snippets: BTreeSet<(String, String)> = my_snippets
+            .all()
+            .iter()
+            .map(|s| (low(&s.folder), low(&s.name)))
+            .collect();
+        Already {
+            servers: held
+                .servers()
+                .filter(|server| {
+                    targets
+                        .get(&server.folder)
+                        .is_some_and(|&folder| servers.contains(&(folder, low(&server.name))))
+                })
+                .map(|server| server.id)
+                .collect(),
+            // A server of the directory is here once listed or noted.
+            notes: held
+                .notes()
+                .filter(|note| {
+                    source.known.contains(&low(&note.name)) || mine.note(&note.name).is_some()
+                })
+                .map(|note| note.name.as_str())
+                .collect(),
+            rules: held
+                .rules()
+                .iter()
+                .filter(|rule| {
+                    targets.get(&rule.folder).is_some_and(|&folder| {
+                        mine.rules()
+                            .iter()
+                            .any(|own| own.folder == folder && own.criterion == rule.criterion)
+                    })
+                })
+                .count(),
+            tag_rules: held
+                .tag_rules()
+                .iter()
+                .filter(|rule| {
+                    mine.tag_rules()
+                        .iter()
+                        .any(|own| own.tags == rule.tags && own.criterion == rule.criterion)
+                })
+                .count(),
+            views: held
+                .views()
+                .filter(|view| views.contains(&low(&view.name)))
+                .count(),
+            snippets: source
+                .bundle
+                .snippets
+                .all()
+                .iter()
+                .filter(|s| snippets.contains(&(low(&s.folder), low(&s.name))))
+                .map(|s| s.id)
+                .collect(),
+        }
     }
 
     fn on(&self, wanted: &Item) -> bool {

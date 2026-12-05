@@ -302,8 +302,9 @@ impl Bundle {
     }
 
     /// What of the file runs commands or changes the way to a server, one line
-    /// for each, naming where it is set.
-    pub fn risks(&self) -> Vec<String> {
+    /// for each, naming where it is set; `unsorted` names the folder of those
+    /// waiting to be sorted.
+    pub fn risks(&self, unsorted: &str) -> Vec<String> {
         let held = &self.organisation;
         let folders = held
             .folders
@@ -311,7 +312,7 @@ impl Bundle {
             .map(|f| (held.path(f.id), &f.settings));
         let servers = held.servers.values().map(|s| (s.name.clone(), &s.settings));
         let notes = held.notes.values().map(|n| (n.name.clone(), &n.settings));
-        std::iter::once((String::new(), &held.unsorted))
+        std::iter::once((unsorted.to_owned(), &held.unsorted))
             .chain(folders)
             .chain(servers)
             .chain(notes)
@@ -476,17 +477,33 @@ impl Bundle {
             }
         }
         if import.settings {
-            for folder in file.folders.values() {
-                let id = place(folder.id);
-                if let Some(mine) = held.folders.get_mut(&id)
-                    && (made.contains(&id) || import.replace)
-                {
-                    let mut settings = follow(&folder.settings);
-                    if !import.risky {
-                        keep_risks(&mut settings, &mine.settings);
-                    }
-                    mine.settings = settings;
-                    mine.tags.clone_from(&folder.tags);
+            let unsorted = (&file.unsorted, &file.unsorted_tags, FolderId::UNSORTED);
+            let said = file
+                .folders
+                .values()
+                .map(|folder| (&folder.settings, &folder.tags, place(folder.id)));
+            // Those waiting to be sorted have settings only where chosen.
+            let waiting = import.places.contains(&FolderId::UNSORTED)
+                && (!file.unsorted.is_default() || !file.unsorted_tags.is_empty());
+            for (settings, tags, id) in waiting.then_some(unsorted).into_iter().chain(said) {
+                let (mine, mine_tags) = match held.folders.get(&id) {
+                    Some(folder) => (&folder.settings, &folder.tags),
+                    None => (&held.unsorted, &held.unsorted_tags),
+                };
+                let untouched = mine.is_default() && mine_tags.is_empty();
+                let new = made.contains(&id);
+                let mut next = follow(settings);
+                if !import.risky {
+                    keep_risks(&mut next, mine);
+                }
+                if (*mine == next && mine_tags == tags) || !(new || import.replace || untouched) {
+                    continue;
+                }
+                held.set_folder_settings(id, next)?;
+                held.set_folder_tags(id, tags)?;
+                // A folder just made comes with what it holds.
+                if !new {
+                    done.changed += 1;
                 }
             }
         }

@@ -164,7 +164,7 @@ fn another_file_is_not_taken_for_one() {
 fn what_runs_or_redirects_is_imported_only_when_said() {
     let world = world();
     let bundle = exported(&world, &selection(&world));
-    assert!(!bundle.risks().is_empty());
+    assert!(!bundle.risks("Unsorted").is_empty());
     let mut organisation = Organisation::default();
     let mut snippets = Snippets::default();
     let import = Import::everything(&bundle);
@@ -375,6 +375,51 @@ fn the_boxes_left_unticked_say_what_they_hold() {
     let dialog = Dialog::export(Language::English, &world.organisation, &world.snippets);
     for toggle in &dialog.toggles {
         assert_eq!(toggle.hint.is_some(), !toggle.on, "{}", toggle.label);
+    }
+}
+
+/// Replacing says what it changes of folders too, and of those waiting.
+#[test]
+fn the_settings_of_folders_are_counted_when_replaced() {
+    let mut world = world();
+    let port = |port| ServerSettings {
+        port: Some(port),
+        ..ServerSettings::default()
+    };
+    world
+        .organisation
+        .set_folder_settings(world.lab, port(2022))
+        .unwrap();
+    world
+        .organisation
+        .set_folder_settings(FolderId::UNSORTED, port(2023))
+        .unwrap();
+    let all = Selection::everything(&world.organisation, &world.snippets);
+    let bundle = exported(&world, &all);
+    let mut organisation = world.organisation.clone();
+    organisation
+        .set_folder_settings(world.lab, port(22))
+        .unwrap();
+    organisation
+        .set_folder_settings(FolderId::UNSORTED, ServerSettings::default())
+        .unwrap();
+    let known = BTreeSet::from(["db.sgkterm.test".to_owned()]);
+    let import = Import {
+        replace: true,
+        ..Import::everything(&bundle)
+    };
+    let done = bundle
+        .merge(
+            &import,
+            &known,
+            &mut organisation,
+            &mut world.snippets.clone(),
+        )
+        .unwrap();
+    assert_eq!((done.added, done.changed), (0, 2));
+    for (folder, wanted) in [(world.lab, 2022), (FolderId::UNSORTED, 2023)] {
+        let held = organisation.folder_settings(folder).unwrap();
+        assert_eq!(held.port, Some(wanted));
     }
 }
 
