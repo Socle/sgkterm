@@ -4421,13 +4421,71 @@ impl Language {
         asked
     }
 
-    /// Asks before removing a folder.
-    pub fn delete_folder(self, folder: &str, into: &str) -> String {
-        let (folder, into) = (printable(folder), printable(into));
+    /// Asks before removing a folder; `into` is where its folders go, if it
+    /// holds any.
+    pub fn delete_folder(self, folder: &str, into: Option<&str>) -> String {
+        let folder = printable(folder);
+        let asked = self.choose(
+            format!("Delete the folder {folder}?"),
+            format!("Supprimer le dossier {folder} ?"),
+            format!("¿Eliminar la carpeta {folder}?"),
+        );
+        let Some(into) = into.map(printable) else {
+            return asked;
+        };
+        let moved = self.choose(
+            format!("Its folders move to {into}, with what they hold."),
+            format!("Ses dossiers passent dans {into}, avec leur contenu."),
+            format!("Sus carpetas pasan a {into}, con su contenido."),
+        );
+        format!("{asked} {moved}")
+    }
+
+    /// An option moving what a removed folder held.
+    pub fn move_to(self, folder: &str) -> String {
+        let folder = printable(folder);
         self.choose(
-            format!("Delete the folder {folder}? What it holds moves to {into}."),
-            format!("Supprimer le dossier {folder} ? Son contenu passe dans {into}."),
-            format!("¿Eliminar la carpeta {folder}? Su contenido pasa a {into}."),
+            format!("Move to {folder}"),
+            format!("Passer dans {folder}"),
+            format!("Pasar a {folder}"),
+        )
+    }
+
+    /// What is chosen for the servers added by hand a folder holds.
+    pub fn held_servers(self, count: usize) -> String {
+        self.choose(
+            format!("Its servers ({count})"),
+            format!("Ses serveurs ({count})"),
+            format!("Sus servidores ({count})"),
+        )
+    }
+
+    /// Says what becomes of the servers of the directory a folder holds.
+    pub fn discovered_wait(self, count: usize) -> String {
+        self.choose(
+            format!("Servers of the directory ({count}) return to Unsorted."),
+            format!("Les serveurs de l’annuaire ({count}) retournent dans À classer."),
+            format!("Los servidores del directorio ({count}) vuelven a Por clasificar."),
+        )
+    }
+
+    /// What is chosen for the filing rules into a removed folder.
+    pub fn held_rules(self, rules: &str) -> String {
+        let rules = printable(rules);
+        self.choose(
+            format!("Filing rules: {rules}"),
+            format!("Règles de classement : {rules}"),
+            format!("Reglas de clasificación: {rules}"),
+        )
+    }
+
+    /// Says that the filing rules into a removed folder go with it.
+    pub fn rules_removed(self, rules: &str) -> String {
+        let rules = printable(rules);
+        self.choose(
+            format!("Its filing rules are removed too: {rules}"),
+            format!("Ses règles de classement sont supprimées aussi : {rules}"),
+            format!("Sus reglas de clasificación se eliminan también: {rules}"),
         )
     }
 

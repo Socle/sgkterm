@@ -43,6 +43,10 @@ asks whether to [group them as panes or open one tab each](#opening-several-serv
 
 ## Folders and tags
 
+- Deleting a folder moves the folders in it up, with what they hold. Its own
+  servers return to **Unsorted**; those you added can be removed instead. The
+  [filing rules](#filing-rules) into it can be moved up or removed.
+
 - A server is in one folder, or at the top.
 - Servers you add are **manual**.
 - Servers of the directory arrive in **Unsorted**. They can be filed, tagged and

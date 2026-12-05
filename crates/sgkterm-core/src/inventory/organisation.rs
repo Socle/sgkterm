@@ -666,7 +666,7 @@ impl Organisation {
             if server.link.is_none() {
                 address(&server.address)?;
             }
-            self.holds_manual(server.folder)?;
+            self.exists(server.folder)?;
             tags(&server.tags)?;
             server.settings.validate()?;
             if !names.insert((server.folder, server.name.to_lowercase())) {
@@ -717,6 +717,12 @@ impl Organisation {
                 .chain(self.notes.values().map(|note| &note.settings))
         };
         let several_commands = |script: &String| script.contains('\n');
+        // Earlier versions refuse a server added by hand that waits to be
+        // sorted.
+        let waits = |server: &ManualServer| server.folder == FolderId::UNSORTED;
+        if self.servers.values().any(waits) {
+            return WITH_VARIABLES;
+        }
         if settings().any(|settings| {
             settings.env.is_some() || settings.script.as_ref().is_some_and(several_commands)
         }) {
@@ -995,6 +1001,52 @@ impl Organisation {
         Ok(())
     }
 
+    /// Removes a folder. The servers it holds itself wait to be sorted again,
+    /// or are removed if `servers` says so: one of the directory cannot be, and
+    /// waits all the same. The filing rules into it go with it if `rules` says
+    /// so, and otherwise file into the folder that held it, as its folders do.
+    pub fn remove_folder_with(
+        &mut self,
+        id: FolderId,
+        servers: bool,
+        rules: bool,
+    ) -> Result<(), OrganisationError> {
+        self.made(id)?;
+        let mut changed = self.clone();
+        let waiting: Vec<ServerId> = changed
+            .notes
+            .values()
+            .filter(|note| note.folder == id)
+            .map(|note| ServerId::Discovered(note.name.clone()))
+            .collect();
+        let manual: Vec<u64> = changed
+            .servers
+            .values()
+            .filter(|server| server.folder == id)
+            .map(|server| server.id)
+            .collect();
+        for server in manual {
+            if servers {
+                changed.remove_server(server)?;
+                continue;
+            }
+            // Only this puts a server added by hand among those waiting.
+            let name = changed.server(server).map(|held| held.name.clone());
+            let name = name.ok_or(OrganisationError::NoSuchServer)?;
+            changed.free_server(FolderId::UNSORTED, &name, Some(server))?;
+            if let Some(held) = changed.servers.get_mut(&server) {
+                held.folder = FolderId::UNSORTED;
+            }
+        }
+        changed.place(&waiting, FolderId::UNSORTED)?;
+        if rules {
+            changed.rules.retain(|rule| rule.folder != id);
+        }
+        changed.remove_folder(id)?;
+        *self = changed;
+        Ok(())
+    }
+
     /// Removes a folder; what it held goes to the folder that held it.
     pub fn remove_folder(&mut self, id: FolderId) -> Result<(), OrganisationError> {
         let parent = self.made(id)?.parent;
@@ -1155,7 +1207,14 @@ impl Organisation {
             Some(_) => String::new(),
             None => address(&new.address)?,
         };
-        self.holds_manual(new.folder)?;
+        // One waiting to be sorted stays so when saved; none is added there.
+        let waiting = new.folder == FolderId::UNSORTED
+            && self
+                .server(id)
+                .is_some_and(|server| server.folder == FolderId::UNSORTED);
+        if !waiting {
+            self.holds_manual(new.folder)?;
+        }
         new.settings.validate()?;
         self.free_server(new.folder, &name, Some(id))?;
         Ok(ManualServer {

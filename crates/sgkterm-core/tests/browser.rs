@@ -17,6 +17,7 @@ use sgkterm_core::{
     dialog::{Dialog, Role, Target},
     discovery::{Access, DiscoveredServer, Discovery, Gap},
     i18n::{Language, Text},
+    inventory::Criterion,
     inventory::{
         AlertColour, AlertLabel, Catalog, FolderId, Group, Inventory, Jump, MethodGroup, NewServer,
         Organisation, ServerId, ServerSettings,
@@ -987,8 +988,41 @@ fn deleting_asks_first_and_return_does_not_confirm() {
     assert_eq!(world.organisation.folders().count(), 0);
     assert_eq!(
         world.organisation.servers().next().unwrap().folder,
-        FolderId::ROOT
+        FolderId::UNSORTED
     );
+}
+
+/// What a removed folder held is chosen in the box that asks, and nothing is
+/// removed with it unless said.
+#[test]
+fn removing_a_folder_offers_to_remove_its_servers_and_rules() {
+    let mut world = World::new();
+    let top = world.folder(FolderId::ROOT, "top");
+    let web = world.folder(top, "web");
+    world.server("alpha", web);
+    world
+        .organisation
+        .add_rule(Criterion::Name("web*".to_owned()), web)
+        .unwrap();
+    let mut browser = world.browser();
+    browser.open_group_menu(Group::Folder(web));
+    let mut form = world.form(&browser, BrowserAction::DeleteFolder);
+    assert_eq!(form.submit(), Some(Role::Cancel));
+    assert_eq!(form.choices.len(), 2);
+    assert!(form.choices.iter().all(|choice| choice.chosen == 0));
+    assert!(form.choices[1].label.contains("web*"));
+
+    let before = world.organisation.clone();
+    assert!(world.apply(&mut form));
+    assert_eq!(world.organisation.rules()[0].folder, top);
+
+    world.organisation = before;
+    let mut form = world.form(&browser, BrowserAction::DeleteFolder);
+    form.cycle_choice(0, true);
+    form.cycle_choice(1, true);
+    assert!(world.apply(&mut form));
+    assert_eq!(world.organisation.servers().count(), 0);
+    assert!(world.organisation.rules().is_empty());
 }
 
 #[test]

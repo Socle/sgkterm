@@ -165,6 +165,38 @@ fn removing_a_folder_moves_its_content_up() {
 }
 
 #[test]
+fn what_a_removed_folder_held_is_sorted_again_or_removed() {
+    let mut organisation = Organisation::default();
+    let a = organisation.add_folder(FolderId::ROOT, "a").unwrap();
+    let b = organisation.add_folder(a, "b").unwrap();
+    let c = organisation.add_folder(b, "c").unwrap();
+    let web = organisation.add_server(manual("web", b)).unwrap();
+    let below = organisation.add_server(manual("below", c)).unwrap();
+    organisation.place(&[discovered("db")], b).unwrap();
+    let mut removed = organisation.clone();
+
+    organisation.remove_folder_with(b, false, false).unwrap();
+    assert_eq!(organisation.server(web).unwrap().folder, FolderId::UNSORTED);
+    assert_eq!(
+        organisation.folder_of(&discovered("db")),
+        FolderId::UNSORTED
+    );
+    // Folders inside keep what they hold, and move up.
+    assert_eq!(organisation.server(below).unwrap().folder, c);
+    assert_eq!(organisation.path(c), "a/c");
+    // A server added by hand that waits there can be saved as it is.
+    organisation
+        .update_server(web, manual("web", FolderId::UNSORTED))
+        .unwrap();
+
+    // A server of the directory cannot be removed: it waits again.
+    removed.remove_folder_with(b, true, false).unwrap();
+    assert!(removed.server(web).is_none());
+    assert_eq!(removed.folder_of(&discovered("db")), FolderId::UNSORTED);
+    assert_eq!(removed.server(below).unwrap().folder, c);
+}
+
+#[test]
 fn removing_a_folder_never_makes_two_of_a_name() {
     let mut organisation = Organisation::default();
     let a = organisation.add_folder(FolderId::ROOT, "a").unwrap();

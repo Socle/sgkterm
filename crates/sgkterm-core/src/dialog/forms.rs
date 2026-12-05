@@ -103,6 +103,8 @@ pub(super) enum Key {
     Group,
     Pattern,
     Setting,
+    HeldServers,
+    HeldRules,
 }
 
 /// What is said under each setting of a form, of what it inherits.
@@ -805,7 +807,8 @@ impl Dialog {
             ..entry.clone()
         };
         let inherited = applied(&without, defaults);
-        let (ids, names) = folders(language, catalog, false, None);
+        let waiting = entry.folder == FolderId::UNSORTED;
+        let (ids, names) = folders(language, catalog, waiting, None);
         let title = match id {
             Some(_) => Text::EditServer,
             None => Text::NewServer,
@@ -990,7 +993,11 @@ impl Dialog {
         let kept = servers.len() - manual.len();
         let body = language.delete_servers(&listed, kept);
         let form = Form::DeleteServers { servers: manual };
-        Some(Self::form(language.text(Text::DeleteButton), form).confirming(language, body))
+        Some(
+            Self::form(language.text(Text::DeleteButton), form)
+                .saying(body)
+                .confirming(language),
+        )
     }
 
     /// Asks before removing a folder.
@@ -1004,9 +1011,58 @@ impl Dialog {
             path if path.is_empty() => language.text(Text::TopFolder).to_owned(),
             path => path,
         };
-        let body = language.delete_folder(&catalog.path(id), &into);
-        let form = Form::DeleteFolder { id };
-        Some(Self::form(language.text(Text::DeleteFolder), form).confirming(language, body))
+        let held: Vec<&Entry> = catalog
+            .entries()
+            .iter()
+            .filter(|entry| entry.folder == id)
+            .collect();
+        let manual = held
+            .iter()
+            .filter(|entry| matches!(entry.id, ServerId::Manual(_)))
+            .count();
+        let rules: Vec<String> = catalog
+            .rules()
+            .iter()
+            .filter(|rule| rule.folder == id)
+            .map(|rule| rule.criterion.text().into_owned())
+            .collect();
+        let subfolders = catalog.folders().any(|folder| folder.parent == id);
+        let mut dialog = Self::form(language.text(Text::DeleteFolder), Form::DeleteFolder { id });
+        dialog
+            .body
+            .push(language.delete_folder(&catalog.path(id), subfolders.then_some(into.as_str())));
+        let unsorted = language.move_to(language.text(Text::Unsorted));
+        if manual > 0 {
+            dialog = dialog.choosing(
+                &language.held_servers(manual),
+                Key::HeldServers,
+                vec![unsorted, language.text(Text::DeleteButton).to_owned()],
+                0,
+            );
+        }
+        if held.len() > manual {
+            dialog
+                .body
+                .push(language.discovered_wait(held.len() - manual));
+        }
+        if !rules.is_empty() {
+            let listed = shortened(rules.clone()).join(", ");
+            // Filing at the top would file nothing.
+            if parent == FolderId::ROOT {
+                dialog.body.push(language.rules_removed(&listed));
+            } else {
+                dialog = dialog.choosing(
+                    &language.held_rules(&listed),
+                    Key::HeldRules,
+                    vec![
+                        language.move_to(&into),
+                        language.text(Text::DeleteButton).to_owned(),
+                    ],
+                    0,
+                );
+            }
+        }
+        Some(dialog.confirming(language))
     }
 
     /// The tags of servers, to put on and take off.
@@ -1087,7 +1143,11 @@ impl Dialog {
         let view = catalog.views().iter().find(|view| view.id == id)?;
         let body = language.delete_view(&view.name);
         let form = Form::DeleteView { id };
-        Some(Self::form(language.text(Text::DeleteView), form).confirming(language, body))
+        Some(
+            Self::form(language.text(Text::DeleteView), form)
+                .saying(body)
+                .confirming(language),
+        )
     }
 
     /// The filing rules, to be selected, changed, ordered and applied.
@@ -1428,7 +1488,8 @@ impl Dialog {
                     .collect();
                 let form = Form::DeleteRules { ids: selected };
                 let mut dialog = Self::form(language.text(Text::DeleteButton), form)
-                    .confirming(language, language.text(Text::DeleteRules).to_owned());
+                    .saying(language.text(Text::DeleteRules).to_owned())
+                    .confirming(language);
                 dialog.body.extend(shortened(lines));
                 Some(dialog)
             }
@@ -1685,8 +1746,12 @@ impl Dialog {
     }
 
     /// Buttons to delete or not, Return alone deleting nothing.
-    fn confirming(mut self, language: Language, body: String) -> Self {
+    fn saying(mut self, body: String) -> Self {
         self.body.push(body);
+        self
+    }
+
+    fn confirming(mut self, language: Language) -> Self {
         self.set_buttons(
             language,
             &[
@@ -1694,7 +1759,7 @@ impl Dialog {
                 (Text::Cancel, Role::Cancel),
             ],
         );
-        self.focus = 1;
+        self.focus = self.choices.len() + 1;
         self
     }
 
@@ -1949,7 +2014,13 @@ impl Dialog {
                 .iter()
                 .try_for_each(|&id| organisation.remove_server(id))
                 .map_err(wrong),
-            Form::DeleteFolder { id } => organisation.remove_folder(*id).map_err(wrong),
+            Form::DeleteFolder { id } => organisation
+                .remove_folder_with(
+                    *id,
+                    self.chosen(Key::HeldServers) == Some(1),
+                    self.chosen(Key::HeldRules) == Some(1),
+                )
+                .map_err(wrong),
             Form::Tags { servers, before } => {
                 let chips = self.chips()?;
                 let same = |a: &Chip, b: &Chip| a.name.to_lowercase() == b.name.to_lowercase();
@@ -2123,7 +2194,8 @@ fn opens_tag_rule(
                 .collect();
             let form = Form::DeleteTagRules { ids: selected };
             let mut dialog = Dialog::form(language.text(Text::DeleteButton), form)
-                .confirming(language, language.text(Text::DeleteTagRules).to_owned());
+                .saying(language.text(Text::DeleteTagRules).to_owned())
+                .confirming(language);
             dialog.body.extend(shortened(lines));
             Some(dialog)
         }
