@@ -13,7 +13,7 @@ use std::{
     time::{Duration, Instant, SystemTime},
 };
 
-use gpui::{App, BorrowAppContext, Global};
+use gpui::{AnyWeakEntity, App, BorrowAppContext, Global};
 use sgkterm_core::vault::{AutoLock, SharedVault, Vault, VaultState};
 
 use crate::preferences;
@@ -30,6 +30,10 @@ pub struct Secrets {
     lock: AutoLock,
     /// How many times the computer was about to sleep.
     sleeps: Arc<AtomicU64>,
+    /// The vault proposed to a connection, while it is.
+    pub proposal: Option<AnyWeakEntity>,
+    /// When a proposal was last given up.
+    pub declined: Option<Instant>,
 }
 
 impl Global for Secrets {}
@@ -43,12 +47,26 @@ impl Secrets {
             vault: SharedVault::new(Vault::new(file)),
             lock: AutoLock::new(IDLE, Instant::now(), SystemTime::now()),
             sleeps: Arc::default(),
+            proposal: None,
+            declined: None,
         }
     }
 
     /// How many times the computer was about to sleep since the start.
     pub fn sleeps(&self) -> u64 {
         self.sleeps.load(Ordering::SeqCst)
+    }
+
+    /// Whether the vault is being proposed somewhere.
+    pub fn proposing(&self) -> bool {
+        let shown = self.proposal.as_ref();
+        shown.is_some_and(|gate| gate.upgrade().is_some())
+    }
+
+    /// Whether the vault is not to be proposed to what started at `since`:
+    /// it was given up meanwhile.
+    pub fn given_up_since(&self, since: Instant) -> bool {
+        self.declined.is_some_and(|declined| declined >= since)
     }
 
     /// What the vault can do now.

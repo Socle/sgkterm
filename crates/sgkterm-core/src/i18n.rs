@@ -1635,11 +1635,11 @@ texts! {
     /// Names the part of a form that keeps a password.
     KeptPasswordTitle => ("Kept password", "Mot de passe gardé", "Contraseña guardada"),
     /// The vault is not open.
-    KeptUnknown => ("The vault is closed: it cannot say whether one is kept.", "Coffre fermé : impossible de dire si un mot de passe est gardé.", "Bóveda cerrada: no se sabe si hay una contraseña guardada."),
+    KeptUnknown => ("The vault is closed: it cannot say whether one is kept.", "Coffre fermé : impossible de dire si un mot de passe est gardé.", "Cofre cerrado: no se sabe si hay una contraseña guardada."),
     /// What follows was noted when the vault was last open.
-    AsLastOpened => ("This is as of the last opening of the vault.", "D’après la dernière ouverture du coffre.", "Dato de la última apertura de la bóveda."),
+    AsLastOpened => ("This is as of the last opening of the vault.", "D’après la dernière ouverture du coffre.", "Dato de la última apertura del cofre."),
     /// Opens the vault from a form.
-    OpenVaultNow => ("Open the vault", "Ouvrir le coffre", "Abrir la bóveda"),
+    OpenVaultNow => ("Open the vault", "Ouvrir le coffre", "Abrir el cofre"),
     /// Forgets the password kept.
     ForgetKept => ("Forget", "Oublier", "Olvidar"),
     /// The name of a variable.
@@ -1666,7 +1666,7 @@ texts! {
     SharedPasswordHint => (
         "Kept in the vault for this account, and sent to the servers here. Empty changes nothing.",
         "Gardé dans le coffre pour ce compte, et envoyé aux serveurs d’ici. Vide : rien ne change.",
-        "Se guarda en la bóveda para esta cuenta y se envía a los servidores de aquí. Vacío: no cambia nada."
+        "Se guarda en el cofre para esta cuenta y se envía a los servidores de aquí. Vacío: no cambia nada."
     ),
     /// Names the commands typed on opening.
     ScriptLabel => ("Commands on opening", "Commandes à l’ouverture", "Comandos al abrir"),

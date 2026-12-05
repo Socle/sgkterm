@@ -869,7 +869,7 @@ async fn through_proxy(
                     remember = Some(password.clone());
                     Some(password)
                 }
-                Answer::UseVault => {
+                Answer::UseVault | Answer::VaultOpened => {
                     known = kept();
                     continue;
                 }

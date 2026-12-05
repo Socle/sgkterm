@@ -45,6 +45,7 @@ use sgkterm_core::{
     unseen::Unseen,
     updates,
     vault::SecretId,
+    vault::VaultState,
 };
 
 use crate::{
@@ -135,6 +136,14 @@ pub struct TerminalView {
     question: Option<Entity<DialogView>>,
     /// The vault being opened to answer that question.
     gate: Option<Entity<VaultGate>>,
+    /// The question for which the vault is still to be proposed.
+    propose: Option<u64>,
+    /// The question a vault opened anywhere would answer.
+    awaiting_vault: Option<u64>,
+    /// Whether the gate shown was proposed by the question.
+    proposed: bool,
+    /// When the session started.
+    started: Instant,
     /// The list of what may be put in a pane that holds nothing yet.
     chooser: Option<Entity<ChooserView>>,
     /// The destination to keep once the session proves it right.
@@ -234,8 +243,11 @@ impl TerminalView {
         })
         .detach();
         // A password written or a vault locked changes what can be offered.
-        cx.observe_global::<Secrets>(|view, cx| view.look_for_prompt(cx))
-            .detach();
+        cx.observe_global_in::<Secrets>(window, |view, window, cx| {
+            view.vault_answers(window, cx);
+            view.look_for_prompt(cx);
+        })
+        .detach();
         cx.on_focus_in(&focus, window, |view, _, cx| {
             cx.emit(TerminalViewEvent::Focused);
             view.report_focus(true, cx);
@@ -272,6 +284,10 @@ impl TerminalView {
             focus,
             question: None,
             gate: None,
+            propose: None,
+            awaiting_vault: None,
+            proposed: false,
+            started: Instant::now(),
             chooser: None,
             destination: None,
             composing: String::new(),
@@ -338,6 +354,7 @@ impl TerminalView {
     pub fn start(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(mut request) = self.pending.take() {
             request.signal_commands = cx.global::<Preferences>().settings.signals_commands();
+            self.started = Instant::now();
             let session = connect(*request, self.terminal.size());
             self.reading = Some(Self::read(&session, window, cx));
             self.session = Some(session);
@@ -466,6 +483,8 @@ impl TerminalView {
             session.answer(id, answer);
         }
         self.question = None;
+        self.awaiting_vault = None;
+        self.propose = None;
         window.focus(&self.focus, cx);
         cx.emit(TerminalViewEvent::Changed);
         cx.notify();
@@ -478,14 +497,36 @@ impl TerminalView {
         &mut self,
         id: u64,
         typed: Option<Entity<DialogView>>,
+        at_once: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let gate = cx.new(|cx| VaultGate::new(window, cx));
+        let gate = cx.new(|cx| {
+            if at_once {
+                VaultGate::at_prompt(window, cx)
+            } else {
+                VaultGate::new(window, cx)
+            }
+        });
+        self.proposed = at_once;
+        if at_once {
+            let shown = gate.downgrade().into();
+            cx.global_mut::<Secrets>().proposal = Some(shown);
+        }
         cx.subscribe_in(&gate, window, move |view, _, event, window, cx| {
             let GateEvent::Closed { done } = event;
             view.gate = None;
-            if *done {
+            view.proposed = false;
+            if at_once {
+                let secrets = cx.global_mut::<Secrets>();
+                secrets.proposal = None;
+                if !*done {
+                    secrets.declined = Some(Instant::now());
+                }
+            }
+            if *done && at_once {
+                view.vault_answers(window, cx);
+            } else if *done {
                 let answer = typed.as_ref().map_or(Answer::UseVault, |dialog| {
                     dialog.update(cx, |dialog, _| dialog.dialog.answer(Role::Accept))
                 });
@@ -505,16 +546,19 @@ impl TerminalView {
     fn ask(&mut self, id: u64, question: &Question, window: &mut Window, cx: &mut Context<Self>) {
         let language = cx.global::<Preferences>().language;
         let dialog = Dialog::question(language, question);
+        // A hidden tab proposes the vault once it is looked at.
+        self.propose = question.proposes_vault().then_some(id);
+        self.awaiting_vault = self.propose;
         let dialog = cx.new(|cx| DialogView::new(dialog, cx));
         cx.subscribe_in(&dialog, window, move |view, dialog, event, window, cx| {
             let DialogEvent::Chosen(role) = event;
             if *role == Role::Vault {
-                view.open_vault(id, None, window, cx);
+                view.open_vault(id, None, false, window, cx);
                 return;
             }
             // A secret to be kept waits for the vault.
             if dialog.read(cx).dialog.needs_vault(*role) {
-                view.open_vault(id, Some(dialog.clone()), window, cx);
+                view.open_vault(id, Some(dialog.clone()), false, window, cx);
                 return;
             }
             let answer = dialog.update(cx, |dialog, _| dialog.dialog.answer(*role));
@@ -528,6 +572,60 @@ impl TerminalView {
         self.question = Some(dialog);
         cx.emit(TerminalViewEvent::Changed);
         cx.notify();
+        // The vault may have been opened while this was on its way.
+        self.vault_answers(window, cx);
+    }
+
+    /// Answers the question waiting for the vault, once it is open, wherever it
+    /// was opened from. What was started to be typed is left alone.
+    fn vault_answers(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let open = cx.global::<Secrets>().state() == VaultState::Open;
+        let waiting = self.awaiting_vault.filter(|_| open);
+        let (Some(id), Some(question)) = (waiting, &self.question) else {
+            return;
+        };
+        // A gate the user asked for here goes on its own way.
+        if self.gate.is_some() && !self.proposed {
+            return;
+        }
+        let fields = &question.read(cx).dialog.fields;
+        if fields.iter().any(|field| !field.input.text().is_empty()) {
+            return;
+        }
+        let had_keyboard = self.focus_handle(cx).contains_focused(window, cx);
+        self.gate = None;
+        self.proposed = false;
+        self.awaiting_vault = None;
+        self.propose = None;
+        self.question = None;
+        if let Some(session) = &self.session {
+            session.answer(id, Answer::VaultOpened);
+        }
+        // The keyboard stays where it is.
+        if had_keyboard {
+            window.focus(&self.focus, cx);
+        }
+        cx.emit(TerminalViewEvent::Changed);
+        cx.notify();
+    }
+
+    /// Proposes the vault for the question now looked at, once, and in one
+    /// place at a time.
+    fn propose_vault(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let secrets = cx.global::<Secrets>();
+        if secrets.proposing() {
+            // Whatever comes of that one is for this one too.
+            return;
+        }
+        let given_up = secrets.given_up_since(self.started);
+        let closed = secrets.state() == VaultState::Locked;
+        let Some(id) = self.propose.take() else {
+            return;
+        };
+        if given_up || !closed || self.question.is_none() || self.gate.is_some() {
+            return;
+        }
+        self.open_vault(id, None, true, window, cx);
     }
 
     fn receive(&mut self, batch: Vec<SessionEvent>, window: &mut Window, cx: &mut Context<Self>) {
@@ -1885,6 +1983,10 @@ fn button(button: MouseButton) -> Option<Button> {
 
 impl Render for TerminalView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // Only where the keyboard is: nothing takes it from elsewhere.
+        if self.propose.is_some() && self.focus_handle(cx).contains_focused(window, cx) {
+            cx.defer_in(window, Self::propose_vault);
+        }
         // The theme follows the system and the choice of the user.
         self.terminal
             .set_theme(appearance::theme(window.appearance(), cx));

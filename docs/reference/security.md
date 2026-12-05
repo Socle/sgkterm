@@ -14,6 +14,16 @@ over and lists the keys of `~/.ssh`. Its file is `vault.toml`, next to
   remember it. If the vault is not open, accepting unlocks it (or creates it)
   first; giving up there returns to the question. *Unlock the vault* alone uses
   the secret it already holds.
+- When a connection asks for a secret and the vault is closed, unlocking it is
+  proposed at once; on a Mac where Touch ID opens it, the finger is asked for
+  directly. Cancelling Touch ID leaves the master password; cancelling that
+  leaves the question, where the secret can be typed. A tab not shown proposes it
+  when you go to it. It is proposed once, and not after a refused password.
+- One unlocking serves everyone: panes and tunnels waiting for a secret take it
+  from the vault, however it was opened, unless something was already typed in
+  their question. The same account then waits for its password to prove right
+  before it is sent to another server. Giving the proposal up gives it up for
+  every connection already started.
 - A secret is kept only once it has proved right.
 - A kept password answers only a prompt asking for the account password, never a
   one-time code.
@@ -35,7 +45,7 @@ servers and account names that have one, never a password. It is rewritten when
 the vault is opened or changed, and is not synchronized: after a vault is
 received, the window says nothing until it is opened.
 
-**Locking.** It never opens by itself. It locks before the computer sleeps and
+**Locking.** It never opens without your master password or your finger. It locks before the computer sleeps and
 after 15 minutes without activity. While a secret is typed in a dialog, macOS
 secure input keeps other programs from reading the keyboard.
 

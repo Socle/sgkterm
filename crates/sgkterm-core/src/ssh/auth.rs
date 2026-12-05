@@ -414,7 +414,7 @@ impl<H: Handler> Attempt<'_, H> {
             let (passphrase, remember) = match self.asker.ask(question).await? {
                 Answer::Secret(passphrase) => (passphrase, false),
                 Answer::Remember(passphrase) => (passphrase, true),
-                Answer::UseVault => {
+                Answer::UseVault | Answer::VaultOpened => {
                     kept = self.kept(&id);
                     continue;
                 }
@@ -522,6 +522,11 @@ impl<H: Handler> Attempt<'_, H> {
                         chosen = true;
                         continue;
                     }
+                    // Not chosen for this one: it waits its turn.
+                    Answer::VaultOpened => {
+                        kept = self.kept_password(&id);
+                        continue;
+                    }
                     _ => break,
                 };
                 asked += 1;
@@ -612,8 +617,12 @@ impl<H: Handler> Attempt<'_, H> {
                                 to_keep = Some(secret.clone());
                                 break vec![secret];
                             }
-                            Answer::UseVault => {
-                                if let Some(secret) = self.kept_password(&id).filter(|_| password) {
+                            answer @ (Answer::UseVault | Answer::VaultOpened) => {
+                                let held = self.kept_password(&id).filter(|_| password);
+                                if let Some(secret) = held
+                                    && (answer == Answer::UseVault
+                                        || self.kept_may_be_sent(&mut turn).await?)
+                                {
                                     break vec![secret];
                                 }
                                 // The vault may be in another state now.

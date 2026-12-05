@@ -1436,6 +1436,7 @@ impl MainWindow {
         if showing && cx.global::<Secrets>().state() != VaultState::Open {
             self.dismiss(window, cx);
         }
+        self.tunnels_take_vault(window, cx);
         self.refresh_sync(cx);
     }
 

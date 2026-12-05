@@ -1222,6 +1222,56 @@ fn kept_passwords_resume_once_the_refusal_is_answered() {
     assert_eq!(passwords_sent(&second), 1);
 }
 
+/// A vault opened for another connection is not a choice made for this one: a
+/// password just refused elsewhere stays held.
+#[test]
+fn a_vault_opened_elsewhere_does_not_send_a_held_password() {
+    let home = Home::new();
+    let vault = vault(&home);
+    let first = keeping(&home, &vault, "open", "outdated");
+    let second = keeping(&home, &vault, "open", "open");
+    let together = Together {
+        home: &home,
+        vault: &vault,
+        turns: PasswordTurns::default(),
+    };
+    let mut one = together.open(&first);
+    let (id, _) = one.question();
+    one.session.answer(id, Answer::Cancel);
+    one.end(no_question);
+
+    let mut two = together.open(&second);
+    let (id, _) = two.question();
+    two.session.answer(id, Answer::VaultOpened);
+    let (id, _) = two.question();
+    assert_eq!(passwords_sent(&second), 0);
+    two.session.answer(id, secret("open"));
+    two.expect("welcome", no_question);
+}
+
+#[test]
+fn a_vault_opened_elsewhere_answers_a_waiting_connection() {
+    let server = Server::start(Rules::password("open"));
+    let home = Home::new();
+    home.trust(&server);
+    let vault = vault(&home);
+    vault
+        .with(|vault| {
+            vault.remember(account(&server), &Secret::from("open"))?;
+            vault.lock();
+            Ok::<_, sgkterm_core::vault::VaultError>(())
+        })
+        .unwrap();
+    let mut client = open_with(&home, hop(server.address), &vault);
+    let user = vault.clone();
+    client.expect("welcome", move |_| {
+        user.with(|vault| vault.unlock(&Secret::from("master password")))
+            .unwrap();
+        Answer::VaultOpened
+    });
+    assert_eq!(client.questions.len(), 1);
+}
+
 /// Asking for the vault is an answer: its password is then sent.
 #[test]
 fn a_held_kept_password_is_sent_when_the_user_asks_for_the_vault() {

@@ -17,13 +17,16 @@ use sgkterm_core::{
     ssh::{Answer, Question, TunnelRequest, tunnel},
     tunnel_list::{Offered, offered},
     tunnels::{Activity, State, TunnelKey, exposed_address},
+    vault::VaultState,
 };
 
 use super::{MainWindow, Overlay, side::SidePanel};
 use crate::{
     Preferences,
     dialog_view::{DialogEvent, DialogView},
-    saved, servers,
+    saved,
+    secrets::Secrets,
+    servers,
     tunnels_view::{Doing, TunnelsEvent, TunnelsView},
     vault_view::{GateEvent, VaultGate},
 };
@@ -45,6 +48,8 @@ struct Running {
 pub struct Tunnels {
     running: HashMap<TunnelKey, Running>,
     started: u64,
+    /// The question for which the vault was proposed last.
+    proposed: Option<(TunnelKey, u64)>,
 }
 
 impl Tunnels {
@@ -322,8 +327,14 @@ impl MainWindow {
             SessionEvent::Question { id, question } => {
                 running.question = Some((id, question));
                 self.tunnels_changed(cx);
+                // The vault may have been opened while this was on its way.
+                self.tunnels_take_vault(window, cx);
                 // Asked at once of who is on the panel only: popping up while a
                 // terminal has the keyboard, it would take what is being typed.
+                let waits = self.tunnels.running.get(key);
+                if waits.is_some_and(|running| running.question.is_none()) {
+                    return;
+                }
                 let panel = self.open_side() == Some(Side::Tunnels);
                 if panel && self.overlay.is_none() && self.side_has_keyboard(window, cx) {
                     self.ask_for_tunnel(key.clone(), window, cx);
@@ -373,6 +384,40 @@ impl MainWindow {
         }
     }
 
+    /// Answers the tunnels waiting for the vault, once it is open.
+    pub(super) fn tunnels_take_vault(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if cx.global::<Secrets>().state() != VaultState::Open {
+            return;
+        }
+        let waiting: Vec<(TunnelKey, u64)> = self
+            .tunnels
+            .running
+            .iter()
+            .filter_map(|(key, running)| {
+                let (id, asked) = running.question.as_ref()?;
+                asked.proposes_vault().then(|| (key.clone(), *id))
+            })
+            .collect();
+        for (key, id) in waiting {
+            // What was started to be typed is left alone.
+            let typing = match &self.side {
+                Some(SidePanel::Tunnels {
+                    question: Some((asking, dialog)),
+                    ..
+                }) if *asking == key => {
+                    let fields = &dialog.read(cx).dialog.fields;
+                    fields.iter().any(|field| !field.input.text().is_empty())
+                }
+                _ => false,
+            };
+            if !typing {
+                self.answer_tunnel(&key, id, Answer::VaultOpened);
+                self.drop_question(&key, window, cx);
+                self.tunnels_changed(cx);
+            }
+        }
+    }
+
     /// Shows the question of a tunnel on the panel, over the list.
     fn ask_for_tunnel(&mut self, key: TunnelKey, window: &mut Window, cx: &mut Context<Self>) {
         let Some((id, asked)) = self
@@ -397,13 +442,13 @@ impl MainWindow {
         cx.subscribe_in(&dialog, window, move |main, dialog, event, window, cx| {
             let DialogEvent::Chosen(role) = event;
             if *role == Role::Vault {
-                main.open_vault_for_tunnel(asking.clone(), id, None, window, cx);
+                main.open_vault_for_tunnel(asking.clone(), id, None, false, window, cx);
                 return;
             }
             // A secret to be kept waits for the vault.
             if dialog.read(cx).dialog.needs_vault(*role) {
                 let typed = Some(dialog.clone());
-                main.open_vault_for_tunnel(asking.clone(), id, typed, window, cx);
+                main.open_vault_for_tunnel(asking.clone(), id, typed, false, window, cx);
                 return;
             }
             let answer = dialog.update(cx, |view, _| view.dialog.answer(*role));
@@ -412,9 +457,20 @@ impl MainWindow {
         })
         .detach();
         if let Some(SidePanel::Tunnels { question, .. }) = &mut self.side {
-            *question = Some((key, dialog));
+            *question = Some((key.clone(), dialog));
         }
         self.focus_side(window, cx);
+        // Once: giving up comes back here, to the question alone.
+        let proposed = Some((key.clone(), id));
+        let secrets = cx.global::<Secrets>();
+        if asked.proposes_vault()
+            && !secrets.proposing()
+            && secrets.state() == VaultState::Locked
+            && self.tunnels.proposed != proposed
+        {
+            self.tunnels.proposed = proposed;
+            self.open_vault_for_tunnel(key, id, None, true, window, cx);
+        }
     }
 
     fn open_vault_for_tunnel(
@@ -422,13 +478,34 @@ impl MainWindow {
         key: TunnelKey,
         id: u64,
         typed: Option<gpui::Entity<DialogView>>,
+        at_once: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let gate = cx.new(|cx| VaultGate::new(window, cx));
+        let gate = cx.new(|cx| {
+            if at_once {
+                VaultGate::at_prompt(window, cx)
+            } else {
+                VaultGate::new(window, cx)
+            }
+        });
+        if at_once {
+            let shown = gate.downgrade().into();
+            cx.global_mut::<Secrets>().proposal = Some(shown);
+        }
         cx.subscribe_in(&gate, window, move |main, _, event, window, cx| {
             let GateEvent::Closed { done } = event;
-            if *done {
+            if at_once {
+                let secrets = cx.global_mut::<Secrets>();
+                secrets.proposal = None;
+                if !*done {
+                    secrets.declined = Some(std::time::Instant::now());
+                }
+            }
+            if *done && at_once {
+                main.tunnels_take_vault(window, cx);
+                main.show_tunnels(Some(key.clone()), None, window, cx);
+            } else if *done {
                 let answer = typed.as_ref().map_or(Answer::UseVault, |dialog| {
                     dialog.update(cx, |view, _| view.dialog.answer(Role::Accept))
                 });

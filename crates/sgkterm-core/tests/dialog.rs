@@ -741,6 +741,22 @@ fn typing_forgets_the_highlighted_suggestion() {
     assert_eq!(dialog.fields[0].input.text(), "d");
 }
 
+/// A closed vault is proposed at once, once: not after a refusal, nor when
+/// there is none to open or the prompt is not for a kept secret.
+#[test]
+fn a_closed_vault_is_proposed_as_soon_as_a_secret_is_asked() {
+    let asked = |retry, vault| Question::Password {
+        account: "alice@server".to_owned(),
+        retry,
+        vault,
+    };
+    assert!(asked(false, Some(VaultState::Locked)).proposes_vault());
+    assert!(!asked(true, Some(VaultState::Locked)).proposes_vault());
+    assert!(!asked(false, Some(VaultState::Open)).proposes_vault());
+    assert!(!asked(false, Some(VaultState::Absent)).proposes_vault());
+    assert!(!asked(false, None).proposes_vault());
+}
+
 fn password_with(vault: Option<VaultState>) -> Dialog {
     let question = Question::Password {
         account: "alice@server".to_owned(),

@@ -5,6 +5,7 @@
 //! The master password: to create the vault, open it, change that password,
 //! start the vault over, or withdraw Touch ID.
 
+use gpui::BorrowAppContext;
 use gpui::{App, Context, Entity, EventEmitter, FocusHandle, Focusable, Window, prelude::*};
 use sgkterm_core::{
     dialog::{Dialog, Role},
@@ -83,6 +84,21 @@ impl VaultGate {
             (Purpose::Unlock, dialog)
         };
         Self::asking(purpose, dialog, window, cx)
+    }
+
+    /// Opens the vault for a connection that asks for a secret: where Touch ID
+    /// opens it, the finger is asked for at once, and giving that up leaves the
+    /// master password.
+    pub fn at_prompt(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let mut gate = Self::new(window, cx);
+        let trusted = cx
+            .global::<Secrets>()
+            .vault
+            .with(|vault| vault.trusts_device());
+        if trusted && sgkterm_macos::touch_id_available() {
+            gate.touch_id(window, cx);
+        }
+        gate
     }
 
     /// Warns, then puts an empty vault in the place of this one.
@@ -244,7 +260,12 @@ impl VaultGate {
                 gate.busy = false;
                 secrets::activity(cx);
                 match result {
-                    Ok(()) => cx.emit(GateEvent::Closed { done: true }),
+                    Ok(()) => {
+                        cx.emit(GateEvent::Closed { done: true });
+                        // Whoever waits for the vault looks again, after
+                        // whoever asked for it was told.
+                        cx.update_global(|_: &mut Secrets, _| {});
+                    }
                     Err(error) => {
                         let language = cx.global::<Preferences>().language;
                         let message = error.map(|error| language.vault_error(&error));

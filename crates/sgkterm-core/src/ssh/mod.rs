@@ -423,9 +423,35 @@ pub enum Question {
     },
 }
 
+impl Question {
+    /// Whether opening the vault is to be proposed as soon as it is asked: a
+    /// secret is wanted for the first time and the vault, closed, may hold it.
+    pub fn proposes_vault(&self) -> bool {
+        matches!(
+            self,
+            Self::Password {
+                retry: false,
+                vault: Some(VaultState::Locked),
+                ..
+            } | Self::Passphrase {
+                retry: false,
+                vault: Some(VaultState::Locked),
+                ..
+            } | Self::Interactive {
+                retry: false,
+                vault: Some(VaultState::Locked),
+                ..
+            }
+        )
+    }
+}
+
 /// The answer of the user to a [`Question`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Answer {
+    /// The vault was opened since the question: what it holds answers, sent
+    /// with the care any kept password is sent with.
+    VaultOpened,
     /// Trust the server key.
     Accept,
     /// A password or a passphrase.
