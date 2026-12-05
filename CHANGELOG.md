@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.3.0](https://github.com/Socle/sgkterm/compare/v0.2.0...v0.3.0) (2026-12-05)
+
+
+### Features
+
+* tag rules, and tags coloured by where they come from ([8efa7d6](https://github.com/Socle/sgkterm/commit/8efa7d67edcda0244e297f8f3706761c2f344405))
+
+
+### Bug Fixes
+
+* keep the list of several choices off the buttons and give it a way to close ([8efa7d6](https://github.com/Socle/sgkterm/commit/8efa7d67edcda0244e297f8f3706761c2f344405))
+
 ## [0.2.0](https://github.com/Socle/sgkterm/compare/v0.1.0...v0.2.0) (2026-12-04)
 
 
