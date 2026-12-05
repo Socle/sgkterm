@@ -1,5 +1,34 @@
 # Changelog
 
+## [0.4.0](https://github.com/Socle/sgkterm/compare/v0.3.0...v0.4.0) (2026-12-05)
+
+
+### ⚠ BREAKING CHANGES
+
+* update every computer before setting a variable or recording several commands for one server or folder. Earlier versions cannot read such an organisation.
+
+### Features
+
+* ask for Touch ID wherever the vault is opened, and show what is ([5398ab6](https://github.com/Socle/sgkterm/commit/5398ab6624e4dd622c4dfd2a14cce8172dfeefa6))
+* ask variables and commands one a line, and say what password is ([5398ab6](https://github.com/Socle/sgkterm/commit/5398ab6624e4dd622c4dfd2a14cce8172dfeefa6))
+* choose what goes with a deleted folder ([5398ab6](https://github.com/Socle/sgkterm/commit/5398ab6624e4dd622c4dfd2a14cce8172dfeefa6))
+* edit servers and folders in four tabs ([#24](https://github.com/Socle/sgkterm/issues/24)) ([723e296](https://github.com/Socle/sgkterm/commit/723e296aa0b865933cce908c4592a0a11f3641ee))
+* erase a kept password when the edit is saved, and mark the tab ([5398ab6](https://github.com/Socle/sgkterm/commit/5398ab6624e4dd622c4dfd2a14cce8172dfeefa6))
+* export part of the inventory and snippets to a file, and import it ([#27](https://github.com/Socle/sgkterm/issues/27)) ([37cdb10](https://github.com/Socle/sgkterm/commit/37cdb109437931f4d5f5925529344e41a690c791))
+* keep a password even before the vault is open or created ([5398ab6](https://github.com/Socle/sgkterm/commit/5398ab6624e4dd622c4dfd2a14cce8172dfeefa6))
+* keep a password for a folder or a server and an account ([5398ab6](https://github.com/Socle/sgkterm/commit/5398ab6624e4dd622c4dfd2a14cce8172dfeefa6))
+* list the vault by kind, with a search and its settings apart ([5398ab6](https://github.com/Socle/sgkterm/commit/5398ab6624e4dd622c4dfd2a14cce8172dfeefa6))
+* offer the password of a server or a folder at sudo ([5398ab6](https://github.com/Socle/sgkterm/commit/5398ab6624e4dd622c4dfd2a14cce8172dfeefa6))
+* propose the closed vault as soon as a connection wants a secret ([5398ab6](https://github.com/Socle/sgkterm/commit/5398ab6624e4dd622c4dfd2a14cce8172dfeefa6))
+* replace the changed key of a server from the window ([5398ab6](https://github.com/Socle/sgkterm/commit/5398ab6624e4dd622c4dfd2a14cce8172dfeefa6))
+* say which passwords are kept while the vault is closed ([5398ab6](https://github.com/Socle/sgkterm/commit/5398ab6624e4dd622c4dfd2a14cce8172dfeefa6))
+* variables for the sessions of a server or a folder ([#26](https://github.com/Socle/sgkterm/issues/26)) ([5398ab6](https://github.com/Socle/sgkterm/commit/5398ab6624e4dd622c4dfd2a14cce8172dfeefa6))
+
+
+### Bug Fixes
+
+* a right click on a folder outlines and selects it ([5398ab6](https://github.com/Socle/sgkterm/commit/5398ab6624e4dd622c4dfd2a14cce8172dfeefa6))
+
 ## [0.3.0](https://github.com/Socle/sgkterm/compare/v0.2.0...v0.3.0) (2026-12-05)
 
 
