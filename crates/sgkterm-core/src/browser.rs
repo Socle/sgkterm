@@ -605,6 +605,11 @@ impl Browser {
         }
     }
 
+    /// The folder or tag a right click is on, to be shown as such.
+    pub fn pointed(&self) -> Option<&Group> {
+        self.pointed.as_ref()
+    }
+
     /// Chooses the folder or tag a right click is on.
     pub fn open_group_menu(&mut self, group: Group) {
         self.pointed = Some(group);

@@ -1892,6 +1892,7 @@ fn a_folder_shown_or_a_group_pointed_at_offers_to_open_all_it_holds() {
     // A right click on a folder offers it wherever one is.
     browser.select_row(0);
     browser.open_group_menu(Group::Folder(web));
+    assert_eq!(browser.pointed(), Some(&Group::Folder(web)));
     let menu = browser.menu();
     assert_eq!(menu.len(), 5);
     assert_eq!(menu[0].action, BrowserAction::OpenAll);

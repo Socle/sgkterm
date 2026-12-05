@@ -347,6 +347,12 @@ impl InventoryView {
                         theme.background
                     }))
                     .when(shown, |line| line.bg(hover))
+                    // What a right click is on is outlined, like a server.
+                    .when(
+                        folder_group(row.scope)
+                            .is_some_and(|group| self.browser.pointed() == Some(&group)),
+                        |line| line.border_color(appearance::colour(theme.focus_ring())),
+                    )
                     .hover(|style| style.bg(appearance::colour(theme.chrome)))
                     .children(
                         matches!(row.scope, Scope::Folder(_))
@@ -458,7 +464,12 @@ impl InventoryView {
                 .enumerate()
                 .map(|(at, tile)| {
                     let rank = rank + at;
-                    Self::tile(rank, tile, pointed == Some(rank), compact, theme, cx)
+                    // A right click on a folder moves the outline onto it.
+                    let outlined = match self.browser.pointed() {
+                        Some(Group::Folder(held)) => tile.kind == TileKind::Folder(*held),
+                        _ => pointed == Some(rank),
+                    };
+                    Self::tile(rank, tile, outlined, compact, theme, cx)
                 })
                 .collect();
             let mut cards = cards.into_iter().peekable();
