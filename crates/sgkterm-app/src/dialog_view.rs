@@ -15,7 +15,7 @@ use gpui::{
     px, rgba,
 };
 use sgkterm_core::{
-    dialog::{Choice, Dialog, Role, TagOrigin, Target, TextField},
+    dialog::{Choice, Dialog, Page, Role, TagOrigin, Target, TextField},
     geometry,
     i18n::Text,
     recent,
@@ -48,6 +48,38 @@ fn hint(text: String) -> gpui::Div {
         .opacity(0.6)
         .text_size(px(11.0))
         .child(SharedString::from(text))
+}
+
+/// Widths of a form with pages: the card, the labels and what is said of where
+/// a value comes from. What is set takes what is left between them.
+const PAGED_WIDTH: f32 = 640.0;
+const LABEL_WIDTH: f32 = 140.0;
+const ORIGIN_WIDTH: f32 = 130.0;
+
+/// A line of a form with pages: what is asked, where it is set, and where its
+/// value comes from.
+fn row(label: String, control: AnyElement, origin: Option<AnyElement>) -> AnyElement {
+    div()
+        .flex()
+        .flex_none()
+        .items_start()
+        .gap_2()
+        .child(
+            div()
+                .flex_none()
+                .w(px(LABEL_WIDTH))
+                .pt(px(5.0))
+                .child(SharedString::from(label)),
+        )
+        .child(div().flex_1().min_w_0().child(control))
+        .child(
+            div()
+                .flex_none()
+                .w(px(ORIGIN_WIDTH))
+                .pt(px(5.0))
+                .children(origin),
+        )
+        .into_any_element()
 }
 
 /// A dialog on screen.
@@ -253,7 +285,10 @@ impl DialogView {
             Target::Choice(rank) => Some(rank),
             _ => None,
         };
+        let on_pages = self.dialog.target() == Target::Pages;
         match keystroke.key.as_str() {
+            "left" if on_pages => self.turn_page(false),
+            "right" if on_pages => self.turn_page(true),
             "tab" if !command => {
                 if keystroke.modifiers.shift {
                     self.dialog.previous();
@@ -343,6 +378,117 @@ impl DialogView {
         }
     }
 
+    /// Shows the following or the preceding page, from its top.
+    fn turn_page(&mut self, forward: bool) {
+        self.dialog.turn_page(forward);
+        self.body.set_offset(gpui::Point::default());
+    }
+
+    /// The names of the pages, each with how many settings it holds.
+    fn pages_widget(
+        &mut self,
+        focused: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let shown = self.dialog.page()?;
+        let theme = appearance::interface(window.appearance(), cx);
+        let chrome = appearance::colour(theme.chrome);
+        let selection = appearance::colour(theme.selection);
+        let ring = appearance::colour(theme.focus_ring());
+        let border = appearance::colour(theme.border());
+        let paper = appearance::colour(theme.background);
+        let language = cx.global::<Preferences>().language;
+        let active = focused && self.dialog.target() == Target::Pages;
+        let tabs = Page::ALL.into_iter().enumerate().map(|(rank, page)| {
+            let name = language.text(page.text());
+            let name = match self.dialog.own_settings(page) {
+                0 => name.to_owned(),
+                count => format!("{name} · {count}"),
+            };
+            div()
+                .id(("page", rank))
+                .flex()
+                .flex_1()
+                .justify_center()
+                .px_3()
+                .py_1()
+                .rounded_md()
+                .border_1()
+                .border_color(if active && page == shown {
+                    ring
+                } else {
+                    gpui::transparent_black()
+                })
+                .when(page == shown, |tab| tab.bg(selection))
+                .when(page != shown, |tab| tab.hover(|style| style.bg(paper)))
+                .child(SharedString::from(name))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |view, _, window, cx| {
+                        view.dialog.show_page(page);
+                        view.body.set_offset(gpui::Point::default());
+                        window.focus(&view.focus, cx);
+                        cx.notify();
+                    }),
+                )
+        });
+        // A frame of their own shows what can be chosen before any click.
+        let tabs = tabs.enumerate().map(|(rank, tab)| {
+            // A line parts each name from the one before.
+            div()
+                .flex()
+                .flex_1()
+                .when(rank > 0, |part| {
+                    part.border_l_1().border_color(border).pl_1()
+                })
+                .child(tab.flex_1())
+        });
+        Some(
+            div()
+                .flex()
+                .flex_none()
+                .gap_1()
+                .p(px(3.0))
+                .rounded_lg()
+                .border_1()
+                .border_color(border)
+                .bg(chrome)
+                .children(tabs)
+                .into_any_element(),
+        )
+    }
+
+    /// What is said beside a setting: where its value comes from, or what
+    /// gives up the one set here.
+    fn origin_widget(
+        &self,
+        target: Target,
+        from: Option<&str>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        if !self.dialog.is_own(target) {
+            return from.map(|from| hint(from.to_owned()).into_any_element());
+        }
+        let theme = appearance::interface(window.appearance(), cx);
+        let label = cx.global::<Preferences>().language.text(Text::InheritAgain);
+        let id = match target {
+            Target::Choice(rank) => ("inherit-choice", rank),
+            Target::Field(rank) => ("inherit-field", rank),
+            _ => return None,
+        };
+        let button = ui::button(id, SharedString::from(label), Look::Plain, false, theme)
+            .text_size(px(11.0))
+            .on_click(cx.listener(move |view, _, window, cx| {
+                view.dialog.inherit_again(target);
+                window.focus(&view.focus, cx);
+                cx.notify();
+            }));
+        // As wide as its label only.
+        Some(div().flex().child(button).into_any_element())
+    }
+
     /// Scrolls to what has the keyboard, in a form longer than the window.
     fn reveal(&self) {
         if let Some((_, option)) = self.dialog.opened() {
@@ -354,7 +500,9 @@ impl DialogView {
         let target = self.dialog.target();
         let widgets = self.dialog.widgets();
         if let Some(rank) = widgets.iter().position(|&shown| shown == target) {
-            // The lines of text come first.
+            // The lines of text come first, and the names of the pages are
+            // not among what scrolls.
+            let rank = rank.saturating_sub(usize::from(self.dialog.page().is_some()));
             self.body.scroll_to_item(self.dialog.body.len() + rank);
         }
     }
@@ -643,18 +791,24 @@ impl DialogView {
                     ))
             })
             .collect();
-        Some(
-            div()
-                .flex()
-                .flex_col()
-                .flex_none()
-                .gap_1()
-                .child(SharedString::from(tags.label.clone()))
-                .child(entry)
-                .children(proposals)
-                .children(kept)
-                .into_any_element(),
-        )
+        // A form with pages has its labels in a column of their own.
+        let paged = self.dialog.page().is_some();
+        let label = tags.label.clone();
+        let whole = div()
+            .flex()
+            .flex_col()
+            .flex_none()
+            .gap_1()
+            .children((!paged).then(|| SharedString::from(label.clone())))
+            .child(entry)
+            .children(proposals)
+            .children(kept)
+            .into_any_element();
+        Some(if paged {
+            row(label, whole, None)
+        } else {
+            whole
+        })
     }
 
     /// Removes a recent destination from the list and from its file.
@@ -879,6 +1033,24 @@ impl Render for DialogView {
         let target = self.dialog.target();
 
         let language = cx.global::<Preferences>().language;
+        let paged = self.dialog.page().is_some();
+        // Where the value comes from, for each setting of a form with pages.
+        let mut field_origins: Vec<_> = (0..self.dialog.fields.len())
+            .map(|rank| {
+                let held = &self.dialog.fields[rank];
+                let from = held.inherited.as_ref().map(|held| held.from.clone());
+                let target = Target::Field(rank);
+                self.origin_widget(target, from.as_deref(), window, cx)
+            })
+            .collect();
+        let mut choice_origins: Vec<_> = (0..self.dialog.choices.len())
+            .map(|rank| {
+                let held = &self.dialog.choices[rank];
+                let from = held.inherited.as_ref().map(|held| held.from.clone());
+                let target = Target::Choice(rank);
+                self.origin_widget(target, from.as_deref(), window, cx)
+            })
+            .collect();
         let fields = self.dialog.fields.iter().enumerate().map(|(rank, field)| {
             let active = focused && target == Target::Field(rank);
             let composing = if active { self.composing.as_str() } else { "" };
@@ -886,7 +1058,12 @@ impl Render for DialogView {
             let text = FieldLine {
                 id: ("field-line", rank),
                 text: shown,
-                placeholder: None,
+                // What is inherited shows where nothing is set.
+                placeholder: field
+                    .inherited
+                    .as_ref()
+                    .filter(|_| paged)
+                    .map(|held| held.value.clone().into()),
                 cursor,
                 active,
                 selected: field
@@ -939,6 +1116,22 @@ impl Render for DialogView {
             } else {
                 line.into_any_element()
             };
+            if paged {
+                // Where it comes from is said beside; the rest under.
+                let said = match &field.inherited {
+                    Some(inherited) => inherited.note.clone(),
+                    None => field.hint.clone(),
+                };
+                let control = div()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .child(line)
+                    .children(said.map(hint))
+                    .into_any_element();
+                let origin = field_origins[rank].take();
+                return row(field.label.clone(), control, origin);
+            }
             div()
                 .flex()
                 .flex_col()
@@ -947,8 +1140,15 @@ impl Render for DialogView {
                 .child(SharedString::from(field.label.clone()))
                 .child(line)
                 .children(field.hint.clone().map(hint))
+                .into_any_element()
         });
-        let mut fields: Vec<_> = fields.map(|field| Some(field.into_any_element())).collect();
+        let mut fields: Vec<_> = fields.map(Some).collect();
+        let list_width = if self.dialog.page().is_some() {
+            // What is between the labels and the origins, inside the margins.
+            PAGED_WIDTH - LABEL_WIDTH - ORIGIN_WIDTH - 50.0
+        } else {
+            488.0
+        };
 
         let choices: Vec<_> = self
             .dialog
@@ -959,6 +1159,12 @@ impl Render for DialogView {
                 let active = focused && target == Target::Choice(rank);
                 let open = self.dialog.opened().filter(|(open, _)| *open == rank);
                 let was_open = open.is_some();
+                let inherited = choice
+                    .inherited
+                    .as_ref()
+                    .filter(|_| paged && choice.chosen == 0);
+                let said = inherited.map_or_else(|| choice.chosen_text(), |held| &held.value);
+                let faint = inherited.is_some();
                 let value = div()
                     .id(("choice", rank))
                     .flex()
@@ -975,7 +1181,8 @@ impl Render for DialogView {
                             .flex_1()
                             .min_w_0()
                             .truncate()
-                            .child(SharedString::from(choice.chosen_text().to_owned())),
+                            .when(faint, |value| value.opacity(0.5))
+                            .child(SharedString::from(said.to_owned())),
                     )
                     .child(div().flex_none().opacity(0.6).child("▾"))
                     .on_mouse_down(
@@ -1052,7 +1259,7 @@ impl Render for DialogView {
                         .id("options")
                         .flex()
                         .flex_col()
-                        .w(px(488.0))
+                        .w(px(list_width))
                         .max_h(px(220.0))
                         .overflow_y_scroll()
                         .track_scroll(&self.options)
@@ -1084,6 +1291,22 @@ impl Render for DialogView {
                     deferred(anchored().snap_to_window_with_margin(px(8.0)).child(rows))
                         .into_any_element()
                 });
+                if paged {
+                    let said = match &choice.inherited {
+                        Some(inherited) => inherited.note.clone(),
+                        None => choice.hint.clone(),
+                    };
+                    let control = div()
+                        .flex()
+                        .flex_col()
+                        .gap_1()
+                        .child(value)
+                        .children(list)
+                        .children(said.map(hint))
+                        .into_any_element();
+                    let origin = choice_origins[rank].take();
+                    return row(choice.label.clone(), control, origin);
+                }
                 div()
                     .flex()
                     .flex_col()
@@ -1235,7 +1458,8 @@ impl Render for DialogView {
                 Target::Table => table.take(),
                 Target::Choice(rank) => choices.get_mut(rank)?.take(),
                 Target::Toggle(rank) => toggles.get_mut(rank)?.take(),
-                Target::Button(_) => None,
+                // Above what scrolls.
+                Target::Pages | Target::Button(_) => None,
             })
             .collect();
         // Just under the destination, which they complete.
@@ -1249,6 +1473,8 @@ impl Render for DialogView {
                 .child(SharedString::from(preview))
         });
 
+        let pages = self.pages_widget(focused, window, cx);
+        let paged = pages.is_some();
         let main = self.main;
         let buttons = self
             .dialog
@@ -1298,6 +1524,8 @@ impl Render for DialogView {
                 760.0
             } else if self.dialog.area.is_some() {
                 640.0
+            } else if paged {
+                PAGED_WIDTH
             } else {
                 520.0
             }))
@@ -1330,6 +1558,7 @@ impl Render for DialogView {
                     .clone()
                     .map(|error| div().text_color(danger).child(SharedString::from(error))),
             )
+            .children(pages)
             .child(
                 div()
                     .id("body")
@@ -1337,6 +1566,9 @@ impl Render for DialogView {
                     .flex_col()
                     .gap_3()
                     .min_h_0()
+                    // The names of the pages stay in place from one to the
+                    // next.
+                    .when(paged, |body| body.h(px(360.0)))
                     .overflow_y_scroll()
                     .track_scroll(&self.body)
                     .children(

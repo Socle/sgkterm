@@ -12,7 +12,7 @@ use std::{
 
 use sgkterm_core::{
     browser::{Browser, BrowserAction, BrowserState},
-    dialog::{Dialog, Role, TagOrigin, Target},
+    dialog::{Dialog, Page, Role, TagOrigin, Target},
     discovery::{Access, DiscoveredServer, Discovery, Gap, Part},
     i18n::Language,
     inventory::{
@@ -851,4 +851,66 @@ fn the_page_says_where_each_tag_comes_from() {
             ("front", TagOrigin::Group),
         ]
     );
+}
+
+#[test]
+fn the_form_of_a_server_asks_in_pages() {
+    let mut world = World::new();
+    let folder = world.folder("Lab");
+    world.manual("web-lab", "lab.sgkterm.test", folder);
+    let mut form = world.form(BrowserAction::EditServer).unwrap();
+    assert_eq!(form.page(), Some(Page::General));
+    assert_eq!(form.widgets()[0], Target::Pages);
+    assert_eq!(form.own_settings(Page::Connection), 0);
+
+    form.turn_page(true);
+    assert_eq!(form.page(), Some(Page::Connection));
+    let port = form.widgets()[2];
+    form.focus(port);
+    form.field_mut().unwrap().insert("none");
+    assert!(form.is_own(port));
+    assert_eq!(form.own_settings(Page::Connection), 1);
+
+    // A refused value is shown where it is.
+    form.show_page(Page::Session);
+    let mut organisation = world.organisation.clone();
+    let catalog = Catalog::new(&world.inventory, &organisation);
+    assert!(!form.apply(Language::English, &catalog, &mut organisation));
+    assert_eq!(form.page(), Some(Page::Connection));
+
+    form.inherit_again(port);
+    assert_eq!(form.own_settings(Page::Connection), 0);
+}
+
+#[test]
+fn every_setting_has_its_page() {
+    let mut world = World::new();
+    let folder = world.folder("Lab");
+    world.manual("web-lab", "lab.sgkterm.test", folder);
+    for action in [BrowserAction::EditServer, BrowserAction::EditFolder] {
+        let mut browser = world.browser_in(Language::English);
+        let defaults = world.defaults();
+        // The row the action is for.
+        let mut form = (0..6)
+            .find_map(|row| {
+                browser.select_row(row);
+                browser.form(action, Language::English, &defaults)
+            })
+            .unwrap_or_else(|| panic!("{action:?}"));
+        let mut asked = Vec::new();
+        for page in Page::ALL {
+            form.show_page(page);
+            asked.extend(
+                form.widgets()
+                    .into_iter()
+                    .filter(|target| !matches!(target, Target::Pages | Target::Button(_))),
+            );
+        }
+        let held = form.fields.len() + form.choices.len() + form.toggles.len();
+        assert_eq!(
+            asked.len(),
+            held + usize::from(form.tags.is_some()),
+            "{action:?}"
+        );
+    }
 }
