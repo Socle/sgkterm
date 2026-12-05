@@ -436,6 +436,8 @@ pub struct Dialog {
     above: [Option<Inheritance>; 2],
     /// Where a password kept by this form belongs.
     kept_place: Option<String>,
+    /// The kept passwords to erase once the form is saved.
+    erasing: Vec<SecretId>,
     /// What the vault holds, while it is open.
     kept: Option<Vec<SecretId>>,
     /// Whether the vault is closed, what is kept being only as noted.
@@ -480,6 +482,7 @@ impl Dialog {
             form: None,
             above: [None, None],
             kept_place: None,
+            erasing: Vec::new(),
             kept: None,
             vault_closed: true,
             inheritance: Vec::new(),

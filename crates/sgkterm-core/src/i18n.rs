@@ -1650,6 +1650,10 @@ texts! {
     KeptPlaceholder => ("Saved. Type to replace it.", "Enregistré. Saisir pour le remplacer.", "Guardada. Escriba para cambiarla."),
     /// Forgets the password kept.
     ForgetKept => ("Erase", "Effacer", "Borrar"),
+    /// Said of a password marked to be erased.
+    ErasedOnSave => ("It will be erased on saving.", "Il sera effacé à l’enregistrement.", "Se borrará al guardar."),
+    /// Takes back the erasing of a password.
+    KeepAfterAll => ("Do not erase", "Ne pas effacer", "No borrar"),
     /// The name of a variable.
     VariableName => ("Name", "Nom", "Nombre"),
     /// The value of a variable.

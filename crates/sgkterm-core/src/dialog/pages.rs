@@ -184,10 +184,12 @@ impl Dialog {
             .filter(|_| page == Page::Session)
             .filter(|&list| self.list_is_own(list))
             .count();
-        said + self
-            .page_widgets(page)
-            .filter(|&target| self.is_own(target))
-            .count()
+        let password = page == Page::Access && self.has_password();
+        said + usize::from(password)
+            + self
+                .page_widgets(page)
+                .filter(|&target| self.is_own(target))
+                .count()
     }
 
     /// Lets a setting be inherited again.

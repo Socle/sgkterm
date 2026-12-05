@@ -1036,6 +1036,51 @@ fn a_password_of_another_account_is_not_left_unseen() {
     );
 }
 
+/// Erasing is part of the edit: nothing is lost by giving the edit up.
+#[test]
+fn a_password_is_erased_only_once_the_form_is_saved() {
+    let mut world = World::new();
+    let folder = world.folder("Lab");
+    let server = world.manual("web-lab", "lab.sgkterm.test", folder);
+    let mut form = world.form(BrowserAction::EditServer).unwrap();
+    name_account(&mut form, "bob");
+    let id = SecretId::Inventory {
+        place: format!("manual:{server}"),
+        account: "bob".to_owned(),
+    };
+    form.set_noted(Some(vec![id.clone()]));
+    assert_eq!(form.own_settings(Page::Access), 1);
+    assert!(!form.writes_vault());
+    form.toggle_erase(&id);
+    assert!(form.will_erase(&id));
+    assert!(form.writes_vault());
+    assert_eq!(form.own_settings(Page::Access), 0);
+    let said = form.kept_note(Language::English).unwrap();
+    assert!(said.contains("on saving"), "{said}");
+    // Thought better of.
+    form.toggle_erase(&id);
+    assert!(!form.writes_vault());
+    form.toggle_erase(&id);
+    // Nothing is handed over until the form is applied.
+    assert!(form.passwords_to_erase().is_empty());
+    assert!(world.apply(&mut form), "{:?}", form.error);
+    assert_eq!(form.passwords_to_erase(), [id]);
+}
+
+/// A password typed counts as one set, as soon as it is.
+#[test]
+fn a_password_typed_marks_its_page() {
+    let mut world = World::new();
+    let folder = world.folder("Lab");
+    world.manual("web-lab", "lab.sgkterm.test", folder);
+    let mut form = world.form(BrowserAction::EditServer).unwrap();
+    assert_eq!(form.own_settings(Page::Access), 0);
+    let secret = form.fields.iter().position(|f| f.input.masked).unwrap();
+    form.focus(Target::Field(secret));
+    form.field_mut().unwrap().insert("open");
+    assert_eq!(form.own_settings(Page::Access), 1);
+}
+
 #[test]
 fn variables_are_inherited_one_by_one() {
     let mut world = World::new();

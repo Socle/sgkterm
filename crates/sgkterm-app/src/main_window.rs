@@ -977,7 +977,6 @@ impl MainWindow {
                     let (vault, state) = (secrets.vault.clone(), secrets.state());
                     waiting.update(cx, |view, cx| {
                         tell_kept(&mut view.dialog, &vault, state);
-                        view.vault_answered(cx);
                         cx.notify();
                     });
                     main.show(Overlay::Form(waiting.clone()), window, cx);
@@ -986,10 +985,10 @@ impl MainWindow {
                 main.show(Overlay::Gate(gate), window, cx);
                 return;
             }
-            // A password to keep waits for the vault, and nothing is written
-            // until it is open.
+            // A password to keep or erase waits for the vault, and nothing is
+            // written until it is open.
             if role == Role::Accept
-                && dialog.read(cx).dialog.holds_password()
+                && dialog.read(cx).dialog.writes_vault()
                 && cx.global::<Secrets>().state() != VaultState::Open
             {
                 let gate = cx.new(|cx| VaultGate::new(window, cx));
@@ -1017,12 +1016,20 @@ impl MainWindow {
                     if !done {
                         return;
                     }
-                    let unsaved = dialog
-                        .update(cx, |view, _| view.dialog.password_to_keep())
-                        .and_then(|(id, secret)| {
-                            let vault = cx.global::<Secrets>().vault.clone();
-                            vault.with(|vault| vault.remember(id, &secret)).err()
-                        });
+                    let (erased, kept) = dialog.update(cx, |view, _| {
+                        let erased = view.dialog.passwords_to_erase();
+                        (erased, view.dialog.password_to_keep())
+                    });
+                    let vault = cx.global::<Secrets>().vault.clone();
+                    // Erased first: what was typed anew for the same stays.
+                    let unsaved = vault.with(|vault| {
+                        let mut failed = None;
+                        for id in &erased {
+                            failed = failed.or(vault.forget(id).err());
+                        }
+                        let kept = kept.and_then(|(id, secret)| vault.remember(id, &secret).err());
+                        failed.or(kept)
+                    });
                     inventory.update(cx, |view, cx| {
                         view.browser.applied(&dialog.read(cx).dialog);
                         if let Some(error) = unsaved {

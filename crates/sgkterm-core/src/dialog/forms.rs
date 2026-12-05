@@ -307,6 +307,8 @@ pub(super) struct Outcome {
     said: Option<String>,
     /// Where the password typed is to be kept, and for which account.
     keeps: Option<(String, String)>,
+    /// The kept passwords to erase.
+    erased: Vec<SecretId>,
     /// The rule just changed, with how many waiting servers it filed.
     changed: Option<(u64, usize)>,
 }
@@ -473,6 +475,11 @@ impl Dialog {
     pub fn holds_password(&self) -> bool {
         let field = self.fields.iter().find(|f| f.key == Some(Key::Secret));
         field.is_some_and(|field| !field.input.text().is_empty())
+    }
+
+    /// The passwords to erase once the form was applied.
+    pub fn passwords_to_erase(&mut self) -> Vec<SecretId> {
+        std::mem::take(&mut self.outcome.erased)
     }
 
     /// The password to keep once the form was applied, emptying its field.
@@ -1822,6 +1829,7 @@ impl Dialog {
         match self.change(language, catalog, &mut changed, &mut outcome) {
             Ok(()) => {
                 *organisation = changed;
+                outcome.erased = self.erasing.clone();
                 self.outcome = outcome;
                 self.error = None;
                 true

@@ -15,7 +15,6 @@ use gpui::{
     ScrollHandle, SharedString, Subscription, Window, anchored, canvas, deferred, div, prelude::*,
     px, rgba,
 };
-use sgkterm_core::vault::VaultState;
 use sgkterm_core::{
     dialog::{Choice, Dialog, Page, Role, RowList, TagOrigin, Target, TextField},
     geometry,
@@ -34,7 +33,6 @@ use crate::{
     appearance,
     field_line::{FieldLine, Pointer},
     icons, keys, preferences,
-    secrets::Secrets,
     text_input::{TextInput, text_input},
     text_menu,
     ui::{self, Look},
@@ -108,8 +106,6 @@ pub struct DialogView {
     /// Whether what scrolls has been measured, by drawing it once.
     measured: bool,
     area_scroll: ScrollHandle,
-    /// The password to erase once the vault is open.
-    erasing: Option<SecretId>,
     /// Held while a secret is being typed.
     secure: Option<SecureInput>,
     /// What tells that the keyboard went elsewhere.
@@ -139,7 +135,6 @@ impl DialogView {
             rows: ScrollHandle::new(),
             measured: false,
             revealed: None,
-            erasing: None,
             area_scroll: ScrollHandle::new(),
             secure: None,
             watching: Vec::new(),
@@ -661,7 +656,7 @@ impl DialogView {
             ui::button("open-vault", label, Look::Plain, false, theme)
                 .on_click(cx.listener(|view, _, _, cx| view.choose(Role::OpenVault, cx)))
         });
-        // Erasing, beside the field, opens the vault by itself.
+        // Saving what is erased, beside the field, opens the vault by itself.
         let open = open.filter(|_| self.dialog.erasable().is_empty());
         let control = div()
             .flex()
@@ -672,41 +667,6 @@ impl DialogView {
             .into_any_element();
         // After the password itself.
         Some((Target::Field(secret), row(String::new(), control, None)))
-    }
-
-    /// Erases a password, after the vault was opened if it is closed.
-    fn erase_kept(&mut self, id: &SecretId, cx: &mut Context<Self>) {
-        if cx.global::<Secrets>().state() == VaultState::Open {
-            self.forget_kept(id, cx);
-        } else {
-            self.erasing = Some(id.clone());
-            self.choose(Role::OpenVault, cx);
-        }
-    }
-
-    /// Erases what waited for the vault, which is open only if the user went
-    /// through.
-    pub fn vault_answered(&mut self, cx: &mut Context<Self>) {
-        let waiting = self.erasing.take();
-        if let Some(id) = waiting
-            && cx.global::<Secrets>().state() == VaultState::Open
-        {
-            self.forget_kept(&id, cx);
-        }
-    }
-
-    /// Forgets a password the vault holds, saying so if it cannot.
-    fn forget_kept(&mut self, id: &SecretId, cx: &mut Context<Self>) {
-        let vault = cx.global::<Secrets>().vault.clone();
-        let forgotten = vault.with(|vault| vault.forget(id).map(|()| vault.entries()));
-        match forgotten {
-            Ok(entries) => self.dialog.set_kept(entries),
-            Err(error) => {
-                let language = cx.global::<Preferences>().language;
-                self.dialog.error = Some(language.vault_error(&error));
-            }
-        }
-        cx.notify();
     }
 
     /// Scrolls to what has the keyboard, in a form longer than the window.
@@ -1277,7 +1237,9 @@ impl Render for DialogView {
                     .filter(|_| paged)
                     .map(|held| held.value.clone().into())
                     .or_else(|| {
-                        let kept = field.input.masked && self.dialog.kept_here().is_some();
+                        let held = self.dialog.kept_here();
+                        let kept = field.input.masked
+                            && held.is_some_and(|id| !self.dialog.will_erase(&id));
                         kept.then(|| language.text(Text::KeptPlaceholder).into())
                     }),
                 cursor,
@@ -1337,11 +1299,15 @@ impl Render for DialogView {
             let line = if field.input.masked && self.dialog.keeps_passwords() {
                 let erasable = self.dialog.erasable();
                 let several = erasable.len() > 1;
+                let marking = &self.dialog;
                 let erase: Vec<_> = erasable
                     .into_iter()
                     .enumerate()
                     .map(|(rank, id)| {
                         let label = match &id {
+                            _ if marking.will_erase(&id) => {
+                                language.text(Text::KeepAfterAll).to_owned()
+                            }
                             SecretId::Inventory { account, .. } if several => {
                                 language.erase_for(account)
                             }
@@ -1350,7 +1316,8 @@ impl Render for DialogView {
                         let label = SharedString::from(label);
                         ui::button(("erase-kept", rank), label, Look::Plain, false, theme).on_click(
                             cx.listener(move |view, _, window, cx| {
-                                view.erase_kept(&id, cx);
+                                view.dialog.toggle_erase(&id);
+                                cx.notify();
                                 window.focus(&view.focus, cx);
                             }),
                         )

@@ -257,6 +257,32 @@ impl Dialog {
             .collect()
     }
 
+    /// Asks for a kept password to be erased on saving, or takes that back.
+    pub fn toggle_erase(&mut self, id: &SecretId) {
+        match self.erasing.iter().position(|held| held == id) {
+            Some(at) => {
+                self.erasing.remove(at);
+            }
+            None => self.erasing.push(id.clone()),
+        }
+        self.error = None;
+    }
+
+    /// Whether this password is to be erased on saving.
+    pub fn will_erase(&self, id: &SecretId) -> bool {
+        self.erasing.contains(id)
+    }
+
+    /// Whether saving writes into the vault, which must then be open.
+    pub fn writes_vault(&self) -> bool {
+        self.holds_password() || !self.erasing.is_empty()
+    }
+
+    /// Whether the form has a password: typed here, or kept and staying.
+    pub(super) fn has_password(&self) -> bool {
+        self.holds_password() || self.erasable().iter().any(|id| !self.will_erase(id))
+    }
+
     /// What there is to say of the password already kept.
     pub fn kept_note(&self, language: Language) -> Option<String> {
         self.kept_place.as_ref()?;
@@ -275,9 +301,14 @@ impl Dialog {
         } else {
             said
         };
-        Some(match self.never_sent() {
+        let said = match self.never_sent() {
             Some(user) => format!("{said} {}", language.connects_as(&user)),
             None => said,
+        };
+        Some(if self.erasing.is_empty() {
+            said
+        } else {
+            format!("{said} {}", language.text(Text::ErasedOnSave))
         })
     }
 
