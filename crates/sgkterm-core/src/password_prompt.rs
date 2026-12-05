@@ -88,14 +88,16 @@ pub fn to_fill<K>(panes: impl IntoIterator<Item = (K, Option<Offer>)>) -> Vec<K>
 }
 
 /// The secrets that may be offered at a prompt, the first one kept winning. For
-/// `sudo`: the password of the account of the session, then the one of its user
-/// name on any server. For `su`: that of `root` at the same server.
+/// `sudo`: the password of the account of the session, then those of the server
+/// and of its folders, then the one of its user name on any server. For `su`: that of `root` at the same server.
 pub fn secret_ids(asker: Asker, hop: &Hop) -> Vec<SecretId> {
     match asker {
-        Asker::Sudo => vec![
-            SecretId::Password(hop.account()),
-            SecretId::Sudo(hop.user.clone()),
-        ],
+        Asker::Sudo => {
+            let mut ids = vec![SecretId::Password(hop.account())];
+            ids.extend(hop.shared.iter().cloned());
+            ids.push(SecretId::Sudo(hop.user.clone()));
+            ids
+        }
         Asker::Su => vec![SecretId::Password(format!("root@{}", hop.address))],
     }
 }

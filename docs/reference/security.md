@@ -36,9 +36,10 @@ password in the vault, for the account named on the *Connection* tab. It answers
 the destination when the vault is open, that account has no password of its own
 there, and the server, or one of its folders (nearest first), has one for that
 account. It is sent without asking: moving a server into a folder, by hand or by
-a classification rule, gives it that folder's password. Jump hosts, proxies and
-`sudo` never receive it. The window and the vault list erase them, also one kept
-for an account no longer used there.
+a classification rule, gives it that folder's password. Jump hosts and proxies
+never receive it. At a `sudo` prompt it is offered, never sent without your
+validation, when the account on that server has no password of its own. The
+window erases it on saving; the vault list erases it at once.
 
 So that these windows can say whether a password is kept while the vault is
 closed, `vault.places.toml`, beside the vault, lists **in clear** the folders,
