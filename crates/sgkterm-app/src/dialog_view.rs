@@ -661,33 +661,13 @@ impl DialogView {
             ui::button("open-vault", label, Look::Plain, false, theme)
                 .on_click(cx.listener(|view, _, _, cx| view.choose(Role::OpenVault, cx)))
         });
-        let erasable = self.dialog.erasable();
-        let several = erasable.len() > 1;
-        let erase: Vec<_> = erasable
-            .into_iter()
-            .enumerate()
-            .map(|(rank, id)| {
-                let label = match &id {
-                    SecretId::Inventory { account, .. } if several => language.erase_for(account),
-                    _ => language.text(Text::ForgetKept).to_owned(),
-                };
-                let label = SharedString::from(label);
-                ui::button(("erase-kept", rank), label, Look::Plain, false, theme).on_click(
-                    cx.listener(move |view, _, window, cx| {
-                        view.erase_kept(&id, cx);
-                        window.focus(&view.focus, cx);
-                    }),
-                )
-            })
-            .collect();
-        // Erasing opens the vault by itself.
-        let open = open.filter(|_| erase.is_empty());
+        // Erasing, beside the field, opens the vault by itself.
+        let open = open.filter(|_| self.dialog.erasable().is_empty());
         let control = div()
             .flex()
             .items_center()
             .gap_2()
             .child(div().flex_1().min_w_0().child(hint(note)))
-            .children(erase)
             .children(open)
             .into_any_element();
         // After the password itself.
@@ -1351,6 +1331,40 @@ impl Render for DialogView {
                     .into_any_element()
             } else {
                 line.into_any_element()
+            };
+            // What erases a kept password stands on its line: below, it could
+            // be out of sight.
+            let line = if field.input.masked && self.dialog.keeps_passwords() {
+                let erasable = self.dialog.erasable();
+                let several = erasable.len() > 1;
+                let erase: Vec<_> = erasable
+                    .into_iter()
+                    .enumerate()
+                    .map(|(rank, id)| {
+                        let label = match &id {
+                            SecretId::Inventory { account, .. } if several => {
+                                language.erase_for(account)
+                            }
+                            _ => language.text(Text::ForgetKept).to_owned(),
+                        };
+                        let label = SharedString::from(label);
+                        ui::button(("erase-kept", rank), label, Look::Plain, false, theme).on_click(
+                            cx.listener(move |view, _, window, cx| {
+                                view.erase_kept(&id, cx);
+                                window.focus(&view.focus, cx);
+                            }),
+                        )
+                    })
+                    .collect();
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(div().flex_1().min_w_0().child(line))
+                    .children(erase)
+                    .into_any_element()
+            } else {
+                line
             };
             // A line of a list, or the value beside its name.
             if self.dialog.row_list(rank).is_some() || self.dialog.row_value(rank) {
