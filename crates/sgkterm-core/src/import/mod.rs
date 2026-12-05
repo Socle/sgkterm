@@ -233,6 +233,7 @@ fn configuration(file: &Path, home: &Path) -> Result<Found, ImportError> {
                 name: host.name,
                 address: copied.address,
                 settings: ServerSettings {
+                    env: None,
                     user: copied.user,
                     port: copied.port,
                     jumps,

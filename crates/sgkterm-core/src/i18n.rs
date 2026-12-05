@@ -1632,7 +1632,13 @@ texts! {
     ),
     /// The button giving the kept password to the prompt that asks for it.
     FillButton => ("Fill", "Remplir", "Rellenar"),
-    /// The commands typed once the shell is open.
+    /// Names the variables of a session.
+    EnvLabel => (
+        "Variables (NAME=value; …), \"none\" takes none from above",
+        "Variables (NOM=valeur; …), « none » n’en reprend aucune",
+        "Variables (NOMBRE=valor; …), \"none\" no toma las de arriba"
+    ),
+    /// Names the commands typed on opening.
     ScriptLabel => (
         "Commands on opening (\"none\" cuts those above)",
         "Commandes à l’ouverture (« none » coupe celles du dessus)",
@@ -4677,6 +4683,11 @@ impl Language {
                 "The key file is not a path.",
                 "Le fichier de clé n’est pas un chemin.",
                 "El archivo de clave no es una ruta.",
+            ),
+            OrganisationError::BadVariables => said(
+                "Write variables as NAME=value, separated by semicolons.",
+                "Écrivez les variables NOM=valeur, séparées par des points-virgules.",
+                "Escriba las variables como NOMBRE=valor, separadas por punto y coma.",
             ),
             OrganisationError::BadScript => said(
                 "The commands typed on opening may not hold a line break or a control character.",

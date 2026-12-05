@@ -458,6 +458,7 @@ fn full() -> Organisation {
         forward_agent: None,
         summary: None,
         script: None,
+        env: None,
         fill_passwords: None,
         resume: None,
         record: None,
@@ -546,7 +547,7 @@ fn a_file_that_cannot_be_trusted_is_said_so() {
             "{content:?}"
         );
     }
-    fs::write(&file, "version = 12\nsurprise = true\n").unwrap();
+    fs::write(&file, "version = 13\nsurprise = true\n").unwrap();
     assert_eq!(Organisation::load(&file), Err(LoadError::Newer));
     assert!(matches!(
         Organisation::load(folder.path()),
@@ -767,6 +768,7 @@ fn an_opening_script_raises_the_version_once_more_and_is_kept() {
     let marked = organisation.add_folder(FolderId::ROOT, "a").unwrap();
     let settings = ServerSettings {
         script: Some("cd /srv".to_owned()),
+        env: None,
         ..ServerSettings::default()
     };
     organisation.set_folder_settings(marked, settings).unwrap();
@@ -861,6 +863,7 @@ fn a_script_with_a_line_break_or_a_control_character_is_refused() {
     for bad in ["ls\nrm x", "ls\r", "a\u{1b}[2J"] {
         let settings = ServerSettings {
             script: Some(bad.to_owned()),
+            env: None,
             ..ServerSettings::default()
         };
         assert!(

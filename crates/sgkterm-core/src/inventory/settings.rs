@@ -124,6 +124,10 @@ pub struct ServerSettings {
     /// line cuts those above.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub script: Option<String>,
+    /// Variables a session asks the server to set, written
+    /// `NAME=value; OTHER=value`; empty to take none from above.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub env: Option<String>,
     /// Whether the kept password is offered at the prompts of `sudo` and `su`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fill_passwords: Option<bool>,
@@ -161,6 +165,7 @@ impl ServerSettings {
             forward_agent: self.forward_agent.or(under.forward_agent),
             summary: self.summary.or(under.summary),
             script: self.script.or_else(|| under.script.clone()),
+            env: self.env.or_else(|| under.env.clone()),
             fill_passwords: self.fill_passwords.or(under.fill_passwords),
             resume: self.resume.or(under.resume),
             record: self.record.or(under.record),
@@ -206,6 +211,11 @@ impl ServerSettings {
         {
             return Err(OrganisationError::BadScript);
         }
+        if let Some(line) = &self.env
+            && variables(line).is_none()
+        {
+            return Err(OrganisationError::BadVariables);
+        }
         if let Some(proxy) = &self.proxy
             && !proxy.is_empty()
             && let Err(why) = proxy.parse::<crate::ssh::ProxySpec>()
@@ -220,4 +230,25 @@ impl ServerSettings {
         }
         Ok(())
     }
+}
+
+/// The variables of a line `NAME=value; OTHER=value`, none for an empty line;
+/// nothing when it cannot be read.
+pub(crate) fn variables(line: &str) -> Option<Vec<(String, String)>> {
+    if line.chars().any(char::is_control) {
+        return None;
+    }
+    line.split(';')
+        .map(str::trim)
+        .filter(|part| !part.is_empty())
+        .map(|part| {
+            let (name, value) = part.split_once('=')?;
+            let name = name.trim_end();
+            let mut letters = name.chars();
+            let first = letters.next()?;
+            let right = (first.is_ascii_alphabetic() || first == '_')
+                && letters.all(|c| c.is_ascii_alphanumeric() || c == '_');
+            right.then(|| (name.to_owned(), value.trim_start().to_owned()))
+        })
+        .collect()
 }

@@ -93,6 +93,7 @@ fn main() {
         .replace(":18022", &format!(":{port}"));
     std::fs::write(scratch.join("known_hosts"), known).expect("a file");
     let request = SshRequest {
+        env: Vec::new(),
         route: vec![hop],
         known_hosts: KnownHosts {
             read: vec![scratch.join("known_hosts")],

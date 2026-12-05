@@ -26,7 +26,9 @@ use crate::{
 
 /// The newest version of the file this one reads. A file stays in the oldest
 /// version that holds all it says.
-const VERSION: u32 = 11;
+const VERSION: u32 = 12;
+/// The first version with variables for sessions.
+const WITH_VARIABLES: u32 = 12;
 /// The first version with rules giving tags.
 const WITH_TAG_RULES: u32 = 11;
 /// The first version whose rules may name several groups.
@@ -286,6 +288,8 @@ pub enum OrganisationError {
     BadKeyFile,
     /// An opening script is lines of text, without control characters.
     BadScript,
+    /// Variables are written `NAME=value`, separated by semicolons.
+    BadVariables,
     /// This proxy cannot be used, for this reason.
     BadProxy(String),
     /// At least one way of signing in is needed, each named once.
@@ -706,6 +710,15 @@ impl Organisation {
     /// The oldest version of the file holding all the organisation says.
     fn version(&self) -> u32 {
         let several = |rule: &FilingRule| matches!(rule.criterion, Criterion::Groups(_));
+        let settings = || {
+            std::iter::once(&self.unsorted)
+                .chain(self.folders.values().map(|folder| &folder.settings))
+                .chain(self.servers.values().map(|server| &server.settings))
+                .chain(self.notes.values().map(|note| &note.settings))
+        };
+        if settings().any(|settings| settings.env.is_some()) {
+            return WITH_VARIABLES;
+        }
         if !self.tag_rules.is_empty() {
             return WITH_TAG_RULES;
         }
@@ -715,10 +728,7 @@ impl Organisation {
         if self.fill_everywhere {
             return FILLING_EVERYWHERE;
         }
-        std::iter::once(&self.unsorted)
-            .chain(self.folders.values().map(|folder| &folder.settings))
-            .chain(self.servers.values().map(|server| &server.settings))
-            .chain(self.notes.values().map(|note| &note.settings))
+        settings()
             .map(|settings| {
                 if settings.proxy.is_some() {
                     WITH_PROXY

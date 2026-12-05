@@ -914,3 +914,30 @@ fn every_setting_has_its_page() {
         );
     }
 }
+
+#[test]
+fn variables_are_inherited_one_by_one() {
+    let mut world = World::new();
+    let folder = world.folder("Lab");
+    world.manual("web-lab", "lab.sgkterm.test", folder);
+    let set = |world: &mut World, id, line: &str| {
+        let settings = ServerSettings {
+            env: Some(line.to_owned()),
+            ..ServerSettings::default()
+        };
+        world.organisation.set_folder_settings(id, settings)
+    };
+    set(&mut world, folder, "EDITOR=vim; LANG=C").unwrap();
+    let defaults = world.defaults();
+    let opening = sgkterm_core::ssh::destination("web-lab", "", "", &defaults).unwrap();
+    assert_eq!(
+        opening.env,
+        [
+            ("EDITOR".to_owned(), "vim".to_owned()),
+            ("LANG".to_owned(), "C".to_owned())
+        ]
+    );
+    for refused in ["1X=a", "NOVALUE", "A B=c", "=x"] {
+        assert!(set(&mut world, folder, refused).is_err(), "{refused}");
+    }
+}

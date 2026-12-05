@@ -520,6 +520,17 @@ impl Handler for Connection {
         Ok(())
     }
 
+    async fn env_request(
+        &mut self,
+        _channel: ChannelId,
+        name: &str,
+        value: &str,
+        _session: &mut ServerSession,
+    ) -> Result<(), Self::Error> {
+        self.note(format!("env {name}={value}"));
+        Ok(())
+    }
+
     async fn shell_request(
         &mut self,
         channel: ChannelId,

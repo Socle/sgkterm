@@ -49,6 +49,7 @@ impl Home {
 
     fn request(&self, route: Vec<Hop>) -> SshRequest {
         SshRequest {
+            env: Vec::new(),
             signal_commands: false,
             route,
             known_hosts: KnownHosts {
@@ -2905,5 +2906,23 @@ fn a_proxy_that_refuses_the_server_ends_the_session_with_its_reason() {
     assert!(
         matches!(&error, SshError::Unreachable { reason, .. } if reason.contains("refused")),
         "{error:?}"
+    );
+}
+
+#[test]
+fn the_variables_of_a_session_are_asked_of_the_server() {
+    let server = Server::start(Rules::password("open"));
+    let home = Home::new();
+    let mut request = home.request(vec![hop(server.address)]);
+    request.env = vec![("EDITOR".to_owned(), "vim -n".to_owned())];
+    let mut client = Client::new(sgkterm_core::ssh::connect(
+        request,
+        TerminalSize::new(80, 24),
+    ));
+    client.expect("welcome", with_password("open"));
+    assert!(
+        server.log().contains(&"env EDITOR=vim -n".to_owned()),
+        "{:?}",
+        server.log()
     );
 }

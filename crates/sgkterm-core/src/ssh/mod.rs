@@ -181,6 +181,9 @@ pub struct SshRequest {
     pub summary: bool,
     /// Lines typed in the shell as soon as it is open, in order.
     pub script: Vec<String>,
+    /// The variables the server is asked to set for the shell. It takes those
+    /// it accepts and says nothing of the others.
+    pub env: Vec<(String, String)>,
     /// Whether the shell is made to signal its commands, when the account has
     /// one that can.
     pub signal_commands: bool,
@@ -201,6 +204,7 @@ impl SshRequest {
             kept_passwords: PasswordTurns::default(),
             summary: false,
             script: Vec::new(),
+            env: Vec::new(),
             signal_commands: false,
             proxy: None,
         }

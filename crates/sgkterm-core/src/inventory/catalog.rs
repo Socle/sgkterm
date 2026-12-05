@@ -127,6 +127,8 @@ pub struct Effective {
     pub proxy: Option<Inherited<String>>,
     /// The lines typed once the shell is open, the top folder's first.
     pub scripts: Vec<Inherited<String>>,
+    /// The lines of variables, the top folder's first.
+    pub env: Vec<Inherited<String>>,
 }
 
 /// What a warning colour is shown with.
@@ -621,7 +623,42 @@ impl Catalog {
         }
         scripts.reverse();
         effective.scripts = scripts;
+        effective.env = self.gathered(entry, |settings| settings.env.as_deref());
         effective
+    }
+
+    /// The lines a server and its folders add one to another, the top folder's
+    /// first; an empty line stops what is above it.
+    fn gathered(
+        &self,
+        entry: &Entry,
+        line: impl Fn(&ServerSettings) -> Option<&str>,
+    ) -> Vec<Inherited<String>> {
+        let mut lines = Vec::new();
+        let mut settings = Some((&entry.settings, Source::Server));
+        let mut next = Some(entry.folder);
+        while let Some((held, from)) = settings {
+            match line(held) {
+                Some("") => break,
+                Some(line) => lines.push(Inherited {
+                    value: line.to_owned(),
+                    from,
+                }),
+                None => {}
+            }
+            settings = next.and_then(|folder| {
+                let from = Source::Folder(folder);
+                if folder == FolderId::UNSORTED {
+                    next = None;
+                    return Some((&self.unsorted, from));
+                }
+                let held = self.folders.get(&folder)?;
+                next = Some(held.parent);
+                Some((&held.settings, from))
+            });
+        }
+        lines.reverse();
+        lines
     }
 
     /// The warning a session on a server is shown with.

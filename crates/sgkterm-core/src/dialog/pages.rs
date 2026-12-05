@@ -60,6 +60,7 @@ impl Page {
                 Some(Key::Fill),
             ],
             Self::Session => &[
+                Some(Key::Env),
                 Some(Key::Script),
                 Some(Key::Record),
                 Some(Key::Resume),

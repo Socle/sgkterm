@@ -305,6 +305,7 @@ impl MainWindow {
         let mut request = SshRequest::new(opening.route.clone(), known_hosts);
         request.summary = opening.summary;
         request.script.clone_from(&opening.script);
+        request.env.clone_from(&opening.env);
         request.proxy.clone_from(&opening.proxy);
         request.vault = Some(cx.global::<Secrets>().vault.clone());
         request.ticket_cache = cx.global::<Tickets>().preferences.cache.clone();
@@ -332,6 +333,7 @@ impl MainWindow {
             fill_passwords,
             record,
             proxy: _,
+            env: _,
         } = opening;
         let name = route
             .last()

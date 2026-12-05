@@ -82,6 +82,7 @@ pub(super) enum Key {
     ForwardAgent,
     Summary,
     Script,
+    Env,
     Proxy,
     Fill,
     Resume,
@@ -219,7 +220,15 @@ fn inherits(language: Language, applied: &Applied, catalog: &Catalog) -> Vec<(Ke
         [] => none_held.clone(),
         lines => lines.join(" ; "),
     };
+    let variables = match applied.env.value.as_slice() {
+        [] => none_held.clone(),
+        held => {
+            let written: Vec<String> = held.iter().map(|(n, v)| format!("{n}={v}")).collect();
+            written.join("; ")
+        }
+    };
     vec![
+        said(Key::Env, &variables, applied.env.origin),
         said(Key::Script, &script, applied.script.origin),
         said(
             Key::Proxy,
@@ -528,6 +537,11 @@ impl Dialog {
             Some("") => NONE.to_owned(),
             Some(line) => line.to_owned(),
         };
+        let env = match own.env.as_deref() {
+            None => String::new(),
+            Some("") => NONE.to_owned(),
+            Some(line) => line.to_owned(),
+        };
         let inherit = language.text(Text::Inherited).to_owned();
         let options = |texts: Vec<String>| {
             let mut options = vec![inherit.clone()];
@@ -550,6 +564,7 @@ impl Dialog {
             .asking(language, Text::KeyFileLabel, Key::File, &key_file)
             .asking(language, Text::ScriptLabel, Key::Script, &script)
             .asking(language, Text::ProxyLabel, Key::Proxy, &proxy)
+            .asking(language, Text::EnvLabel, Key::Env, &env)
             .choosing(
                 language.text(Text::SignInOrder),
                 Key::Methods,
@@ -1625,7 +1640,7 @@ impl Dialog {
             | OrganisationError::BadJump(_)
             | OrganisationError::BadProxy(_) => Some(Page::Connection),
             OrganisationError::BadKeyFile | OrganisationError::NoMethod => Some(Page::Access),
-            OrganisationError::BadScript => Some(Page::Session),
+            OrganisationError::BadScript | OrganisationError::BadVariables => Some(Page::Session),
             _ => None,
         };
         self.refused.set(page);
@@ -1695,8 +1710,21 @@ impl Dialog {
         {
             return Err(wrong(OrganisationError::BadScript));
         }
+        let env = typed(Key::Env).map(|line| {
+            if line.eq_ignore_ascii_case(NONE) {
+                String::new()
+            } else {
+                line.to_owned()
+            }
+        });
+        if let Some(line) = &env
+            && crate::inventory::variables(line).is_none()
+        {
+            return Err(wrong(OrganisationError::BadVariables));
+        }
         let at = |key| self.chosen(key).and_then(|rank| rank.checked_sub(1));
         Ok(ServerSettings {
+            env,
             user: typed(Key::User).map(str::to_owned),
             port,
             jumps,

@@ -5,6 +5,7 @@
 //! From what the user types, and the configuration file, to the route of a
 //! session.
 
+use crate::inventory::{Inherited, variables};
 use crate::recording::Record;
 use std::{
     collections::BTreeMap,
@@ -135,6 +136,8 @@ pub struct Opening {
     pub summary: bool,
     /// The lines its session types once the shell is open, in order.
     pub script: Vec<String>,
+    /// The variables its session asks the server to set.
+    pub env: Vec<(String, String)>,
     /// Whether its session offers the kept password at the prompts of `sudo`
     /// and `su`.
     pub fill_passwords: bool,
@@ -198,6 +201,7 @@ pub fn destination(
         route,
         summary: target.summary,
         script: target.script,
+        env: target.env,
         fill_passwords: target.fill_passwords,
         record: target.record,
         proxy: target.proxy,
@@ -205,6 +209,18 @@ pub fn destination(
         server: target.server,
         sensitive: target.sensitive,
     })
+}
+
+/// The variables of lines, the later ones replacing those of the same name.
+fn merged(lines: &[Inherited<String>]) -> Vec<(String, String)> {
+    let mut held: Vec<(String, String)> = Vec::new();
+    for line in lines {
+        for (name, value) in variables(&line.value).unwrap_or_default() {
+            held.retain(|(other, _)| *other != name);
+            held.push((name, value));
+        }
+    }
+    held
 }
 
 /// The line that joins the `tmux` session of a server, or makes it, replacing
@@ -306,6 +322,8 @@ pub struct Applied {
     pub proxy: Setting<Option<String>>,
     /// The lines typed once the shell is open, the top folder's first.
     pub script: Setting<Vec<String>>,
+    /// The variables asked of the server.
+    pub env: Setting<Vec<(String, String)>>,
 }
 
 /// What would apply to a server of the inventory, nothing being typed. The
@@ -438,7 +456,13 @@ pub fn applied(entry: &Entry, defaults: &Defaults) -> Applied {
         lines.collect(),
         nearest.unwrap_or(SettingOrigin::Application),
     );
+    let nearest = effective.env.last().map(|line| line.from.into());
+    let env = from(
+        merged(&effective.env),
+        nearest.unwrap_or(SettingOrigin::Application),
+    );
     Applied {
+        env,
         fill_passwords,
         resume,
         record,
@@ -488,6 +512,7 @@ struct Resolved {
     summary: bool,
     /// The lines the inventory has typed once the shell is open.
     script: Vec<String>,
+    env: Vec<(String, String)>,
     /// Whether the inventory has the prompts of `sudo` and `su` filled.
     fill_passwords: bool,
     record: Option<Kind>,
@@ -822,7 +847,9 @@ impl Resolver<'_> {
             },
             None => Pending::Configured(settings.proxy.clone()),
         };
+        let env = merged(&effective.env);
         Ok(Resolved {
+            env,
             name: consult.to_owned(),
             identity: entry.map_or_else(
                 || Identity::Name(consult.to_owned()),

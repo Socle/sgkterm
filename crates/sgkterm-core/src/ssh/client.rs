@@ -705,6 +705,7 @@ async fn run(
     let apart = Apart {
         summary: request.summary,
         script: request.script.clone(),
+        env: request.env.clone(),
         signals: request.signal_commands,
         delay: delay(&request, hop).min(APART_DELAY),
     };
@@ -934,6 +935,8 @@ struct Apart {
     summary: bool,
     /// The lines typed in the shell once it is open.
     script: Vec<String>,
+    /// The variables asked of the server for the shell.
+    env: Vec<(String, String)>,
     /// Whether the shell is made to signal its commands.
     signals: bool,
     delay: Duration,
@@ -1104,6 +1107,10 @@ async fn shell(
             None => Progress::NoAgentToLend { server },
         };
         asker.tell(SessionEvent::Progress(step)).await?;
+    }
+    for (name, value) in &apart.env {
+        let (name, value) = (name.as_str(), value.as_str());
+        channel.set_env(false, name, value).await.map_err(lost)?;
     }
     channel.request_shell(true).await.map_err(lost)?;
     asker
