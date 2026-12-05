@@ -29,6 +29,12 @@ account. It is sent without asking: moving a server into a folder, by hand or by
 a classification rule, gives it that folder's password. Jump hosts, proxies and
 `sudo` never receive it. The vault list shows and forgets them.
 
+So that these windows can say whether a password is kept while the vault is
+closed, `vault.places.toml`, beside the vault, lists **in clear** the folders,
+servers and account names that have one, never a password. It is rewritten when
+the vault is opened or changed, and is not synchronized: after a vault is
+received, the window says nothing until it is opened.
+
 **Locking.** It never opens by itself. It locks before the computer sleeps and
 after 15 minutes without activity. While a secret is typed in a dialog, macOS
 secure input keeps other programs from reading the keyboard.

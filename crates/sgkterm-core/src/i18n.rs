@@ -1636,6 +1636,10 @@ texts! {
     KeptPasswordTitle => ("Kept password", "Mot de passe gardé", "Contraseña guardada"),
     /// The vault is not open.
     KeptUnknown => ("The vault is closed: it cannot say whether one is kept.", "Coffre fermé : impossible de dire si un mot de passe est gardé.", "Bóveda cerrada: no se sabe si hay una contraseña guardada."),
+    /// What follows was noted when the vault was last open.
+    AsLastOpened => ("This is as of the last opening of the vault.", "D’après la dernière ouverture du coffre.", "Dato de la última apertura de la bóveda."),
+    /// Opens the vault from a form.
+    OpenVaultNow => ("Open the vault", "Ouvrir le coffre", "Abrir la bóveda"),
     /// Forgets the password kept.
     ForgetKept => ("Forget", "Oublier", "Olvidar"),
     /// The name of a variable.

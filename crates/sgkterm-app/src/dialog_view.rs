@@ -100,6 +100,8 @@ pub struct DialogView {
     body: ScrollHandle,
     /// Position of the open list of options.
     options: ScrollHandle,
+    /// What was last scrolled to.
+    revealed: Option<Target>,
     /// Position of the listed rows.
     rows: ScrollHandle,
     /// Whether what scrolls has been measured, by drawing it once.
@@ -133,6 +135,7 @@ impl DialogView {
             options: ScrollHandle::new(),
             rows: ScrollHandle::new(),
             measured: false,
+            revealed: None,
             area_scroll: ScrollHandle::new(),
             secure: None,
             watching: Vec::new(),
@@ -591,8 +594,17 @@ impl DialogView {
                 RowList::Variables => lines.collect::<Vec<_>>(),
                 RowList::Commands => given.value.lines().collect(),
             };
+            // A long inheritance would push what is set here out of sight.
+            const SHOWN: usize = 5;
+            let more = lines.len().saturating_sub(SHOWN);
             let said = std::iter::once(given.from.clone())
-                .chain(lines.into_iter().map(|line| format!("  {line}")));
+                .chain(
+                    lines
+                        .into_iter()
+                        .take(SHOWN)
+                        .map(|line| format!("  {line}")),
+                )
+                .chain((more > 0).then(|| format!("  +{more}")));
             div().flex().flex_col().children(said.map(hint))
         });
         let control = div()
@@ -625,7 +637,12 @@ impl DialogView {
         let theme = appearance::interface(window.appearance(), cx);
         let language = cx.global::<Preferences>().language;
         let note = self.dialog.kept_note(language)?;
-        let forget = self.dialog.kept_here().map(|id| {
+        let open = self.dialog.offers_vault().then(|| {
+            let label = SharedString::from(language.text(Text::OpenVaultNow));
+            ui::button("open-vault", label, Look::Plain, false, theme)
+                .on_click(cx.listener(|view, _, _, cx| view.choose(Role::OpenVault, cx)))
+        });
+        let forget = self.dialog.forgettable().map(|id| {
             let label = SharedString::from(language.text(Text::ForgetKept));
             ui::button("forget-kept", label, Look::Plain, false, theme).on_click(cx.listener(
                 move |view, _, window, cx| {
@@ -640,6 +657,7 @@ impl DialogView {
             .gap_2()
             .child(div().flex_1().min_w_0().child(hint(note)))
             .children(forget)
+            .children(open)
             .into_any_element();
         // After the password itself.
         Some((Target::Field(secret), row(String::new(), control, None)))
@@ -650,7 +668,7 @@ impl DialogView {
         let vault = cx.global::<Secrets>().vault.clone();
         let forgotten = vault.with(|vault| vault.forget(id).map(|()| vault.entries()));
         match forgotten {
-            Ok(entries) => self.dialog.set_kept(Some(entries)),
+            Ok(entries) => self.dialog.set_kept(entries),
             Err(error) => {
                 let language = cx.global::<Preferences>().language;
                 self.dialog.error = Some(language.vault_error(&error));
@@ -666,14 +684,6 @@ impl DialogView {
         }
         if let Some(rank) = self.dialog.table_rows().iter().position(|row| row.current) {
             self.rows.scroll_to_item(rank);
-        }
-        let target = self.dialog.target();
-        let widgets = self.dialog.widgets();
-        if let Some(rank) = widgets.iter().position(|&shown| shown == target) {
-            // The lines of text come first, and the names of the pages are
-            // not among what scrolls.
-            let rank = rank.saturating_sub(usize::from(self.dialog.page().is_some()));
-            self.body.scroll_to_item(self.dialog.body.len() + rank);
         }
     }
 
@@ -1631,28 +1641,31 @@ impl Render for DialogView {
             .dialog
             .widgets()
             .into_iter()
-            .filter_map(|widget| match widget {
-                Target::Field(rank) => match lines.remove(&rank) {
-                    Some(line) => Some(line),
-                    None => fields.get_mut(rank)?.take(),
-                },
-                Target::AddRow(list) => Some(self.add_row_widget(list, focused, window, cx)),
-                Target::Tags => tags.take(),
-                Target::Area => written.take().map(|area| {
-                    div()
-                        .flex()
-                        .flex_col()
-                        .flex_none()
-                        .gap_1()
-                        .children(self.dialog.area_label.clone().map(SharedString::from))
-                        .child(area)
-                        .into_any_element()
-                }),
-                Target::Table => table.take(),
-                Target::Choice(rank) => choices.get_mut(rank)?.take(),
-                Target::Toggle(rank) => toggles.get_mut(rank)?.take(),
-                // Above what scrolls.
-                Target::Pages | Target::Button(_) => None,
+            .filter_map(|widget| {
+                let element = match widget {
+                    Target::Field(rank) => match lines.remove(&rank) {
+                        Some(line) => Some(line),
+                        None => fields.get_mut(rank)?.take(),
+                    },
+                    Target::AddRow(list) => Some(self.add_row_widget(list, focused, window, cx)),
+                    Target::Tags => tags.take(),
+                    Target::Area => written.take().map(|area| {
+                        div()
+                            .flex()
+                            .flex_col()
+                            .flex_none()
+                            .gap_1()
+                            .children(self.dialog.area_label.clone().map(SharedString::from))
+                            .child(area)
+                            .into_any_element()
+                    }),
+                    Target::Table => table.take(),
+                    Target::Choice(rank) => choices.get_mut(rank)?.take(),
+                    Target::Toggle(rank) => toggles.get_mut(rank)?.take(),
+                    // Above what scrolls.
+                    Target::Pages | Target::Button(_) => None,
+                };
+                Some((Some(widget), element?))
             })
             .collect();
         // Under the password, what is already kept.
@@ -1660,11 +1673,11 @@ impl Render for DialogView {
             && let Some(at) = self.dialog.widgets().iter().position(|&w| w == after)
         {
             // The names of the pages are not among these.
-            widgets.insert((at).min(widgets.len()), note);
+            widgets.insert((at).min(widgets.len()), (None, note));
         }
         // Just under the destination, which they complete.
         if let Some(completions) = completions {
-            widgets.insert(1.min(widgets.len()), completions);
+            widgets.insert(1.min(widgets.len()), (None, completions));
         }
         let preview = self.dialog.preview.clone().map(|preview| {
             div()
@@ -1673,6 +1686,19 @@ impl Render for DialogView {
                 .child(SharedString::from(preview))
         });
 
+        // Scrolls to what has just taken the keyboard, counting what is really
+        // drawn: several widgets may share a line.
+        if self.revealed != Some(target) {
+            self.revealed = Some(target);
+            // The value of a variable stands on the line of its name.
+            let line = match target {
+                Target::Field(rank) if self.dialog.row_value(rank) => Target::Field(rank - 1),
+                other => other,
+            };
+            if let Some(rank) = widgets.iter().position(|(held, _)| *held == Some(line)) {
+                self.body.scroll_to_item(self.dialog.body.len() + rank);
+            }
+        }
         let pages = self.pages_widget(focused, window, cx);
         let paged = pages.is_some();
         let main = self.main;
@@ -1777,7 +1803,7 @@ impl Render for DialogView {
                             .iter()
                             .map(|line| div().flex_none().child(SharedString::from(line.clone()))),
                     )
-                    .children(widgets)
+                    .children(widgets.into_iter().map(|(_, element)| element))
                     .children(preview)
                     // So that the hint follows what is scrolled.
                     .on_scroll(cx.listener(|_, _, _, cx| cx.notify())),

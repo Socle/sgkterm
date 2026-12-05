@@ -171,6 +171,8 @@ impl Choice {
 /// What a button does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Role {
+    /// Opens the vault, to see what it keeps.
+    OpenVault,
     /// Goes on with what was typed, or trusts.
     Accept,
     /// Opens each server in a tab of its own.
@@ -436,6 +438,8 @@ pub struct Dialog {
     kept_place: Option<String>,
     /// What the vault holds, while it is open.
     kept: Option<Vec<SecretId>>,
+    /// Whether the vault is closed, what is kept being only as noted.
+    vault_closed: bool,
     /// What a form says is inherited, for each folder that can be chosen.
     inheritance: Vec<forms::Hints>,
     /// The list of options open, if one is.
@@ -477,6 +481,7 @@ impl Dialog {
             above: [None, None],
             kept_place: None,
             kept: None,
+            vault_closed: true,
             inheritance: Vec::new(),
             list: None,
             recent: Vec::new(),
@@ -2179,7 +2184,8 @@ impl Dialog {
                 | Role::Beside
                 | Role::Diagnose
                 | Role::Licences
-                | Role::Apart,
+                | Role::Apart
+                | Role::OpenVault,
                 _,
             ) => Answer::Cancel,
             (Role::Accept, Kind::HostKey) => Answer::Accept,

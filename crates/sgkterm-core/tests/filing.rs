@@ -993,10 +993,19 @@ fn a_form_says_what_the_vault_already_keeps() {
         place: format!("manual:{server}"),
         account: "bob".to_owned(),
     };
-    form.set_kept(Some(Vec::new()));
+    form.set_kept(Vec::new());
     assert_eq!(form.kept_here(), None);
-    form.set_kept(Some(vec![id.clone()]));
-    assert_eq!(form.kept_here(), Some(id));
+    form.set_kept(vec![id.clone()]);
+    assert_eq!(form.forgettable(), Some(id.clone()));
+    // Closed, what was noted is said, and nothing can be forgotten.
+    form.set_noted(Some(vec![id]));
+    assert!(form.offers_vault());
+    assert_eq!(form.forgettable(), None);
+    let said = form.kept_note(Language::English).unwrap();
+    assert!(
+        said.contains("last opening") && said.contains("already"),
+        "{said}"
+    );
     assert!(form.kept_note(Language::English).unwrap().contains("bob"));
 }
 

@@ -205,9 +205,22 @@ impl Dialog {
             .map(str::to_owned)
     }
 
-    /// Tells the form what the vault holds; nothing while it is not open.
-    pub fn set_kept(&mut self, entries: Option<Vec<SecretId>>) {
-        self.kept = entries;
+    /// Tells the form what the open vault holds.
+    pub fn set_kept(&mut self, entries: Vec<SecretId>) {
+        self.kept = Some(entries);
+        self.vault_closed = false;
+    }
+
+    /// Tells the form the vault is closed, with what was last noted of it, if
+    /// anything can be said.
+    pub fn set_noted(&mut self, noted: Option<Vec<SecretId>>) {
+        self.kept = noted;
+        self.vault_closed = true;
+    }
+
+    /// Whether opening the vault would say more of the password kept.
+    pub fn offers_vault(&self) -> bool {
+        self.kept_place.is_some() && self.vault_closed
     }
 
     /// The password the vault holds for what the form edits and the account
@@ -220,6 +233,11 @@ impl Dialog {
         self.kept.as_ref()?.contains(&id).then_some(id)
     }
 
+    /// The password that can be forgotten now.
+    pub fn forgettable(&self) -> Option<SecretId> {
+        self.kept_here().filter(|_| !self.vault_closed)
+    }
+
     /// What there is to say of the password already kept.
     pub fn kept_note(&self, language: Language) -> Option<String> {
         self.kept_place.as_ref()?;
@@ -227,9 +245,14 @@ impl Dialog {
             return Some(language.text(Text::KeptUnknown).to_owned());
         }
         let account = self.account_here()?;
-        Some(match self.kept_here() {
+        let said = match self.kept_here() {
             Some(_) => language.kept_for(&account),
             None => language.none_kept_for(&account),
+        };
+        Some(if self.vault_closed {
+            format!("{said} {}", language.text(Text::AsLastOpened))
+        } else {
+            said
         })
     }
 }

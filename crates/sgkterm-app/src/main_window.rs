@@ -28,6 +28,7 @@ use sgkterm_core::{
     tabs::{self, Tabs},
     ticket::{TicketPreferences, TicketStatus},
     updates,
+    vault::SharedVault,
     vault::{SecretId, VaultState},
 };
 
@@ -80,6 +81,16 @@ mod workspaces;
 
 use panes::{Place, Tab};
 pub use title_bar::TRAFFIC_LIGHTS;
+
+/// Tells a form what the vault keeps, or what was noted of it while closed.
+fn tell_kept(form: &mut Dialog, vault: &SharedVault, state: VaultState) {
+    // With no vault, it is certain that none is kept.
+    if state != VaultState::Locked {
+        form.set_kept(vault.with(|vault| vault.entries()));
+    } else {
+        form.set_noted(vault.with(|vault| vault.noted()));
+    }
+}
 
 /// What is shown over the terminals: one thing at a time.
 enum Overlay {
@@ -944,9 +955,8 @@ impl MainWindow {
     ) {
         let mut form = form;
         let secrets = cx.global::<Secrets>();
-        if form.keeps_passwords() && secrets.state() == VaultState::Open {
-            let vault = secrets.vault.clone();
-            form.set_kept(Some(vault.with(|vault| vault.entries())));
+        if form.keeps_passwords() {
+            tell_kept(&mut form, &secrets.vault.clone(), secrets.state());
         }
         let dialog = cx.new(|cx| DialogView::new(form, cx));
         let inventory = inventory.clone();
@@ -956,6 +966,23 @@ impl MainWindow {
             if let Some(opened) = servers::opens(&dialog.read(cx).dialog, role, cx) {
                 let over = Some(dialog.clone());
                 main.present(&inventory, opened, over, window, cx);
+                return;
+            }
+            // Opened to see what it keeps, the vault leads back to the form.
+            if role == Role::OpenVault {
+                let gate = cx.new(|cx| VaultGate::new(window, cx));
+                let waiting = dialog.clone();
+                cx.subscribe_in(&gate, window, move |main, _, _, window, cx| {
+                    let secrets = cx.global::<Secrets>();
+                    let (vault, state) = (secrets.vault.clone(), secrets.state());
+                    waiting.update(cx, |view, cx| {
+                        tell_kept(&mut view.dialog, &vault, state);
+                        cx.notify();
+                    });
+                    main.show(Overlay::Form(waiting.clone()), window, cx);
+                })
+                .detach();
+                main.show(Overlay::Gate(gate), window, cx);
                 return;
             }
             // A password to keep waits for the vault, and nothing is written
