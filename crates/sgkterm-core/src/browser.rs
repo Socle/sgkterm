@@ -11,7 +11,7 @@ use std::{
 };
 
 use crate::{
-    dialog::{Dialog, TextField},
+    dialog::{Dialog, TagOrigin, TextField},
     discovery::Access,
     i18n::{Language, Text},
     inventory::{
@@ -112,6 +112,15 @@ pub struct SheetLine {
     pub usual: bool,
 }
 
+/// A tag of the chosen server.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SheetTag {
+    /// What it says.
+    pub name: String,
+    /// Where it comes from; the nearest to the server when several give it.
+    pub origin: TagOrigin,
+}
+
 /// What the page says of the chosen server.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Sheet {
@@ -122,7 +131,7 @@ pub struct Sheet {
     /// Its warning.
     pub alert: Option<Alert>,
     /// Its tags, those of its folders and its groups, each once.
-    pub tags: Vec<String>,
+    pub tags: Vec<SheetTag>,
     /// What applies to it.
     pub settings: Vec<SheetLine>,
     /// What would prevent opening it.
@@ -180,6 +189,8 @@ pub enum BrowserAction {
     Rules,
     /// Adds a filing rule, from the rules.
     AddRule,
+    /// Shows the rules giving tags.
+    TagRules,
     /// Proposes merging duplicates.
     Duplicates,
     /// Imports servers from a file.
@@ -227,6 +238,7 @@ impl BrowserAction {
                 | Self::DeleteView
                 | Self::Rules
                 | Self::AddRule
+                | Self::TagRules
                 | Self::Duplicates
                 | Self::Import
                 | Self::Refresh
@@ -255,6 +267,7 @@ impl BrowserAction {
             Self::DeleteView => Text::DeleteView,
             Self::Rules => Text::RulesButton,
             Self::AddRule => Text::AddRule,
+            Self::TagRules => Text::TagRulesButton,
             Self::Duplicates => Text::Duplicates,
             Self::Import => Text::ImportButton,
             Self::NewFolder => Text::NewFolder,
@@ -748,7 +761,7 @@ impl Browser {
             Scope::View(_) => actions.push(Action::DeleteView),
             Scope::All => {}
         }
-        actions.push(Action::Rules);
+        actions.extend([Action::Rules, Action::TagRules]);
         if !self.duplicates.is_empty() {
             actions.push(Action::Duplicates);
         }
@@ -953,7 +966,7 @@ impl Browser {
         if entry.access == Some(Access::Unverified) {
             known.push(self.language.text(Text::Unverified).to_owned());
         }
-        known.extend(tags(entry));
+        known.extend(tags(entry).into_iter().map(|tag| tag.name));
         known.retain(|text| !text.is_empty());
         Line {
             name: printable(&entry.name),
@@ -1293,6 +1306,7 @@ impl Browser {
             Action::NewFolder => Dialog::folder_form(language, None, holding, defaults),
             Action::Rules => Some(Dialog::rules_form(language, catalog)),
             Action::AddRule => Dialog::rule_form(language, catalog, None),
+            Action::TagRules => Some(Dialog::tag_rules_form(language, catalog)),
             Action::Duplicates => Dialog::merge_form(language, self.duplicates.first()?, defaults),
             Action::EditFolder if matches!(scope, Scope::Folder(_)) => {
                 Dialog::folder_form(language, Some(shown), holding, defaults)
@@ -1330,18 +1344,24 @@ fn warning(catalog: &Catalog, mut folder: FolderId) -> Option<AlertColour> {
     None
 }
 
-/// The tags of a server, those of its folders and its groups: one given twice
-/// is said once.
-fn tags(entry: &Entry) -> Vec<String> {
+/// The tags of a server, those of its folders, of the rules and its groups:
+/// one given twice is said once, as the first of these gives it.
+fn tags(entry: &Entry) -> Vec<SheetTag> {
     let mut seen = BTreeSet::new();
-    entry
-        .tags
-        .iter()
-        .chain(&entry.inherited)
-        .chain(&entry.groups)
-        .filter(|tag| seen.insert(tag.to_lowercase()))
-        .map(|tag| printable(tag))
-        .collect()
+    [
+        (TagOrigin::Server, &entry.tags),
+        (TagOrigin::Folder, &entry.inherited),
+        (TagOrigin::Rule, &entry.ruled),
+        (TagOrigin::Group, &entry.groups),
+    ]
+    .into_iter()
+    .flat_map(|(origin, tags)| tags.iter().map(move |tag| (origin, tag)))
+    .filter(|(_, tag)| seen.insert(tag.to_lowercase()))
+    .map(|(origin, tag)| SheetTag {
+        name: printable(tag),
+        origin,
+    })
+    .collect()
 }
 
 /// The rows of the tree: every server, those to file, the folders of the user,

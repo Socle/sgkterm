@@ -4,6 +4,7 @@
 
 //! Colours of the terminal, light and dark, readable against their background.
 
+use crate::dialog::TagOrigin;
 use crate::highlight::Token;
 use crate::inventory::AlertColour;
 
@@ -90,6 +91,17 @@ pub const fn alert_colours(colour: AlertColour) -> Option<(Rgb, Rgb)> {
         AlertColour::Violet => 0x00a8_74d6,
     };
     Some((Rgb::hex(background), Rgb::hex(0)))
+}
+
+/// The colour of a tag by where it comes from, readable on light themes as on
+/// dark ones; none for a group of the directory, which stays grey.
+pub const fn tag_colour(origin: TagOrigin) -> Option<Rgb> {
+    match origin {
+        TagOrigin::Server => Some(Rgb::hex(0x003f_87e0)),
+        TagOrigin::Folder => Some(Rgb::hex(0x00a8_74d6)),
+        TagOrigin::Rule => Some(Rgb::hex(0x002f_9447)),
+        TagOrigin::Group => None,
+    }
 }
 
 /// The colours of a terminal.

@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 
 use super::{Dialog, Target, TextField};
 use crate::{
-    i18n::Language,
+    i18n::{Language, Text},
     inventory::{OrganisationError, is_tag},
 };
 
@@ -25,9 +25,36 @@ pub struct Chip {
     pub partial: Option<(usize, usize)>,
 }
 
+/// Where a tag comes from, which its colour says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TagOrigin {
+    /// Written on the server.
+    Server,
+    /// Given by a folder.
+    Folder,
+    /// Given by a tag rule.
+    Rule,
+    /// A host group of the directory.
+    Group,
+}
+
+impl TagOrigin {
+    /// What says it.
+    pub fn text(self) -> Text {
+        match self {
+            Self::Server => Text::TagOfServer,
+            Self::Folder => Text::TagOfFolder,
+            Self::Rule => Text::TagOfRule,
+            Self::Group => Text::TagOfGroup,
+        }
+    }
+}
+
 /// Tags shown that cannot be taken off here.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Kept {
+    /// Where they come from.
+    pub origin: TagOrigin,
     /// What they are.
     pub label: String,
     /// The tags.
@@ -41,6 +68,9 @@ pub struct TagInput {
     pub label: String,
     /// Said where nothing is typed yet.
     pub placeholder: String,
+    /// Where what is written here will come from; `None` for what is not the
+    /// inventory's, which no colour says.
+    pub origin: Option<TagOrigin>,
     /// The tags, in the order they are shown.
     pub chips: Vec<Chip>,
     /// Those that cannot be taken off here: the host groups of the directory,
@@ -48,6 +78,8 @@ pub struct TagInput {
     pub kept: Vec<Kept>,
     /// The host groups.
     groups: Kept,
+    /// The tags rules give.
+    ruled: Kept,
     /// The tags folders give to some of what the form changes.
     passed: Kept,
     /// Those folders give to all of it, which need not be given again.
@@ -79,15 +111,18 @@ impl TagInput {
         known: Vec<String>,
     ) -> Self {
         let none = Kept {
+            origin: TagOrigin::Group,
             label: String::new(),
             tags: Vec::new(),
         };
         let mut input = Self {
             label: label.to_owned(),
+            origin: None,
             placeholder: String::new(),
             chips,
             kept: Vec::new(),
             groups,
+            ruled: none.clone(),
             passed: none,
             given: Vec::new(),
             input: TextField::default(),
@@ -107,6 +142,12 @@ impl TagInput {
         self.keep();
     }
 
+    /// Shows the tags rules give.
+    pub(super) fn ruled(&mut self, ruled: Kept) {
+        self.ruled = ruled;
+        self.keep();
+    }
+
     /// Says what folders give anew, the label kept.
     pub(super) fn receive_all(&mut self, tags: Vec<String>) {
         self.given.clone_from(&tags);
@@ -115,7 +156,7 @@ impl TagInput {
     }
 
     fn keep(&mut self) {
-        self.kept = [&self.groups, &self.passed]
+        self.kept = [&self.groups, &self.passed, &self.ruled]
             .into_iter()
             .filter(|kept| !kept.tags.is_empty())
             .cloned()

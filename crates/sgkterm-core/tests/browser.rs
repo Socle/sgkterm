@@ -409,6 +409,7 @@ fn the_buttons_are_those_that_can_act() {
             Action::SelectAll,
             Action::NewFolder,
             Action::Rules,
+            Action::TagRules,
             Action::Import,
             Action::Refresh,
             Action::Directory
@@ -433,6 +434,7 @@ fn the_buttons_are_those_that_can_act() {
             Action::EditFolder,
             Action::DeleteFolder,
             Action::Rules,
+            Action::TagRules,
             Action::Import,
             Action::Refresh,
             Action::Directory

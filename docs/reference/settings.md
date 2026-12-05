@@ -59,7 +59,8 @@ remote, changing no file and showing nothing of it.
 - A damaged or newer file is left as it is.
 - An import first copies `organisation.toml` to `organisation.toml.before-import`.
 - `organisation.toml` stays readable by the previous version until a sensitive
-  mark or agent forwarding is set, or a filing rule names several groups.
+  mark or agent forwarding is set, a filing rule names several groups, or a
+  tag rule exists.
 - The window reopens as it was; if its screen is gone or smaller, it is fitted and
   centred.
 - One instance at a time uses a folder: a second one says so and leaves.

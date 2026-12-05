@@ -26,7 +26,9 @@ use crate::{
 
 /// The newest version of the file this one reads. A file stays in the oldest
 /// version that holds all it says.
-const VERSION: u32 = 10;
+const VERSION: u32 = 11;
+/// The first version with rules giving tags.
+const WITH_TAG_RULES: u32 = 11;
 /// The first version whose rules may name several groups.
 const WITH_GROUP_LISTS: u32 = 10;
 /// That of an organisation filling the prompts of `sudo` everywhere.
@@ -219,6 +221,18 @@ pub struct FilingRule {
     pub criterion: Criterion,
 }
 
+/// A rule giving tags to the servers it fits, for as long as it fits them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TagRule {
+    /// What designates it.
+    pub id: u64,
+    /// The tags it gives.
+    pub tags: Vec<String>,
+    /// The servers it applies to.
+    pub criterion: Criterion,
+}
+
 /// A manual server and the discovered one that designates the same machine.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Duplicate {
@@ -295,6 +309,8 @@ pub enum OrganisationError {
     BadPattern,
     /// The rule is gone.
     NoSuchRule,
+    /// A rule giving tags needs one.
+    NoTag,
 }
 
 /// Why the file of the organisation was not read. It is then never written over.
@@ -331,6 +347,8 @@ struct Stored {
     views: Vec<SmartView>,
     #[serde(default, rename = "rule")]
     rules: Vec<FilingRule>,
+    #[serde(default, rename = "tag_rule", skip_serializing_if = "Vec::is_empty")]
+    tag_rules: Vec<TagRule>,
     #[serde(default)]
     refused: Vec<Refused>,
 }
@@ -353,6 +371,8 @@ pub struct Organisation {
     views: BTreeMap<u64, SmartView>,
     /// In the order they are tried.
     rules: Vec<FilingRule>,
+    /// All of them apply, whatever their order.
+    tag_rules: Vec<TagRule>,
     refused: Vec<Refused>,
 }
 
@@ -368,6 +388,7 @@ impl Default for Organisation {
             notes: BTreeMap::new(),
             views: BTreeMap::new(),
             rules: Vec::new(),
+            tag_rules: Vec::new(),
             refused: Vec::new(),
         }
     }
@@ -486,6 +507,15 @@ fn tags(written: &[String]) -> Result<Vec<String>, OrganisationError> {
     Ok(tags)
 }
 
+/// The tags a rule gives: at least one.
+fn given(written: &[String]) -> Result<Vec<String>, OrganisationError> {
+    let tags = tags(written)?;
+    if tags.is_empty() {
+        return Err(OrganisationError::NoTag);
+    }
+    Ok(tags)
+}
+
 /// The names leading to a folder, separated by `/`.
 pub(super) fn path_of(folders: &BTreeMap<FolderId, Folder>, folder: FolderId) -> String {
     let mut names = Vec::new();
@@ -556,6 +586,7 @@ impl Organisation {
             unsorted: stored.unsorted,
             unsorted_tags: stored.unsorted_tags,
             rules: stored.rules,
+            tag_rules: stored.tag_rules,
             refused: stored.refused,
             ..Self::default()
         };
@@ -587,6 +618,7 @@ impl Organisation {
             .chain(organisation.servers.keys().copied())
             .chain(organisation.views.keys().copied())
             .chain(organisation.rules.iter().map(|rule| rule.id))
+            .chain(organisation.tag_rules.iter().map(|rule| rule.id))
             .max()
             .unwrap_or(0);
         organisation.next_id = organisation.next_id.max(highest.saturating_add(1));
@@ -645,6 +677,13 @@ impl Organisation {
                 return Err(OrganisationError::NoSuchRule);
             }
         }
+        for rule in &self.tag_rules {
+            rule.criterion.checked()?;
+            given(&rule.tags)?;
+            if !ids.insert(rule.id) {
+                return Err(OrganisationError::NoSuchRule);
+            }
+        }
         let mut names = BTreeSet::new();
         for view in self.views.values() {
             view_name(&view.name)?;
@@ -667,6 +706,9 @@ impl Organisation {
     /// The oldest version of the file holding all the organisation says.
     fn version(&self) -> u32 {
         let several = |rule: &FilingRule| matches!(rule.criterion, Criterion::Groups(_));
+        if !self.tag_rules.is_empty() {
+            return WITH_TAG_RULES;
+        }
         if self.rules.iter().any(several) {
             return WITH_GROUP_LISTS;
         }
@@ -713,6 +755,7 @@ impl Organisation {
             notes: self.notes.values().cloned().collect(),
             views: self.views.values().cloned().collect(),
             rules: self.rules.clone(),
+            tag_rules: self.tag_rules.clone(),
             refused: self.refused.clone(),
         };
         let text = toml::to_string(&stored).map_err(io::Error::other)?;
@@ -1376,6 +1419,62 @@ impl Organisation {
     pub fn remove_rules(&mut self, ids: &[u64]) -> Result<(), OrganisationError> {
         self.all_rules(ids)?;
         self.rules.retain(|rule| !ids.contains(&rule.id));
+        Ok(())
+    }
+
+    /// The rules giving tags.
+    pub fn tag_rules(&self) -> &[TagRule] {
+        &self.tag_rules
+    }
+
+    /// Adds a rule giving tags.
+    pub fn add_tag_rule(
+        &mut self,
+        criterion: Criterion,
+        tags: &[String],
+    ) -> Result<u64, OrganisationError> {
+        let criterion = criterion.checked()?;
+        let tags = given(tags)?;
+        let id = self.take_id();
+        self.tag_rules.push(TagRule {
+            id,
+            tags,
+            criterion,
+        });
+        Ok(id)
+    }
+
+    /// Changes what a rule giving tags says.
+    pub fn update_tag_rule(
+        &mut self,
+        id: u64,
+        criterion: Criterion,
+        tags: &[String],
+    ) -> Result<(), OrganisationError> {
+        let criterion = criterion.checked()?;
+        let tags = given(tags)?;
+        let rule = self
+            .tag_rules
+            .iter_mut()
+            .find(|rule| rule.id == id)
+            .ok_or(OrganisationError::NoSuchRule)?;
+        *rule = TagRule {
+            id,
+            tags,
+            criterion,
+        };
+        Ok(())
+    }
+
+    /// Removes rules giving tags, and with them what they gave.
+    pub fn remove_tag_rules(&mut self, ids: &[u64]) -> Result<(), OrganisationError> {
+        if !ids
+            .iter()
+            .all(|id| self.tag_rules.iter().any(|rule| rule.id == *id))
+        {
+            return Err(OrganisationError::NoSuchRule);
+        }
+        self.tag_rules.retain(|rule| !ids.contains(&rule.id));
         Ok(())
     }
 

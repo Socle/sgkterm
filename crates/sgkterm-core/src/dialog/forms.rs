@@ -4,6 +4,7 @@
 
 //! The forms of the inventory: what they ask, and what they change.
 
+use super::TagOrigin;
 use super::{Chip, Choice, Dialog, Kept, Kind, Role, Table, TagInput, Target, tags::distinct};
 use std::collections::BTreeSet;
 
@@ -16,7 +17,7 @@ use crate::{
     inventory::{
         AlertColour, Catalog, Criterion, Duplicate, Entry, FilingRule, FolderId, Inventory,
         JumpError, MethodGroup, NewServer, Organisation, OrganisationError, ServerId,
-        ServerSettings,
+        ServerSettings, TagRule,
     },
     recording::Record,
     settings::TicketDelegation,
@@ -221,6 +222,20 @@ pub(super) enum Form {
     },
     DeleteRules {
         ids: Vec<u64>,
+    },
+    DeleteTagRules {
+        ids: Vec<u64>,
+    },
+    /// The list of the rules giving tags.
+    TagRules,
+    /// A rule giving tags, new or changed.
+    TagRule {
+        editing: Option<u64>,
+        /// The host groups known, in the order of their choice.
+        groups: Vec<String>,
+        /// Every server: name and groups.
+        servers: Vec<(String, Vec<String>)>,
+        language: Language,
     },
     /// The list of the filing rules.
     Rules,
@@ -615,10 +630,12 @@ impl Dialog {
             None => catalog.passed_tags(folder),
         };
         let passed = Kept {
+            origin: TagOrigin::Folder,
             label: language.text(Text::FolderTags).to_owned(),
             tags: given.clone(),
         };
         tags.receive(passed, given);
+        tags.ruled(ruled_tags(language, entry.ruled.clone()));
         dialog.tags = Some(tags);
         if id.is_none() {
             let chosen = ids.iter().position(|&id| id == folder).unwrap_or(0);
@@ -680,8 +697,10 @@ impl Dialog {
             })
             .collect();
         let mut tags = tag_input(language, chips, Vec::new(), catalog);
+        tags.origin = Some(TagOrigin::Folder);
         let given = catalog.passed_tags(above);
         let passed = Kept {
+            origin: TagOrigin::Folder,
             label: language.text(Text::FolderTagsAbove).to_owned(),
             tags: given.clone(),
         };
@@ -820,10 +839,13 @@ impl Dialog {
             .cloned()
             .collect();
         let passed = Kept {
+            origin: TagOrigin::Folder,
             label: language.text(Text::FolderTags).to_owned(),
             tags: passed,
         };
         tags.receive(passed, given);
+        let ruled = distinct(entries.iter().flat_map(|entry| &entry.ruled));
+        tags.ruled(ruled_tags(language, ruled));
         let form = Form::Tags {
             servers,
             before: chips,
@@ -892,10 +914,7 @@ impl Dialog {
             .iter()
             .enumerate()
             .map(|(rank, rule)| {
-                let kind = match rule.criterion {
-                    Criterion::Group(_) | Criterion::Groups(_) => Text::GroupLabel,
-                    Criterion::Name(_) => Text::PatternLabel,
-                };
+                let kind = kind_of(&rule.criterion);
                 let count = servers
                     .iter()
                     .filter(|(name, groups, _)| rule.criterion.fits(name, groups))
@@ -920,6 +939,127 @@ impl Dialog {
         dialog
     }
 
+    /// The rules giving tags, to be selected and changed.
+    pub(crate) fn tag_rules_form(language: Language, catalog: &Catalog) -> Self {
+        let mut dialog = Self::form(language.text(Text::TagRulesButton), Form::TagRules);
+        dialog
+            .body
+            .push(language.text(Text::TagRulesExplanation).to_owned());
+        let rules = catalog.tag_rules();
+        if rules.is_empty() {
+            dialog.body.push(language.text(Text::NoRulesYet).to_owned());
+            dialog.set_buttons(
+                language,
+                &[(Text::AddRule, Role::AddRule), (Text::Close, Role::Cancel)],
+            );
+            return dialog;
+        }
+        let headings = [
+            Text::ColumnMatch,
+            Text::ColumnValue,
+            Text::TagsLabel,
+            Text::ColumnServers,
+        ]
+        .map(|heading| language.text(heading).to_owned())
+        .to_vec();
+        let rows = rules
+            .iter()
+            .map(|rule| {
+                let count = catalog
+                    .entries()
+                    .iter()
+                    .filter(|entry| rule.criterion.fits(&entry.name, &entry.groups))
+                    .count();
+                let cells = vec![
+                    language.text(kind_of(&rule.criterion)).to_owned(),
+                    crate::ssh::printable(&rule.criterion.text()),
+                    crate::ssh::printable(&rule.tags.join(", ")),
+                    count.to_string(),
+                ];
+                (rule.id, cells)
+            })
+            .collect();
+        dialog.table = Some(Table::new(language, headings, rows));
+        dialog.offer_rows();
+        dialog
+    }
+
+    /// A rule giving tags, new or `editing` one.
+    pub(crate) fn tag_rule_form(
+        language: Language,
+        catalog: &Catalog,
+        editing: Option<&TagRule>,
+    ) -> Self {
+        let servers: Vec<(String, Vec<String>)> = catalog
+            .entries()
+            .iter()
+            .map(|entry| (entry.name.clone(), entry.groups.clone()))
+            .collect();
+        let criterion = editing.map(|rule| &rule.criterion);
+        let title = match editing {
+            Some(_) => Text::EditRule,
+            None => Text::AddRule,
+        };
+        let chips = editing
+            .iter()
+            .flat_map(|rule| &rule.tags)
+            .map(|tag| Chip {
+                name: tag.clone(),
+                partial: None,
+            })
+            .collect();
+        let (groups, counted, ticked) = grouped(catalog, criterion);
+        let form = Form::TagRule {
+            editing: editing.map(|rule| rule.id),
+            groups: groups.clone(),
+            servers,
+            language,
+        };
+        let mut dialog = Self::form(language.text(title), form).matching_by(
+            language,
+            Text::TagRuleKind,
+            Text::TagGroupsHint,
+            criterion,
+            (groups, counted, ticked),
+        );
+        let mut tags = tag_input(language, chips, Vec::new(), catalog);
+        tags.origin = Some(TagOrigin::Rule);
+        dialog.tags = Some(tags);
+        dialog = dialog.saving(language);
+        dialog
+            .body
+            .push(language.text(Text::TagRulesExplanation).to_owned());
+        dialog.refresh();
+        dialog
+    }
+
+    /// Asks what a rule looks for: a pattern of names, or host groups.
+    fn matching_by(
+        self,
+        language: Language,
+        kind_label: Text,
+        hint: Text,
+        editing: Option<&Criterion>,
+        (groups, counted, ticked): (Vec<String>, Vec<String>, BTreeSet<usize>),
+    ) -> Self {
+        // Without a known group, only names can be matched.
+        let mut kinds = vec![language.text(Text::NamePattern).to_owned()];
+        if !groups.is_empty() {
+            kinds.insert(0, language.text(Text::HostGroup).to_owned());
+        }
+        let (mut kind, mut pattern) = (0, "");
+        if let Some(Criterion::Name(name)) = editing {
+            kind = kinds.len() - 1;
+            pattern = name;
+        }
+        self.asking(language, Text::PatternLabel, Key::Pattern, pattern)
+            .with_field_hint(language.text(Text::PatternHint).to_owned())
+            .choosing(language.text(kind_label), Key::Kind, kinds, kind)
+            .choosing(language.text(Text::GroupsLabel), Key::Group, counted, 0)
+            .ticking(language.text(Text::NoGroupChosen), ticked)
+            .with_choice_hint(language.text(hint))
+    }
+
     /// Offers the buttons that can act on the selected rules. The keyboard
     /// stays on its button.
     pub(super) fn offer_rows(&mut self) {
@@ -936,11 +1076,14 @@ impl Dialog {
             buttons.push((Text::EditButton, Role::EditRule));
         }
         if selected > 0 {
-            buttons.extend([
-                (Text::DeleteButton, Role::RemoveRule),
-                (Text::RaiseRule, Role::RaiseRule),
-                (Text::LowerRule, Role::LowerRule),
-            ]);
+            buttons.push((Text::DeleteButton, Role::RemoveRule));
+            // Every rule giving tags applies: their order says nothing.
+            if matches!(self.form, Some(Form::Rules)) {
+                buttons.extend([
+                    (Text::RaiseRule, Role::RaiseRule),
+                    (Text::LowerRule, Role::LowerRule),
+                ]);
+            }
         }
         if table.fileable {
             buttons.push((Text::FileNow, Role::FileNow));
@@ -955,15 +1098,17 @@ impl Dialog {
 
     /// Draws the list of rules anew, keeping what is selected.
     pub fn refresh_rules(&mut self, language: Language, catalog: &Catalog) {
-        if !matches!(self.form, Some(Form::Rules)) {
-            return;
-        }
+        let draw: fn(Language, &Catalog) -> Self = match self.form {
+            Some(Form::Rules) => Self::rules_form,
+            Some(Form::TagRules) => Self::tag_rules_form,
+            _ => return,
+        };
         let focused = match self.target() {
             Target::Button(rank) => self.buttons.get(rank).map(|button| button.role),
             _ => None,
         };
         let previous = self.table.take();
-        *self = Self::rules_form(language, catalog);
+        *self = draw(language, catalog);
         if let (Some(table), Some(previous)) = (&mut self.table, &previous) {
             table.keep(previous);
             self.offer_rows();
@@ -977,7 +1122,7 @@ impl Dialog {
     /// Draws the list of rules anew once a dialog opened over it is closed, and
     /// says what that one did.
     pub fn resume(&mut self, closed: &Self, language: Language, catalog: &Catalog) {
-        if matches!(self.form, Some(Form::Rules)) {
+        if matches!(self.form, Some(Form::Rules | Form::TagRules)) {
             self.refresh_rules(language, catalog);
             self.preview.clone_from(&closed.outcome.said);
         }
@@ -1043,10 +1188,13 @@ impl Dialog {
     /// The dialog a button opens over the list of rules; `None` for what opens
     /// none.
     pub fn opens(&self, role: Role, language: Language, catalog: &Catalog) -> Option<Self> {
+        let selected = self.table.as_ref().map_or_else(Vec::new, Table::acted_on);
+        if matches!(self.form, Some(Form::TagRules)) {
+            return opens_tag_rule(role, selected, language, catalog);
+        }
         if !matches!(self.form, Some(Form::Rules)) {
             return None;
         }
-        let selected = self.table.as_ref().map_or_else(Vec::new, Table::acted_on);
         match (role, selected.as_slice()) {
             (Role::AddRule, _) => Self::rule_form(language, catalog, None),
             (Role::EditRule, [only]) => {
@@ -1088,38 +1236,8 @@ impl Dialog {
             return None;
         }
         let servers = discovered(catalog);
-        let announced = servers.iter().flat_map(|(_, groups, _)| groups);
-        // The groups of a rule stay offered when no server is in them any more.
-        let own = editing.map_or(&[][..], |rule| rule.criterion.groups());
-        let groups = distinct(announced.chain(own));
-        let counted = groups
-            .iter()
-            .map(|group| {
-                let criterion = Criterion::Group(group.clone());
-                let count = servers
-                    .iter()
-                    .filter(|(name, groups, _)| criterion.fits(name, groups))
-                    .count();
-                format!("{} ({count})", crate::ssh::printable(group))
-            })
-            .collect();
-        // Without a known group, only names can be matched.
-        let mut kinds = vec![language.text(Text::NamePattern).to_owned()];
-        if !groups.is_empty() {
-            kinds.insert(0, language.text(Text::HostGroup).to_owned());
-        }
-        let (mut kind, mut pattern) = (0, "");
-        if let Some(Criterion::Name(name)) = editing.map(|rule| &rule.criterion) {
-            kind = kinds.len() - 1;
-            pattern = name;
-        }
-        let ticked: BTreeSet<usize> = own
-            .iter()
-            .filter_map(|own| {
-                let own = own.to_lowercase();
-                groups.iter().position(|known| known.to_lowercase() == own)
-            })
-            .collect();
+        let criterion = editing.map(|rule| &rule.criterion);
+        let (groups, counted, ticked) = grouped(catalog, criterion);
         let folder = editing
             .and_then(|rule| ids.iter().position(|&id| id == rule.folder))
             .unwrap_or(0);
@@ -1130,17 +1248,18 @@ impl Dialog {
         let form = Form::Rule {
             editing: editing.map(|rule| rule.id),
             folders: ids,
-            groups,
+            groups: groups.clone(),
             servers,
             language,
         };
         let mut dialog = Self::form(language.text(title), form)
-            .asking(language, Text::PatternLabel, Key::Pattern, pattern)
-            .with_field_hint(language.text(Text::PatternHint).to_owned())
-            .choosing(language.text(Text::RuleKind), Key::Kind, kinds, kind)
-            .choosing(language.text(Text::GroupsLabel), Key::Group, counted, 0)
-            .ticking(language.text(Text::NoGroupChosen), ticked)
-            .with_choice_hint(language.text(Text::GroupsHint))
+            .matching_by(
+                language,
+                Text::RuleKind,
+                Text::GroupsHint,
+                criterion,
+                (groups, counted, ticked),
+            )
             .choosing(language.text(Text::RuleFolder), Key::Folder, names, folder)
             .saving(language);
         dialog
@@ -1152,7 +1271,7 @@ impl Dialog {
 
     /// What a form being filled for a rule looks for.
     fn criterion(&self) -> Option<Criterion> {
-        let Some(Form::Rule { groups, .. }) = &self.form else {
+        let Some(Form::Rule { groups, .. } | Form::TagRule { groups, .. }) = &self.form else {
             return None;
         };
         let by_group = !groups.is_empty() && self.chosen(Key::Kind) == Some(0);
@@ -1181,12 +1300,29 @@ impl Dialog {
             Criterion::Group(_) | Criterion::Groups(_) => Target::Choice(1),
             Criterion::Name(_) => Target::Field(0),
         };
-        Some(vec![Target::Choice(0), what, Target::Choice(2)])
+        let then = match self.form {
+            Some(Form::TagRule { .. }) => Target::Tags,
+            _ => Target::Choice(2),
+        };
+        Some(vec![Target::Choice(0), what, then])
     }
 
     /// Says what a form now does, as what it holds changes.
     pub(super) fn refresh(&mut self) {
         self.inherit();
+        if let Some(Form::TagRule {
+            servers, language, ..
+        }) = &self.form
+            && let Some(criterion) = self.criterion()
+        {
+            let names: Vec<&str> = servers
+                .iter()
+                .filter(|(name, groups)| !criterion.is_empty() && criterion.fits(name, groups))
+                .map(|(name, _)| name.as_str())
+                .collect();
+            self.preview = Some(language.tagging(&names));
+            return;
+        }
         let Some(Form::Rule {
             servers, language, ..
         }) = &self.form
@@ -1593,7 +1729,18 @@ impl Dialog {
                 .map_err(wrong),
             Form::DeleteView { id } => organisation.remove_view(*id).map_err(wrong),
             // Closing the rules changes nothing.
-            Form::Rules => Ok(()),
+            Form::Rules | Form::TagRules => Ok(()),
+            Form::TagRule { editing, .. } => {
+                let criterion = self
+                    .criterion()
+                    .unwrap_or_else(|| Criterion::Name(String::new()));
+                let tags: Vec<String> = self.chips()?.into_iter().map(|chip| chip.name).collect();
+                match editing {
+                    Some(id) => organisation.update_tag_rule(*id, criterion, &tags),
+                    None => organisation.add_tag_rule(criterion, &tags).map(|_| ()),
+                }
+                .map_err(wrong)
+            }
             Form::Rule {
                 editing, folders, ..
             } => {
@@ -1640,6 +1787,7 @@ impl Dialog {
                 Ok(())
             }
             Form::DeleteRules { ids } => organisation.remove_rules(ids).map_err(wrong),
+            Form::DeleteTagRules { ids } => organisation.remove_tag_rules(ids).map_err(wrong),
             Form::Merge { manual, discovered } => {
                 organisation.merge(*manual, discovered).map_err(wrong)
             }
@@ -1662,6 +1810,85 @@ fn discovered(catalog: &Catalog) -> Vec<(String, Vec<String>, bool)> {
 }
 
 /// The tags of a form, with those already used to propose.
+/// What a rule looks at, in a list of rules.
+fn kind_of(criterion: &Criterion) -> Text {
+    match criterion {
+        Criterion::Group(_) | Criterion::Groups(_) => Text::GroupLabel,
+        Criterion::Name(_) => Text::PatternLabel,
+    }
+}
+
+/// The groups a rule may be given, each also with how many servers it holds,
+/// and the ranks of those `editing` has.
+fn grouped(
+    catalog: &Catalog,
+    editing: Option<&Criterion>,
+) -> (Vec<String>, Vec<String>, BTreeSet<usize>) {
+    let servers = discovered(catalog);
+    let announced = servers.iter().flat_map(|(_, groups, _)| groups);
+    // The groups of a rule stay offered when no server is in them any more.
+    let own = editing.map_or(&[][..], Criterion::groups);
+    let groups = distinct(announced.chain(own));
+    let counted = groups
+        .iter()
+        .map(|group| {
+            let criterion = Criterion::Group(group.clone());
+            let count = servers
+                .iter()
+                .filter(|(name, groups, _)| criterion.fits(name, groups))
+                .count();
+            format!("{} ({count})", crate::ssh::printable(group))
+        })
+        .collect();
+    let ticked = own
+        .iter()
+        .filter_map(|own| {
+            let own = own.to_lowercase();
+            groups.iter().position(|known| known.to_lowercase() == own)
+        })
+        .collect();
+    (groups, counted, ticked)
+}
+
+/// The dialog a button opens over the list of the rules giving tags.
+fn opens_tag_rule(
+    role: Role,
+    selected: Vec<u64>,
+    language: Language,
+    catalog: &Catalog,
+) -> Option<Dialog> {
+    let rules = catalog.tag_rules();
+    match (role, selected.as_slice()) {
+        (Role::AddRule, _) => Some(Dialog::tag_rule_form(language, catalog, None)),
+        (Role::EditRule, [only]) => {
+            let rule = rules.iter().find(|rule| rule.id == *only)?;
+            Some(Dialog::tag_rule_form(language, catalog, Some(rule)))
+        }
+        (Role::RemoveRule, [_, ..]) => {
+            let lines: Vec<String> = rules
+                .iter()
+                .filter(|rule| selected.contains(&rule.id))
+                .map(|rule| language.tag_rule(&rule.criterion, &rule.tags))
+                .collect();
+            let form = Form::DeleteTagRules { ids: selected };
+            let mut dialog = Dialog::form(language.text(Text::DeleteButton), form)
+                .confirming(language, language.text(Text::DeleteTagRules).to_owned());
+            dialog.body.extend(shortened(lines));
+            Some(dialog)
+        }
+        _ => None,
+    }
+}
+
+/// The tags the rules give, which only the rules take back.
+fn ruled_tags(language: Language, tags: Vec<String>) -> Kept {
+    Kept {
+        origin: TagOrigin::Rule,
+        label: language.text(Text::RuleTagsKept).to_owned(),
+        tags,
+    }
+}
+
 fn tag_input(
     language: Language,
     chips: Vec<Chip>,
@@ -1672,16 +1899,19 @@ fn tag_input(
         .entries()
         .iter()
         .flat_map(|entry| entry.tags.iter().chain(&entry.inherited));
+    let rules = catalog.tag_rules().iter().flat_map(|rule| &rule.tags);
     // A folder may hold nothing yet and still have tags worth proposing.
     let folders = catalog.folders().flat_map(|folder| &folder.tags);
-    let known = distinct(own.chain(folders));
+    let known = distinct(own.chain(folders).chain(rules));
     let label = language.text(Text::TagsLabel);
     let groups = Kept {
+        origin: TagOrigin::Group,
         label: language.text(Text::GroupsKept).to_owned(),
         tags: groups,
     };
     let mut tags = TagInput::new(language, label, chips, groups, known);
     tags.placeholder = language.text(Text::TagsPlaceholder).to_owned();
+    tags.origin = Some(TagOrigin::Server);
     tags
 }
 
@@ -1708,6 +1938,7 @@ fn new_entry(folder: FolderId) -> Entry {
         folder,
         tags: Vec::new(),
         inherited: Vec::new(),
+        ruled: Vec::new(),
         groups: Vec::new(),
         aliases: Vec::new(),
         access: None,
