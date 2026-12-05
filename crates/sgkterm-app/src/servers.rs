@@ -167,7 +167,7 @@ pub fn redraw(browser: &mut Browser, cx: &App) {
 
 /// What there is to ask of a file of SGKterm, or `None` when `chosen` is not
 /// one.
-pub fn offer(chosen: &Path, into: FolderId, cx: &App) -> Result<Option<Dialog>, String> {
+pub fn offer(chosen: &Path, cx: &App) -> Result<Option<Dialog>, String> {
     let language = cx.global::<Preferences>().language;
     let name = chosen
         .file_name()
@@ -184,7 +184,9 @@ pub fn offer(chosen: &Path, into: FolderId, cx: &App) -> Result<Option<Dialog>, 
         language,
         &name,
         bundle,
-        into,
+        // Its paths are whole ones: the folder shown is not where they go
+        // unless chosen.
+        FolderId::ROOT,
         directory_names(catalog.entries().iter().map(|entry| &entry.id)),
         &servers.organisation,
         &saved::snippets(language)?,

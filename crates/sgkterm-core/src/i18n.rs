@@ -4520,7 +4520,10 @@ impl Language {
         self.choose(
             format!("{all} · {already} already there"),
             format!("{all} · {already} déjà là"),
-            format!("{all} · {already} ya existen"),
+            format!(
+                "{all} · {already} ya {}",
+                if already == 1 { "existe" } else { "existen" }
+            ),
         )
     }
 

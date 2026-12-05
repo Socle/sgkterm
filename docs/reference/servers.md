@@ -179,7 +179,8 @@ saved views) and the folders of snippets.
   settings, without their servers. A filing rule goes only with its folder. A
   jump host left out is written as its address.
 
-**Import of such a file.** Tick what to take, and the folder to put it under.
+**Import of such a file.** Tick what to take, and the folder to put it under, the
+top one unless chosen.
 
 - Commands, variables, proxies, jump hosts, key files, agent forwarding, ticket
   delegation, `sudo` filling and recording are listed and **not taken** unless

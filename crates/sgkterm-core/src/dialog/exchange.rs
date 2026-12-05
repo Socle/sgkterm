@@ -448,6 +448,13 @@ impl Dialog {
                 server.folder == folder && server.name.to_lowercase() == name.to_lowercase()
             })
         };
+        // A server of the directory is here once listed or noted.
+        let listed_here = |name: &str| {
+            source.is_some_and(|source| {
+                source.known.contains(&name.to_lowercase())
+                    || source.organisation.note(name).is_some()
+            })
+        };
         let counted = |all: usize, already: usize| {
             (all > 0).then(|| match already {
                 0 => all.to_string(),
@@ -471,12 +478,22 @@ impl Dialog {
                         }
                     };
                     let manual: Vec<_> = held.servers().filter(|s| within(s.folder)).collect();
-                    let noted = held.notes().filter(|n| within(n.folder)).count();
-                    let already = manual.iter().filter(|s| there(&s.name, s.folder)).count();
-                    Some(counted(manual.len() + noted, already).unwrap_or_else(|| "0".to_owned()))
+                    let noted: Vec<_> = held.notes().filter(|n| within(n.folder)).collect();
+                    let already = manual.iter().filter(|s| there(&s.name, s.folder)).count()
+                        + noted.iter().filter(|n| listed_here(&n.name)).count();
+                    Some(
+                        counted(manual.len() + noted.len(), already)
+                            .unwrap_or_else(|| "0".to_owned()),
+                    )
                 }
-                Item::Manual => counted(held.servers().count(), 0),
-                Item::Directory => counted(held.notes().count(), 0),
+                Item::Manual => counted(
+                    held.servers().count(),
+                    held.servers().filter(|s| there(&s.name, s.folder)).count(),
+                ),
+                Item::Directory => counted(
+                    held.notes().count(),
+                    held.notes().filter(|n| listed_here(&n.name)).count(),
+                ),
                 Item::Rules => {
                     let all = held.rules().len();
                     let kept = held
@@ -484,10 +501,47 @@ impl Dialog {
                         .iter()
                         .filter(|rule| places.contains(&rule.folder))
                         .count();
-                    (all > 0).then(|| language.of_all(kept, all))
+                    let Some(source) = source else {
+                        return (all > 0).then(|| language.of_all(kept, all));
+                    };
+                    let already = held
+                        .rules()
+                        .iter()
+                        .filter(|rule| {
+                            target(rule.folder).is_some_and(|folder| {
+                                source.organisation.rules().iter().any(|mine| {
+                                    mine.folder == folder && mine.criterion == rule.criterion
+                                })
+                            })
+                        })
+                        .count();
+                    counted(all, already)
                 }
-                Item::TagRules => counted(held.tag_rules().len(), 0),
-                Item::Views => counted(held.views().count(), 0),
+                Item::TagRules => counted(
+                    held.tag_rules().len(),
+                    source.map_or(0, |source| {
+                        held.tag_rules()
+                            .iter()
+                            .filter(|rule| {
+                                source.organisation.tag_rules().iter().any(|mine| {
+                                    mine.tags == rule.tags && mine.criterion == rule.criterion
+                                })
+                            })
+                            .count()
+                    }),
+                ),
+                Item::Views => counted(
+                    held.views().count(),
+                    source.map_or(0, |source| {
+                        held.views()
+                            .filter(|view| {
+                                source.organisation.views().any(|mine| {
+                                    mine.name.to_lowercase() == view.name.to_lowercase()
+                                })
+                            })
+                            .count()
+                    }),
+                ),
                 Item::Snippet(folder) => {
                     let below = format!("{folder}/");
                     let listed: Vec<_> = snippets

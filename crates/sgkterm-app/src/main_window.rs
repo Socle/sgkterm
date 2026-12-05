@@ -1171,7 +1171,7 @@ impl MainWindow {
                     return;
                 }
                 let into = inventory.read(cx).browser.destination();
-                let offered = servers::offer(&file, into, cx).and_then(|offer| match offer {
+                let offered = servers::offer(&file, cx).and_then(|offer| match offer {
                     Some(offer) => Ok(offer),
                     None => servers::preview(&file, into, cx),
                 });

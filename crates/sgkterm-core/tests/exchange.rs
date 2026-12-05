@@ -360,7 +360,7 @@ fn the_boxes_say_how_much_they_stand_for() {
     );
     assert_eq!(
         detail(&dialog, "lab").as_deref(),
-        Some("2 · 1 already there")
+        Some("2 · 2 already there")
     );
     assert_eq!(
         detail(&dialog, "admin").as_deref(),
@@ -375,5 +375,58 @@ fn the_boxes_left_unticked_say_what_they_hold() {
     let dialog = Dialog::export(Language::English, &world.organisation, &world.snippets);
     for toggle in &dialog.toggles {
         assert_eq!(toggle.hint.is_some(), !toggle.on, "{}", toggle.label);
+    }
+}
+
+/// Read back where it was written, a file brings nothing, and every box says
+/// that all it stands for is there.
+#[test]
+fn what_was_just_exported_is_all_there_already() {
+    let mut world = world();
+    // Servers of the directory: one with nothing said of it but where it was.
+    let plain = ServerId::Discovered("mail.sgkterm.test".to_owned());
+    world
+        .organisation
+        .place(&[plain], FolderId::UNSORTED)
+        .unwrap();
+    world
+        .organisation
+        .add_tag_rule(Criterion::Name("db*".to_owned()), &["data".to_owned()])
+        .unwrap();
+    world.organisation.save_view("blue", "tag:blue").unwrap();
+    let all = Selection::everything(&world.organisation, &world.snippets);
+    let bundle = exported(&world, &all);
+    let known = BTreeSet::from(["db.sgkterm.test".to_owned(), "mail.sgkterm.test".to_owned()]);
+    for replace in [false, true] {
+        let mut organisation = world.organisation.clone();
+        let mut snippets = world.snippets.clone();
+        let import = Import {
+            replace,
+            risky: true,
+            ..Import::everything(&bundle)
+        };
+        let done = bundle
+            .merge(&import, &known, &mut organisation, &mut snippets)
+            .unwrap();
+        assert_eq!((done.added, done.changed), (0, 0), "replace: {replace}");
+        assert_eq!(organisation, world.organisation);
+    }
+    let dialog = Dialog::import_choice(
+        Language::English,
+        "mine.sgkterm",
+        bundle,
+        FolderId::ROOT,
+        known,
+        &world.organisation,
+        &world.snippets,
+    );
+    for toggle in &dialog.toggles {
+        let Some(detail) = toggle.detail.as_deref().filter(|detail| *detail != "0") else {
+            continue;
+        };
+        let (all, there) = detail
+            .split_once(" · ")
+            .unwrap_or_else(|| panic!("{}: {detail}", toggle.label));
+        assert_eq!(there, format!("{all} already there"), "{}", toggle.label);
     }
 }

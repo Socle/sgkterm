@@ -495,25 +495,30 @@ impl Bundle {
             let name = note.name.to_lowercase();
             let folder = place(note.folder);
             if known.contains(&name) {
-                let there = held.notes.get(&name).is_some_and(|mine| {
-                    mine.folder != FolderId::UNSORTED
-                        || !mine.tags.is_empty()
-                        || !mine.settings.is_default()
-                });
-                if there && !import.replace {
+                // What is said of it here: nothing until it is noted.
+                let (at, tags, own) = held.notes.get(&name).map_or_else(
+                    || (FolderId::UNSORTED, Vec::new(), ServerSettings::default()),
+                    |mine| (mine.folder, mine.tags.clone(), mine.settings.clone()),
+                );
+                let there = at != FolderId::UNSORTED || !tags.is_empty() || !own.is_default();
+                let (next_tags, next_own) = if import.settings {
+                    let mut settings = follow(&note.settings);
+                    if !import.risky {
+                        keep_risks(&mut settings, &own);
+                    }
+                    (note.tags.clone(), settings)
+                } else {
+                    (tags.clone(), own.clone())
+                };
+                let same = (at, &tags, &own) == (folder, &next_tags, &next_own);
+                if same || (there && !import.replace) {
                     done.left += 1;
                     continue;
                 }
-                let mut settings = follow(&note.settings);
                 let mine = held.noted(&note.name);
-                if !import.risky {
-                    keep_risks(&mut settings, &mine.settings);
-                }
                 mine.folder = folder;
-                if import.settings {
-                    mine.tags.clone_from(&note.tags);
-                    mine.settings = settings;
-                }
+                mine.tags = next_tags;
+                mine.settings = next_own;
                 if there {
                     done.changed += 1;
                 } else {
