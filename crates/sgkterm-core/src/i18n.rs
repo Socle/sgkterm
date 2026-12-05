@@ -1654,6 +1654,14 @@ texts! {
     ErasedOnSave => ("It will be erased on saving.", "Il sera effacé à l’enregistrement.", "Se borrará al guardar."),
     /// Takes back the erasing of a password.
     KeepAfterAll => ("Do not erase", "Ne pas effacer", "No borrar"),
+    /// Shown in the empty search of the vault.
+    VaultSearch => ("Search account, server or folder", "Chercher compte, serveur ou dossier", "Buscar cuenta, servidor o carpeta"),
+    /// Heads the settings of the vault.
+    VaultSettings => ("Settings", "Réglages", "Ajustes"),
+    /// Whether Touch ID opens the vault.
+    TouchIdOpens => ("Open with Touch ID", "Ouvrir avec Touch ID", "Abrir con Touch ID"),
+    /// Said when a search finds nothing.
+    VaultNothingFound => ("Nothing found.", "Rien trouvé.", "No se encontró nada."),
     /// The name of a variable.
     VariableName => ("Name", "Nom", "Nombre"),
     /// The value of a variable.
@@ -3977,6 +3985,19 @@ impl Language {
             format!("Erase that of {account}"),
             format!("Effacer celui de {account}"),
             format!("Borrar la de {account}"),
+        )
+    }
+
+    /// How many passwords the open vault holds.
+    pub fn vault_holds(self, count: usize) -> String {
+        let one = count == 1;
+        self.choose(
+            format!("open · {count} password{}", if one { "" } else { "s" }),
+            format!(
+                "ouvert · {count} mot{0} de passe",
+                if count < 2 { "" } else { "s" }
+            ),
+            format!("abierto · {count} contraseña{}", if one { "" } else { "s" }),
         )
     }
 

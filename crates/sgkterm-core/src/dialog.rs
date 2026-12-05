@@ -12,7 +12,7 @@ use crate::{
     i18n::{Language, Text},
     inventory::DirectorySettings,
     openings::MANY,
-    panel::vault_rows,
+    panel::vault_row,
     recent::Destination,
     server_address::ServerAddress,
     ssh::{Answer, Hop, Question, Secret, printable},
@@ -1404,11 +1404,17 @@ impl Dialog {
                 language,
                 &[(Text::Change, Role::Accept), (Text::Cancel, Role::Cancel)],
             );
-        let rows = vault_rows(language, std::slice::from_ref(id));
-        dialog.body.extend(
-            rows.into_iter()
-                .map(|row| format!("{} · {}", row.title, row.detail)),
-        );
+        // Which folder or server is not known here: the account says enough.
+        let row = vault_row(id, &|_| Some(String::new()));
+        let kind = row
+            .group
+            .map(|group| language.text(group.text()).to_owned());
+        let said: Vec<String> = [Some(row.title), Some(row.detail), kind]
+            .into_iter()
+            .flatten()
+            .filter(|part| !part.is_empty())
+            .collect();
+        dialog.body.push(said.join(" · "));
         dialog
     }
 

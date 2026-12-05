@@ -4,7 +4,6 @@
 
 //! Lists the user walks through: what the vault keeps, and their keys.
 
-use crate::inventory::Catalog;
 use crate::{
     arrangement::Shape,
     i18n::{Language, Text},
@@ -22,6 +21,36 @@ pub struct Row {
     pub title: String,
     /// What is known of it.
     pub detail: String,
+    /// The kind it is listed under, in the vault.
+    pub group: Option<VaultGroup>,
+}
+
+/// The kinds the vault lists its secrets by, from the top.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum VaultGroup {
+    /// Passwords of folders.
+    Folders,
+    /// Passwords of servers.
+    Servers,
+    /// Passwords of `sudo`, on any server.
+    Sudo,
+    /// Passphrases of private keys.
+    Keys,
+    /// Passwords of Kerberos accounts.
+    Kerberos,
+}
+
+impl VaultGroup {
+    /// Its heading.
+    pub fn text(self) -> Text {
+        match self {
+            Self::Folders => Text::HomeFolders,
+            Self::Servers => Text::HomeServers,
+            Self::Sudo => Text::SudoKind,
+            Self::Keys => Text::PassphraseKind,
+            Self::Kerberos => Text::KerberosKind,
+        }
+    }
 }
 
 /// A list with one row selected.
@@ -98,36 +127,58 @@ impl Panel {
     }
 }
 
-/// The rows of what the vault keeps.
-pub fn vault_rows(language: Language, entries: &[SecretId]) -> Vec<Row> {
-    entries
+/// What the vault keeps, by kind then by name, only what has every word of
+/// `query`: each secret with its row. `named` says which folder or server a
+/// place of the inventory is.
+pub fn vault_list(
+    language: Language,
+    entries: &[SecretId],
+    named: impl Fn(&str) -> Option<String>,
+    query: &str,
+) -> (Vec<SecretId>, Vec<Row>) {
+    let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
+    let mut listed: Vec<(SecretId, Row)> = entries
         .iter()
-        .map(|entry| {
-            let (title, kind) = match entry {
-                SecretId::Password(account) => (printable(account), Text::PasswordKind),
-                SecretId::Passphrase(file) => {
-                    (printable(&file.display().to_string()), Text::PassphraseKind)
-                }
-                SecretId::Kerberos(principal) => (printable(principal), Text::KerberosKind),
-                SecretId::Sudo(user) => (printable(user), Text::SudoKind),
-                SecretId::Inventory { account, .. } => (printable(account), Text::SharedKind),
-            };
-            Row {
-                title,
-                detail: language.text(kind).to_owned(),
-            }
+        .map(|entry| (entry.clone(), vault_row(entry, &named)))
+        .filter(|(_, row)| {
+            let heading = row.group.map_or("", |group| language.text(group.text()));
+            let said = format!("{} {} {heading}", row.title, row.detail).to_lowercase();
+            words.iter().all(|word| said.contains(word))
         })
-        .collect()
+        .collect();
+    listed.sort_by_cached_key(|(_, row)| (row.group, row.title.to_lowercase()));
+    listed.into_iter().unzip()
 }
 
-/// Says which folder or server each password of the inventory is for.
-pub fn name_places(rows: &mut [Row], entries: &[SecretId], catalog: &Catalog) {
-    for (row, entry) in rows.iter_mut().zip(entries) {
-        if let SecretId::Inventory { place, .. } = entry {
-            let name = catalog.place_name(place);
-            let name = name.as_deref().unwrap_or(place);
-            row.detail = format!("{}: {}", row.detail, printable(name));
+/// What a secret is for, and under it the account.
+pub(crate) fn vault_row(entry: &SecretId, named: &impl Fn(&str) -> Option<String>) -> Row {
+    let (group, title, detail) = match entry {
+        SecretId::Inventory { place, account } => {
+            let group = if place.starts_with("folder:") {
+                VaultGroup::Folders
+            } else {
+                VaultGroup::Servers
+            };
+            let name = named(place).unwrap_or_else(|| place.clone());
+            (group, name, account.clone())
         }
+        // An account name may hold an @, a server cannot.
+        SecretId::Password(login) => {
+            let (account, server) = login.rsplit_once('@').unwrap_or(("", login));
+            (VaultGroup::Servers, server.to_owned(), account.to_owned())
+        }
+        SecretId::Sudo(user) => (VaultGroup::Sudo, user.clone(), String::new()),
+        SecretId::Passphrase(file) => {
+            let name = file.file_name().unwrap_or(file.as_os_str());
+            let name = name.to_string_lossy().into_owned();
+            (VaultGroup::Keys, name, file.display().to_string())
+        }
+        SecretId::Kerberos(principal) => (VaultGroup::Kerberos, principal.clone(), String::new()),
+    };
+    Row {
+        title: printable(&title),
+        detail: printable(&detail),
+        group: Some(group),
     }
 }
 
@@ -143,6 +194,7 @@ pub fn workspace_rows(language: Language, workspaces: &[Workspace]) -> Vec<Row> 
             Row {
                 title: printable(&workspace.name),
                 detail: printable(&language.opens_panes(&opened)),
+                group: None,
             }
         })
         .collect()
@@ -178,6 +230,7 @@ pub fn key_rows(language: Language, keys: &[KeyInfo]) -> Vec<Row> {
             Row {
                 title: printable(&name),
                 detail: format!("{}\n{}", traits.join(" · "), key.fingerprint),
+                group: None,
             }
         })
         .collect()

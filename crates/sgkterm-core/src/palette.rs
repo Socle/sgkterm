@@ -83,6 +83,7 @@ impl Line {
         let row = Row {
             title: printable(title),
             detail: printable(detail),
+            group: None,
         };
         let name = row.title.to_lowercase();
         let text = [&row.title, &row.detail, kind, more]

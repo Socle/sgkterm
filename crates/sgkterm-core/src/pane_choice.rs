@@ -73,7 +73,14 @@ impl PaneChooser {
             .chain(moved)
             .map(|(choice, title)| {
                 let detail = String::new();
-                (choice, Row { title, detail })
+                (
+                    choice,
+                    Row {
+                        title,
+                        detail,
+                        group: None,
+                    },
+                )
             })
             .unzip();
         self.choices = choices;

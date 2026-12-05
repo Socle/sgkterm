@@ -161,6 +161,7 @@ impl TunnelList {
                 Row {
                     title: printable(&title),
                     detail: printable(&detail),
+                    group: None,
                 }
             })
             .collect()

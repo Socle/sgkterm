@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use sgkterm_core::{
     i18n::Language,
     key_files::KeyInfo,
-    panel::{Panel, key_rows, vault_rows},
+    panel::{Panel, VaultGroup, key_rows, vault_list},
     vault::SecretId,
 };
 
@@ -17,7 +17,7 @@ fn panel(count: usize) -> Panel {
     let entries: Vec<_> = (0..count)
         .map(|rank| SecretId::Password(format!("user{rank}@server")))
         .collect();
-    Panel::new(vault_rows(Language::English, &entries))
+    Panel::new(vault_list(Language::English, &entries, |_| None, "").1)
 }
 
 #[test]
@@ -70,19 +70,62 @@ fn the_selection_stays_within_new_rows() {
     assert_eq!(list.selected(), None);
 }
 
-#[test]
-fn the_entries_of_the_vault_say_what_they_are() {
-    let entries = [
-        SecretId::Password("alice@server\u{1b}".to_owned()),
+fn kept() -> Vec<SecretId> {
+    let inventory = |place: &str, account: &str| SecretId::Inventory {
+        place: place.to_owned(),
+        account: account.to_owned(),
+    };
+    vec![
+        SecretId::Sudo("alice".to_owned()),
         SecretId::Passphrase(PathBuf::from("/home/test/.ssh/id")),
-    ];
-    let rows = vault_rows(Language::French, &entries);
+        inventory("manual:1", "bob"),
+        SecretId::Password("carol@db.sgkterm.test:22\u{1b}".to_owned()),
+        inventory("folder:2", "alice"),
+    ]
+}
+
+fn named(place: &str) -> Option<String> {
+    match place {
+        "manual:1" => Some("web.sgkterm.test".to_owned()),
+        "folder:2" => Some("Lab/Runners".to_owned()),
+        _ => None,
+    }
+}
+
+/// What a password is for comes first, the account under it, kind by kind.
+#[test]
+fn the_vault_lists_what_it_keeps_by_kind() {
+    let (entries, rows) = vault_list(Language::English, &kept(), named, "");
+    let said: Vec<_> = rows
+        .iter()
+        .map(|row| (row.group, row.title.as_str(), row.detail.as_str()))
+        .collect();
     assert_eq!(
-        (rows[0].title.as_str(), rows[0].detail.as_str()),
-        ("alice@server", "Mot de passe")
+        said,
+        [
+            (Some(VaultGroup::Folders), "Lab/Runners", "alice"),
+            (Some(VaultGroup::Servers), "db.sgkterm.test:22", "carol"),
+            (Some(VaultGroup::Servers), "web.sgkterm.test", "bob"),
+            (Some(VaultGroup::Sudo), "alice", ""),
+            (Some(VaultGroup::Keys), "id", "/home/test/.ssh/id"),
+        ]
     );
-    assert_eq!(rows[1].title, "/home/test/.ssh/id");
-    assert_eq!(rows[1].detail, "Phrase secrète");
+    // Each line still stands for its own secret.
+    assert_eq!(entries[0], kept()[4]);
+    assert_eq!(entries[2], kept()[2]);
+}
+
+#[test]
+fn the_vault_is_searched_by_words() {
+    let found = |query: &str| -> Vec<String> {
+        let (entries, rows) = vault_list(Language::English, &kept(), named, query);
+        assert_eq!(entries.len(), rows.len());
+        rows.into_iter().map(|row| row.title).collect()
+    };
+    assert_eq!(found("WEB bob"), ["web.sgkterm.test"]);
+    assert_eq!(found("runners"), ["Lab/Runners"]);
+    assert_eq!(found("sudo"), ["alice"]);
+    assert!(found("nothing").is_empty());
 }
 
 #[test]
