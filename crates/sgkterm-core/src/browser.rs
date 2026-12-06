@@ -11,7 +11,7 @@ use std::{
 };
 
 use crate::{
-    dialog::{Dialog, TagOrigin, TextField},
+    dialog::{Dialog, MENU_IDENTITIES, TagOrigin, TextField},
     discovery::Access,
     i18n::{Language, Text},
     inventory::{
@@ -36,10 +36,11 @@ const TOP: [BrowserAction; 3] = [
     BrowserAction::NewServer,
 ];
 /// What a right click on a server offers, among what can act.
-const MENU: [BrowserAction; 7] = [
+const MENU: [BrowserAction; 8] = [
     BrowserAction::Connect,
     BrowserAction::Beside,
     BrowserAction::Diagnose,
+    BrowserAction::OpenAs,
     BrowserAction::EditServer,
     BrowserAction::Move,
     BrowserAction::Tags,
@@ -191,6 +192,8 @@ pub enum BrowserAction {
     AddRule,
     /// Shows the rules giving tags.
     TagRules,
+    /// Shows the identities.
+    Identities,
     /// Proposes merging duplicates.
     Duplicates,
     /// Imports servers from a file.
@@ -211,6 +214,8 @@ pub enum BrowserAction {
     Keep,
     /// Follows the connection to the chosen server step by step.
     Diagnose,
+    /// Opens the chosen server with an identity other than its default one.
+    OpenAs,
     /// Opens every server of a folder or of a tag.
     OpenAll,
     /// Runs a command on every server of a folder or of a tag.
@@ -239,6 +244,7 @@ impl BrowserAction {
                 | Self::Rules
                 | Self::AddRule
                 | Self::TagRules
+                | Self::Identities
                 | Self::Duplicates
                 | Self::Import
                 | Self::Refresh
@@ -268,6 +274,7 @@ impl BrowserAction {
             Self::Rules => Text::RulesButton,
             Self::AddRule => Text::AddRule,
             Self::TagRules => Text::TagRulesButton,
+            Self::Identities => Text::IdentitiesButton,
             Self::Duplicates => Text::Duplicates,
             Self::Import => Text::ExchangeButton,
             Self::NewFolder => Text::NewFolder,
@@ -278,6 +285,7 @@ impl BrowserAction {
             Self::Remove => Text::RemoveThem,
             Self::Keep => Text::KeepThem,
             Self::Diagnose => Text::DiagnoseButton,
+            Self::OpenAs => Text::OpenAsButton,
             // Said with how many it opens.
             Self::OpenAll => Text::OpenThem,
             // Said with how many it runs on.
@@ -288,6 +296,15 @@ impl BrowserAction {
             Self::Close => Text::Close,
         }
     }
+}
+
+/// A way of opening servers that *Connect with…* lists.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OpenAsItem {
+    /// What the menu says.
+    pub label: String,
+    /// The identity, by name; empty for the settings as they are.
+    pub identity: String,
 }
 
 /// A button of the screen.
@@ -742,6 +759,56 @@ impl Browser {
         }
     }
 
+    /// Whether the servers can be opened with an identity: one has always a way
+    /// to make it, several need one they all have.
+    fn share_identity(&self, acted: &[ServerId]) -> bool {
+        let catalog = &self.defaults.catalog;
+        let mut entries = acted.iter().filter_map(|id| catalog.entry(id));
+        let Some(first) = entries.next() else {
+            return false;
+        };
+        let mut common = catalog.identities_for(first);
+        let mut several = false;
+        for entry in entries {
+            several = true;
+            let held = catalog.identities_for(entry);
+            common.retain(|known| held.contains(known));
+        }
+        !several || !common.is_empty()
+    }
+
+    /// What *Connect with…* lists in a menu: the settings as they are, then the
+    /// identities the servers acted on share. `None` when a window serves
+    /// better: there is none to choose from yet, or too many for a menu.
+    pub fn open_as_menu(&self) -> Option<Vec<OpenAsItem>> {
+        let catalog = &self.defaults.catalog;
+        let acted = self.acted_on();
+        let entries: Vec<&Entry> = acted.iter().filter_map(|id| catalog.entry(id)).collect();
+        let choices = Dialog::open_as_choices(self.language, &entries, &self.defaults)?;
+        if choices.identities.is_empty() || choices.identities.len() > MENU_IDENTITIES {
+            return None;
+        }
+        let mut items = vec![OpenAsItem {
+            label: choices.usual,
+            identity: String::new(),
+        }];
+        items.extend(choices.identities.into_iter().map(|name| OpenAsItem {
+            label: crate::ssh::printable(&name),
+            identity: name,
+        }));
+        Some(items)
+    }
+
+    /// The servers *Connect with…* opens, as they are designated.
+    pub fn open_as_servers(&self) -> Vec<String> {
+        let catalog = &self.defaults.catalog;
+        self.acted_on()
+            .iter()
+            .filter_map(|id| catalog.entry(id))
+            .map(|entry| catalog.designation(entry))
+            .collect()
+    }
+
     /// The buttons that can act on what is shown, chosen and marked.
     fn offer(&mut self) {
         use BrowserAction as Action;
@@ -753,6 +820,10 @@ impl Browser {
             actions.extend([Action::Connect, Action::Beside]);
             if typed || acted.len() == 1 {
                 actions.push(Action::Diagnose);
+            }
+            // Several servers share the identities they all have.
+            if self.entry().is_some() && self.share_identity(&acted) {
+                actions.push(Action::OpenAs);
             }
         }
         if chosen {
@@ -780,7 +851,7 @@ impl Browser {
             Scope::View(_) => actions.push(Action::DeleteView),
             Scope::All => {}
         }
-        actions.extend([Action::Rules, Action::TagRules]);
+        actions.extend([Action::Rules, Action::TagRules, Action::Identities]);
         if !self.duplicates.is_empty() {
             actions.push(Action::Duplicates);
         }
@@ -950,6 +1021,17 @@ impl Browser {
     /// What is listed.
     pub fn scope(&self) -> Scope {
         self.scope
+    }
+
+    /// Lists again what was listed, as when the page is shown anew; nothing
+    /// changes if that is gone.
+    pub fn restore_scope(&mut self, scope: Scope) {
+        if self.rows.iter().any(|row| row.scope == scope) {
+            self.scope = scope;
+            self.list();
+            self.deal();
+            self.offer();
+        }
     }
 
     /// Lists a row of the tree.
@@ -1329,6 +1411,13 @@ impl Browser {
             Action::Rules => Some(Dialog::rules_form(language, catalog)),
             Action::AddRule => Dialog::rule_form(language, catalog, None),
             Action::TagRules => Some(Dialog::tag_rules_form(language, catalog)),
+            Action::Identities => Some(Dialog::identities_form(language, catalog)),
+            Action::OpenAs => {
+                let acted = self.acted_on();
+                let entries: Vec<&Entry> =
+                    acted.iter().filter_map(|id| catalog.entry(id)).collect();
+                Dialog::open_as_form(language, &entries, defaults)
+            }
             Action::Duplicates => Dialog::merge_form(language, self.duplicates.first()?, defaults),
             Action::EditFolder if matches!(scope, Scope::Folder(_)) => {
                 Dialog::folder_form(language, Some(shown), holding, defaults)

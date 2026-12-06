@@ -7,6 +7,7 @@
 
 mod catalog;
 mod discovered;
+mod identity;
 mod organisation;
 mod query;
 mod settings;
@@ -16,8 +17,9 @@ pub(crate) use settings::variables;
 pub use catalog::{
     Alert, AlertLabel, Catalog, Effective, Entry, Group, Inherited, JumpError, Source,
 };
-pub(crate) use catalog::{folder_place, server_place};
+pub(crate) use catalog::{folder_place, identity_place, server_place};
 pub use discovered::{Changes, DirectorySettings, Inventory, InventoryServer, Schedule};
+pub use identity::{Applied, Identity, IdentityError, IdentityScope, Known};
 pub use organisation::exchange::{Bundle, DirectoryServers, Import, Imported, Selection};
 pub(crate) use organisation::is_tag;
 pub use organisation::{

@@ -59,6 +59,7 @@ fn a_destination_keeps_how_it_was_last_reached() {
             server: "alice@db:2222".to_owned(),
             jumps: "bastion,inner".to_owned(),
             key: "~/.ssh/work".to_owned(),
+            identity: None,
         }]
     );
 }

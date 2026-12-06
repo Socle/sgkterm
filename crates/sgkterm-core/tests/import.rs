@@ -72,6 +72,29 @@ impl World {
             .unwrap_or_else(|| panic!("no server {name}"))
     }
 
+    /// The identity a server opens with by default.
+    fn identity_of(&self, name: &str) -> Option<&sgkterm_core::inventory::Identity> {
+        self.identity_for(self.server(name))
+    }
+
+    fn identity_for<'a>(
+        &'a self,
+        server: &'a ManualServer,
+    ) -> Option<&'a sgkterm_core::inventory::Identity> {
+        let wanted = server.settings.identity.as_deref()?;
+        server
+            .identities
+            .iter()
+            .chain(
+                self.organisation
+                    .folder_identities(server.folder)
+                    .into_iter()
+                    .flatten(),
+            )
+            .chain(self.organisation.identities())
+            .find(|identity| identity.name == wanted)
+    }
+
     fn path_of(&self, name: &str) -> String {
         self.organisation.path(self.server(name).folder)
     }
@@ -144,8 +167,11 @@ fn a_csv_file_brings_its_servers_folders_tags_and_settings() {
     assert_eq!(web.address, "192.0.2.10");
     assert_eq!(web.tags, ["critical", "front"]);
     assert_eq!(web.settings.port, Some(2222));
-    assert_eq!(web.settings.user.as_deref(), Some("deploy"));
-    assert_eq!(web.settings.key_file.as_deref(), Some("~/keys/web"));
+    // The account and the key become an identity.
+    let identity = world.identity_of("web").expect("an identity");
+    assert_eq!(identity.user.as_deref(), Some("deploy"));
+    assert_eq!(identity.key_file.as_deref(), Some("~/keys/web"));
+    assert_eq!(web.settings.user, None);
     // A jump host of the file, written further down, is followed.
     assert_eq!(
         web.settings.jumps,
@@ -355,7 +381,10 @@ fn importing_again_adds_only_what_is_new() {
         world
             .organisation
             .servers()
-            .filter(|server| server.settings.user.as_deref() == Some("first"))
+            .filter(
+                |server| world.identity_for(server).and_then(|i| i.user.as_deref())
+                    == Some("first")
+            )
             .count(),
         1
     );
@@ -453,12 +482,13 @@ fn another_configuration_file_is_copied() {
     let web = world.server("web");
     assert_eq!(web.link, None);
     assert_eq!(web.address, "web.example.test");
-    assert_eq!(web.settings.user.as_deref(), Some("deploy"));
+    let identity = world.identity_of("web").expect("an identity");
+    assert_eq!(identity.user.as_deref(), Some("deploy"));
     assert_eq!(web.settings.port, Some(2222));
     let key = world.home.path().join("keys/deploy");
-    assert_eq!(web.settings.key_file, Some(key.display().to_string()));
+    assert_eq!(identity.key_file, Some(key.display().to_string()));
     assert_eq!(
-        web.settings.methods,
+        identity.methods,
         Some(vec![MethodGroup::Keys, MethodGroup::Password])
     );
     assert_eq!(web.settings.delegation, None);
@@ -474,13 +504,13 @@ fn another_configuration_file_is_copied() {
     assert_eq!(gate.settings.delegation, Some(TicketDelegation::Never));
     assert_eq!(gate.settings.forward_agent, None);
     assert_eq!(
-        gate.settings.methods,
+        world.identity_of("gate").and_then(|i| i.methods.clone()),
         Some(vec![MethodGroup::Keys, MethodGroup::Password])
     );
     assert_eq!(world.server("direct").settings.jumps, Some(Vec::new()));
     // Nothing is said of what the file does not say.
     assert_eq!(world.server("lost").settings.port, None);
-    assert_eq!(world.server("lost").settings.user, None);
+    assert_eq!(world.identity_of("lost"), None);
 
     let option = |server: &str, option: &str| Ignored::Option {
         server: server.to_owned(),

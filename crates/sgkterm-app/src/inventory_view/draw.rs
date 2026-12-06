@@ -16,7 +16,7 @@ use sgkterm_core::{
     theme::{Rgb, Theme, alert_colours, tag_colour},
 };
 
-use super::InventoryView;
+use super::{InventoryEvent, InventoryView};
 use crate::{
     Preferences, appearance,
     field_line::{FieldLine, Pointer},
@@ -613,6 +613,8 @@ impl InventoryView {
                 cx.listener(move |view, event: &MouseDownEvent, window, cx| {
                     view.browser.open_menu(rank);
                     view.menu = Some(event.position);
+                    view.submenu = false;
+                    view.ways = view.browser.open_as_menu();
                     window.focus(&view.focus, cx);
                     cx.notify();
                 }),
@@ -888,6 +890,8 @@ impl InventoryView {
     ) {
         self.browser.open_group_menu(group);
         self.menu = Some(position);
+        self.submenu = false;
+        self.ways = None;
         window.focus(&self.focus, cx);
         cx.notify();
     }
@@ -900,53 +904,132 @@ impl InventoryView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let hover = appearance::colour(theme.selection);
-        let entries = self
-            .browser
-            .menu()
-            .into_iter()
+        // *Connect with…* lists its choices beside the menu, when they are few.
+        let ways = self.ways.clone();
+        let has_ways = ways.is_some();
+        let listed = self.submenu && has_ways;
+        // Every line has the same height, so that the list opens level with the
+        // line that opens it; what removes stands apart, with a space above.
+        const LINE: f32 = 28.0;
+        const GAP: f32 = 4.0;
+        let menu = self.browser.menu();
+        let apart = |rank: usize, action: BrowserAction| {
+            matches!(action, BrowserAction::Delete | BrowserAction::DeleteFolder)
+                || (action == BrowserAction::NewFolder && rank > 0)
+        };
+        let above: f32 = menu
+            .iter()
             .enumerate()
-            .map(|(rank, button)| {
-                let action = button.action;
-                div()
-                    .id(("server-menu", rank))
-                    .px_3()
-                    .py_1()
-                    .rounded_sm()
-                    // What removes stands apart from the rest, and what manages
-                    // a folder from what opens it.
-                    .when(
-                        matches!(action, BrowserAction::Delete | BrowserAction::DeleteFolder)
-                            || (action == BrowserAction::NewFolder && rank > 0),
-                        |item| {
-                            item.mt_1()
-                                .border_t_1()
-                                .border_color(appearance::colour(theme.border()))
-                        },
-                    )
-                    .hover(|style| style.bg(hover))
-                    .child(SharedString::from(button.label))
-                    .on_click(cx.listener(move |view, _, _, cx| view.choose(action, cx)))
-            });
+            .take_while(|(_, button)| button.action != BrowserAction::OpenAs)
+            .map(|(rank, button)| LINE + if apart(rank, button.action) { GAP } else { 0.0 })
+            .sum();
+        let entries = menu.into_iter().enumerate().map(|(rank, button)| {
+            let action = button.action;
+            let opens_list = action == BrowserAction::OpenAs && has_ways;
+            div()
+                .id(("server-menu", rank))
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap_3()
+                .h(px(LINE))
+                .when(opens_list && listed, |item| item.bg(hover))
+                .on_hover(cx.listener(move |view, hovered: &bool, _, cx| {
+                    if *hovered && view.submenu != opens_list {
+                        view.submenu = opens_list;
+                        cx.notify();
+                    }
+                }))
+                .px_3()
+                .rounded_sm()
+                // What removes stands apart from the rest, and what manages
+                // a folder from what opens it.
+                .when(apart(rank, action), |item| {
+                    item.mt_1()
+                        .border_t_1()
+                        .border_color(appearance::colour(theme.border()))
+                })
+                .hover(|style| style.bg(hover))
+                .child(SharedString::from(button.label))
+                .when(opens_list, |item| item.child("›"))
+                .on_click(cx.listener(move |view, _, _, cx| {
+                    if opens_list {
+                        view.submenu = true;
+                        cx.notify();
+                    } else {
+                        view.choose(action, cx);
+                    }
+                }))
+        });
+        let servers = if listed {
+            self.browser.open_as_servers()
+        } else {
+            Vec::new()
+        };
+        let submenu = ways.filter(|_| listed).map(|ways| {
+            div()
+                .id("server-submenu")
+                .flex()
+                .flex_col()
+                .mt(px(above))
+                .p_1()
+                .min_w(px(180.0))
+                .rounded_md()
+                .border_1()
+                .border_color(appearance::colour(theme.border()))
+                .bg(appearance::colour(theme.background))
+                .shadow_lg()
+                .children(ways.into_iter().enumerate().map(|(rank, way)| {
+                    let servers = servers.clone();
+                    let identity = way.identity.clone();
+                    div()
+                        .id(("server-submenu", rank))
+                        .flex()
+                        .items_center()
+                        .h(px(LINE))
+                        .px_3()
+                        .rounded_sm()
+                        .hover(|style| style.bg(hover))
+                        .child(SharedString::from(way.label))
+                        .on_click(cx.listener(move |view, _, _, cx| {
+                            view.menu = None;
+                            view.submenu = false;
+                            cx.emit(InventoryEvent::OpenAs {
+                                servers: servers.clone(),
+                                identity: identity.clone(),
+                            });
+                            cx.notify();
+                        }))
+                }))
+        });
         deferred(
             anchored().position(position).snap_to_window().child(
                 div()
                     .id("server-menu")
                     .occlude()
                     .flex()
-                    .flex_col()
-                    .p_1()
-                    .min_w(px(180.0))
-                    .rounded_md()
-                    .border_1()
-                    .border_color(appearance::colour(theme.border()))
-                    .bg(appearance::colour(theme.background))
-                    .shadow_lg()
+                    .items_start()
+                    .gap_1()
                     .on_mouse_down_out(cx.listener(|view, _, _, cx| {
                         view.menu = None;
+                        view.submenu = false;
                         view.browser.close_menu();
                         cx.notify();
                     }))
-                    .children(entries),
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .p_1()
+                            .min_w(px(180.0))
+                            .rounded_md()
+                            .border_1()
+                            .border_color(appearance::colour(theme.border()))
+                            .bg(appearance::colour(theme.background))
+                            .shadow_lg()
+                            .children(entries),
+                    )
+                    .children(submenu),
             ),
         )
         .into_any_element()

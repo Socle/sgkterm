@@ -20,7 +20,7 @@ use sgkterm_core::{
     instance,
     kerberos::{self, LoginError, TicketCache},
     key_files,
-    openings::Openings,
+    openings::{GroupOpening, MOST_AT_ONCE, Openings, group_opening},
     origin::Origin,
     recent::{self, Destination},
     side::{Side, offers_files},
@@ -770,12 +770,14 @@ impl MainWindow {
         }
     }
 
-    /// Shows the home page, as new.
+    /// Shows the home page anew, on the folder it showed.
     fn show_servers(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if matches!(self.overlay, Some(Overlay::Themes(_))) {
             return;
         }
-        let browser = servers::browser(cx);
+        let mut browser = servers::browser(cx);
+        // Coming back, the folder that was shown is shown still.
+        browser.restore_scope(self.home.read(cx).browser.scope());
         self.home.update(cx, |view, cx| {
             view.show(browser);
             cx.notify();
@@ -810,6 +812,38 @@ impl MainWindow {
         cx.notify();
     }
 
+    /// Opens servers, each in a tab of its own, with an identity; empty for the
+    /// settings as they are.
+    fn open_with_identity(
+        &mut self,
+        inventory: &Entity<InventoryView>,
+        servers: Vec<String>,
+        identity: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        // As for any group, too many at once are refused.
+        if group_opening(servers.len()) == GroupOpening::TooMany {
+            let language = cx.global::<Preferences>().language;
+            inventory.update(cx, |view, cx| {
+                view.browser.error = Some(language.too_many_to_open(servers.len(), MOST_AT_ONCE));
+                cx.notify();
+            });
+            return;
+        }
+        for server in servers {
+            let typed = Destination::new(&server, "", "").with_identity(identity);
+            if let Err(problem) = self.open_destination(typed, Place::NewTab, window, cx) {
+                inventory.update(cx, |view, cx| {
+                    view.browser.error = Some(problem);
+                    cx.notify();
+                });
+                self.back_home(window, cx);
+                return;
+            }
+        }
+    }
+
     fn inventory_chosen(
         &mut self,
         view: &Entity<InventoryView>,
@@ -817,7 +851,14 @@ impl MainWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let InventoryEvent::Chosen(action) = event;
+        let action = match event {
+            InventoryEvent::Chosen(action) => action,
+            // Chosen from the menu of *Connect with…*.
+            InventoryEvent::OpenAs { servers, identity } => {
+                self.open_with_identity(view, servers.clone(), identity, window, cx);
+                return;
+            }
+        };
         match action {
             BrowserAction::Connect | BrowserAction::Beside => {
                 let chosen = view.read(cx).browser.destinations();
@@ -990,10 +1031,13 @@ impl MainWindow {
             }
             // A password to keep or erase waits for the vault, and nothing is
             // written until it is open.
-            if role == Role::Accept
-                && dialog.read(cx).dialog.writes_vault()
-                && cx.global::<Secrets>().state() != VaultState::Open
-            {
+            // Identities taken away leave nothing in a vault that exists: it is
+            // asked to open first. One never made holds nothing to erase.
+            let state = cx.global::<Secrets>().state();
+            let form = &dialog.read(cx).dialog;
+            let waits = (form.writes_vault() && state != VaultState::Open)
+                || (form.may_erase_identities() && state == VaultState::Locked);
+            if role == Role::Accept && waits {
                 let gate = cx.new(|cx| VaultGate::new(window, cx));
                 let waiting = dialog.clone();
                 cx.subscribe_in(&gate, window, move |main, _, event, window, cx| {
@@ -1023,6 +1067,13 @@ impl MainWindow {
                     if !done {
                         return;
                     }
+                    // Choosing an identity to open a server with changes nothing
+                    // of the inventory: the server opens.
+                    let opening_as = dialog.read(cx).dialog.opening_as();
+                    if let Some((servers, identity)) = opening_as {
+                        main.open_with_identity(&inventory, servers, &identity, window, cx);
+                        return;
+                    }
                     let (erased, kept) = dialog.update(cx, |view, _| {
                         let erased = view.dialog.passwords_to_erase();
                         (erased, view.dialog.password_to_keep())
@@ -1032,7 +1083,10 @@ impl MainWindow {
                     let unsaved = vault.with(|vault| {
                         let mut failed = None;
                         for id in &erased {
-                            failed = failed.or(vault.forget(id).err());
+                            // Nothing is kept where there is no vault.
+                            if state == VaultState::Open {
+                                failed = failed.or(vault.forget(id).err());
+                            }
                         }
                         let kept = kept.and_then(|(id, secret)| vault.remember(id, &secret).err());
                         failed.or(kept)

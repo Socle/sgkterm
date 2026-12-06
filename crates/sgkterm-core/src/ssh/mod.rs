@@ -38,7 +38,8 @@ pub(crate) use known_hosts::matches_pattern;
 pub use known_hosts::{HostKeyVerdict, KnownHosts, KnownHostsError};
 pub use proxy::{BadProxy, ProxyError, ProxyKind, ProxySpec, proxy_tunnel};
 pub use route::{
-    Applied, Defaults, Opening, RouteError, Setting, SettingOrigin, applied, destination, route,
+    Applied, Defaults, Opening, RouteError, Setting, SettingOrigin, applied, destination,
+    destination_as, route,
 };
 pub(crate) use route::{ordered_groups, split_port};
 pub use turns::PasswordTurns;

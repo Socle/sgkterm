@@ -34,6 +34,13 @@ pub enum Target {
     Command(Command),
     /// A server, by its designation, to open.
     Server(String),
+    /// A server, to open with an identity other than its default one.
+    ServerAs {
+        /// The server, by its designation.
+        server: String,
+        /// The identity.
+        identity: String,
+    },
     /// Every server of a folder or of a tag, to open together.
     Group(Group),
     /// A workspace, by its name, to open.
@@ -194,6 +201,59 @@ fn lines(language: Language, sources: &Sources) -> Vec<Line> {
         );
         Line::new(Target::Server(name.clone()), &name, of, of, &known)
     });
+    // Each identity a server may be opened with, but the one it opens with. The
+    // names above a folder are worked out once for all it holds.
+    let above: std::cell::RefCell<std::collections::BTreeMap<_, Vec<String>>> =
+        std::cell::RefCell::new(std::collections::BTreeMap::new());
+    let servers_as = sources.catalog.entries().iter().flat_map(|entry| {
+        let catalog = sources.catalog;
+        let mut names = above
+            .borrow_mut()
+            .entry(entry.folder)
+            .or_insert_with(|| {
+                catalog
+                    .identities_in(entry.folder)
+                    .into_iter()
+                    .map(|known| known.identity.name)
+                    .collect()
+            })
+            .clone();
+        // What the server defines for itself, over what it shares.
+        for own in &entry.identities {
+            if !names
+                .iter()
+                .any(|name| name.eq_ignore_ascii_case(&own.name))
+            {
+                names.push(own.name.clone());
+            }
+        }
+        let used = if names.is_empty() {
+            None
+        } else {
+            catalog.effective(entry).identity.map(|held| held.value)
+        };
+        let name = catalog.designation(entry);
+        names
+            .into_iter()
+            .filter(move |identity| {
+                used.as_ref()
+                    .is_none_or(|used| !used.trim().eq_ignore_ascii_case(identity))
+            })
+            .map(move |identity| {
+                let of = kind(Text::PaletteServer);
+                let title = format!("{name} · {identity}");
+                Line::new(
+                    Target::ServerAs {
+                        server: name.clone(),
+                        identity: identity.clone(),
+                    },
+                    &title,
+                    of,
+                    of,
+                    &identity,
+                )
+            })
+    });
     let workspaces = sources
         .workspaces
         .iter()
@@ -238,6 +298,7 @@ fn lines(language: Language, sources: &Sources) -> Vec<Line> {
     commands
         .chain(groups)
         .chain(servers)
+        .chain(servers_as)
         .chain(workspaces)
         .chain(snippets)
         .chain(tunnels)

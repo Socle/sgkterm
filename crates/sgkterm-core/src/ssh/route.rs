@@ -5,7 +5,7 @@
 //! From what the user types, and the configuration file, to the route of a
 //! session.
 
-use crate::inventory::{Inherited, variables};
+use crate::inventory::{IdentityError, Inherited, variables};
 use crate::recording::Record;
 use crate::vault::SecretId;
 use std::{
@@ -108,6 +108,8 @@ pub enum RouteError {
     },
     /// This server is linked to a name the configuration no longer has.
     Unlinked(String),
+    /// No identity of this name is offered for the destination.
+    UnknownIdentity(String),
 }
 
 impl From<Origin> for RouteError {
@@ -146,6 +148,14 @@ pub struct Opening {
     pub record: Option<Kind>,
     /// The proxy its first connection goes through.
     pub proxy: Option<ProxySpec>,
+    /// The identity it is opened with; none when the settings of the server and
+    /// of its folders apply as they are.
+    pub identity: Option<String>,
+    /// The other identities it may be opened with, by name.
+    pub offered: Vec<String>,
+    /// The default identity that could not serve, because it is gone or is
+    /// single use.
+    pub missing_identity: Option<String>,
 }
 
 /// The route to a server written `[account@]name[:port]`, through jump hosts
@@ -168,19 +178,38 @@ pub fn destination(
     key: &str,
     defaults: &Defaults,
 ) -> Result<Opening, RouteError> {
+    destination_as(server, jumps, key, None, defaults)
+}
+
+/// As [`destination`], opened with the identity of this name instead of the
+/// default one. Only the destination takes it: the jump hosts keep their own.
+pub fn destination_as(
+    server: &str,
+    jumps: &str,
+    key: &str,
+    identity: Option<&str>,
+    defaults: &Defaults,
+) -> Result<Opening, RouteError> {
     if server.trim().is_empty() {
         return Err(RouteError::NoServer);
     }
     let key = key.trim();
+    let chosen_key = Some(key)
+        .filter(|key| !key.is_empty())
+        .map(|key| local_path(key, &defaults.home));
     let resolver = Resolver {
         defaults,
-        chosen_key: Some(key)
-            .filter(|key| !key.is_empty())
-            .map(|key| local_path(key, &defaults.home)),
+        chosen_key: chosen_key.clone(),
+        identity: None,
     };
-    let target = resolver.resolve(server.trim())?;
+    let target = Resolver {
+        defaults,
+        chosen_key,
+        identity,
+    }
+    .resolve(server.trim())?;
     let jumps = jumps.trim();
-    let mut seen = vec![target.identity.clone()];
+    let mut seen = vec![target.designation.clone()];
     let mut route = Vec::new();
     if jumps.is_empty() {
         route = resolver.before(&target, &mut seen)?;
@@ -206,6 +235,17 @@ pub fn destination(
         None if target.delegate.is_none() => hop.delegation = defaults.delegation,
         None => {}
     }
+    // The password of the identity comes first, and only for the account it
+    // names: another typed in the destination is another account.
+    if let Some((place, _)) = target.identity_secret.filter(|(_, user)| *user == hop.user) {
+        hop.shared.insert(
+            0,
+            SecretId::Inventory {
+                place,
+                account: String::new(),
+            },
+        );
+    }
     route.push(hop);
     Ok(Opening {
         route,
@@ -218,6 +258,9 @@ pub fn destination(
         alert: target.alert,
         server: target.server,
         sensitive: target.sensitive,
+        identity: target.identity,
+        offered: target.offered,
+        missing_identity: target.missing_identity,
     })
 }
 
@@ -268,6 +311,8 @@ pub enum SettingOrigin {
     Server,
     /// A folder above it.
     Folder(FolderId),
+    /// The identity the session is opened with.
+    Identity,
     /// The SSH configuration.
     SshConfig,
     /// The usual value of SGKterm, or of the account of the user.
@@ -279,6 +324,7 @@ impl From<Source> for SettingOrigin {
         match source {
             Source::Server => Self::Server,
             Source::Folder(folder) => Self::Folder(folder),
+            Source::Identity => Self::Identity,
         }
     }
 }
@@ -342,7 +388,9 @@ pub fn applied(entry: &Entry, defaults: &Defaults) -> Applied {
     let catalog = &defaults.catalog;
     let consult = entry.link.as_deref().unwrap_or(&entry.address);
     let settings = defaults.config.resolve(consult);
-    let effective = catalog.effective(entry);
+    let effective = catalog
+        .effective_as(entry, None)
+        .map_or_else(|_| catalog.effective(entry), |applied| applied.effective);
     let host = if entry.address.is_empty() {
         host_name(&settings, consult).unwrap_or_else(|_| consult.to_owned())
     } else {
@@ -366,6 +414,7 @@ pub fn applied(entry: &Entry, defaults: &Defaults) -> Applied {
     let resolver = Resolver {
         defaults,
         chosen_key: None,
+        identity: None,
     };
     let inherited = effective.jumps.and_then(|jumps| {
         let origin = SettingOrigin::from(jumps.from);
@@ -495,7 +544,7 @@ pub fn applied(entry: &Entry, defaults: &Defaults) -> Applied {
 
 /// What distinguishes a destination from another, to notice a way leading back.
 #[derive(Debug, Clone, PartialEq, Eq)]
-enum Identity {
+enum Designation {
     Server(ServerId),
     Name(String),
 }
@@ -510,7 +559,7 @@ enum Pending {
 struct Resolved {
     /// The name it was asked by.
     name: String,
-    identity: Identity,
+    designation: Designation,
     hop: Hop,
     pending: Pending,
     /// What the file says of delegation.
@@ -526,6 +575,9 @@ struct Resolved {
     env: Vec<(String, String)>,
     /// Where passwords of the inventory are looked for.
     places: Vec<String>,
+    /// The place the vault keeps the password of its identity, and the account
+    /// that password is for.
+    identity_secret: Option<(String, String)>,
     /// Whether the inventory has the prompts of `sudo` and `su` filled.
     fill_passwords: bool,
     record: Option<Kind>,
@@ -534,6 +586,13 @@ struct Resolved {
     /// The server of the inventory named.
     server: Option<ServerId>,
     sensitive: bool,
+    /// The identity it is opened with.
+    identity: Option<String>,
+    /// The other identities it may be opened with.
+    offered: Vec<String>,
+    missing_identity: Option<String>,
+    /// The colour its identity warns with.
+    identity_colour: Option<AlertColour>,
 }
 
 /// What is typed beside the name of a server.
@@ -557,11 +616,13 @@ struct Found<'a> {
 struct Resolver<'a> {
     defaults: &'a Defaults,
     chosen_key: Option<PathBuf>,
+    /// The identity the destination is opened with, instead of its default.
+    identity: Option<&'a str>,
 }
 
 impl Resolver<'_> {
     /// The hops leading to a destination, as its settings say.
-    fn before(&self, to: &Resolved, seen: &mut Vec<Identity>) -> Result<Vec<Hop>, RouteError> {
+    fn before(&self, to: &Resolved, seen: &mut Vec<Designation>) -> Result<Vec<Hop>, RouteError> {
         let jumps = match &to.pending {
             Pending::Inventory(jumps) => jumps.clone(),
             Pending::Configured(None | Some(Proxy::Direct)) => Vec::new(),
@@ -580,16 +641,16 @@ impl Resolver<'_> {
     fn through(
         &self,
         jumps: &[Jump],
-        seen: &mut Vec<Identity>,
+        seen: &mut Vec<Designation>,
         route: &mut Vec<Hop>,
     ) -> Result<(), RouteError> {
         for (rank, jump) in jumps.iter().enumerate() {
             let resolved = self.jump(jump)?;
             if rank == 0 {
-                if seen.contains(&resolved.identity) || seen.len() > LONGEST {
+                if seen.contains(&resolved.designation) || seen.len() > LONGEST {
                     return Err(RouteError::JumpLoop(resolved.name));
                 }
-                seen.push(resolved.identity.clone());
+                seen.push(resolved.designation.clone());
                 route.extend(self.before(&resolved, seen)?);
             }
             route.push(resolved.hop);
@@ -689,7 +750,16 @@ impl Resolver<'_> {
             entry: Some(entry),
         };
         let mut resolved = self.assemble(found, typed)?;
-        resolved.alert = self.defaults.catalog.alert(entry);
+        // The colour of an identity replaces the one of the server and of its
+        // folders; Off takes it away.
+        resolved.alert = match (&resolved.identity, resolved.identity_colour) {
+            (Some(_), Some(AlertColour::Off)) => None,
+            (Some(name), Some(colour)) => Some(Alert {
+                colour,
+                label: AlertLabel::Identity(name.clone()),
+            }),
+            _ => self.defaults.catalog.alert(entry),
+        };
         resolved.server = Some(entry.id.clone());
         resolved.sensitive = self.marked(entry);
         Ok(resolved)
@@ -787,9 +857,49 @@ impl Resolver<'_> {
             Some(host) => host.to_owned(),
             None => host_name(&settings, consult)?,
         };
-        let effective = entry.map_or_else(Effective::default, |entry| {
-            self.defaults.catalog.effective(entry)
-        });
+        let (effective, used, missing_identity, offered, identity_colour, identity_secret) =
+            match entry {
+                Some(entry) => {
+                    let catalog = &self.defaults.catalog;
+                    let applied = catalog.effective_as(entry, self.identity).map_err(
+                        |IdentityError::Unknown(name)| RouteError::UnknownIdentity(name),
+                    )?;
+                    let used = applied
+                        .identity
+                        .as_ref()
+                        .map(|known| known.identity.name.clone());
+                    let colour = applied
+                        .identity
+                        .as_ref()
+                        .and_then(|known| known.identity.colour);
+                    let offered = catalog
+                        .identities_for(entry)
+                        .into_iter()
+                        .map(|known| known.identity.name)
+                        .filter(|name| Some(name) != used.as_ref())
+                        .collect();
+                    // What the vault holds for the identity, sent only for its account.
+                    let secret = applied.identity.as_ref().and_then(|known| {
+                        let user = known.identity.user.clone()?;
+                        Some((crate::inventory::identity_place(known.identity.id), user))
+                    });
+                    (
+                        applied.effective,
+                        used,
+                        applied.missing,
+                        offered,
+                        colour,
+                        secret,
+                    )
+                }
+                // Only the inventory has identities.
+                None => match self.identity {
+                    Some(name) if !name.trim().is_empty() => {
+                        return Err(RouteError::UnknownIdentity(name.to_owned()));
+                    }
+                    Some(_) | None => (Effective::default(), None, None, Vec::new(), None, None),
+                },
+            };
         let discovered = self.defaults.directory.contains_key(&in_directory(&host));
         let user = typed
             .user
@@ -864,10 +974,11 @@ impl Resolver<'_> {
         Ok(Resolved {
             env,
             places: entry.map_or_else(Vec::new, |entry| self.defaults.catalog.places(entry)),
+            identity_secret,
             name: consult.to_owned(),
-            identity: entry.map_or_else(
-                || Identity::Name(consult.to_owned()),
-                |entry| Identity::Server(entry.id.clone()),
+            designation: entry.map_or_else(
+                || Designation::Name(consult.to_owned()),
+                |entry| Designation::Server(entry.id.clone()),
             ),
             hop,
             pending,
@@ -889,6 +1000,10 @@ impl Resolver<'_> {
             alert: None,
             server: None,
             sensitive: false,
+            identity: used,
+            offered,
+            missing_identity,
+            identity_colour,
         })
     }
 

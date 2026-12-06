@@ -143,6 +143,14 @@ pub struct ServerSettings {
     /// cuts the one of a folder above. Its password is in the vault.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub proxy: Option<String>,
+    /// The name of the identity opened by default.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub identity: Option<String>,
+    /// The list of identities a place once offered; any identity may be chosen
+    /// now.
+    #[doc(hidden)]
+    #[serde(rename = "identities", skip_serializing)]
+    pub offered: super::identity::Dropped,
 }
 
 impl ServerSettings {
@@ -170,6 +178,8 @@ impl ServerSettings {
             resume: self.resume.or(under.resume),
             record: self.record.or(under.record),
             proxy: self.proxy.or_else(|| under.proxy.clone()),
+            identity: self.identity.or_else(|| under.identity.clone()),
+            offered: super::identity::Dropped,
         }
     }
 
@@ -200,6 +210,11 @@ impl ServerSettings {
                     }
                 }
             }
+        }
+        if let Some(name) = &self.identity
+            && !organisation::is_identity_name(name)
+        {
+            return Err(OrganisationError::BadName(name.clone()));
         }
         if let Some(file) = &self.key_file
             && file.chars().any(char::is_control)

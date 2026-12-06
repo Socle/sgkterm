@@ -14,6 +14,9 @@
 2. The key file you named, the keys of the SSH agent, the usual files of `~/.ssh`.
 3. A password.
 
+A server of the inventory may be opened with an [identity](servers.md#identities),
+which sets the account and this order.
+
 ### Suggestions while you type
 
 Choose with the arrows, then Return. In this order:

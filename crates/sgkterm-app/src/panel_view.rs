@@ -18,7 +18,7 @@ use sgkterm_core::{
     inventory::Catalog,
     key_files::{self, KeyInfo},
     panel::{Panel, VaultGroup, key_rows, vault_list, workspace_rows},
-    vault::SecretId,
+    vault::{SecretId, VaultState},
 };
 
 use crate::{
@@ -145,6 +145,10 @@ impl PanelView {
             held: 0,
             reveal: false,
         };
+        // Once, as the vault is opened to be looked at, not at each redrawing.
+        if kind == PanelKind::Vault {
+            Self::move_to_identities(cx);
+        }
         view.reload(cx);
         let rank = selected.and_then(|file| view.keys.iter().position(|key| key.file == *file));
         if let Some(rank) = rank {
@@ -152,6 +156,36 @@ impl PanelView {
             view.scroll.scroll_to_item(rank);
         }
         view
+    }
+
+    /// Moves the passwords kept for an account of a server or a folder to the
+    /// identity that now stands for it, when the vault is open. One that the
+    /// identity already holds the same is not kept twice; a different one is
+    /// left where it is.
+    fn move_to_identities(cx: &mut Context<Self>) {
+        let servers = cx.global::<Servers>();
+        let catalog = Catalog::new(&servers.inventory, &servers.organisation);
+        cx.global::<Secrets>().vault.with(|vault| {
+            if vault.state() != VaultState::Open {
+                return;
+            }
+            for (from, to) in catalog.legacy_moves(&vault.entries()) {
+                let Some(secret) = vault.secret(&from) else {
+                    continue;
+                };
+                match vault.secret(&to) {
+                    None => {
+                        if vault.remember(to, &secret).is_ok() {
+                            let _ = vault.forget(&from);
+                        }
+                    }
+                    Some(held) if held == secret => {
+                        let _ = vault.forget(&from);
+                    }
+                    Some(_) => {}
+                }
+            }
+        });
     }
 
     fn reload(&mut self, cx: &mut Context<Self>) {
@@ -698,7 +732,7 @@ impl PanelView {
                 Some(VaultGroup::Folders) => Icon::Folder,
                 Some(VaultGroup::Sudo) => Icon::Terminal,
                 Some(VaultGroup::Keys) => Icon::File,
-                Some(VaultGroup::Kerberos) => Icon::Info,
+                Some(VaultGroup::Kerberos | VaultGroup::Identities) => Icon::Info,
                 Some(VaultGroup::Servers) | None => Icon::Server,
             };
             let chosen = selected == Some(rank);
