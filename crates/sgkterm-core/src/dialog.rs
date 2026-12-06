@@ -35,6 +35,7 @@ mod tags;
 mod tunnels;
 
 pub use field::TextField;
+pub use forms::MENU_IDENTITIES;
 pub use kerberos::Written;
 pub use lists::RowList;
 pub use pages::Page;
@@ -2162,6 +2163,7 @@ impl Dialog {
 
     /// Takes account of what was just typed.
     pub fn edited(&mut self) {
+        self.narrow_identities();
         self.split_tags();
         self.refresh();
         self.preview_values();

@@ -11,7 +11,7 @@ use std::{
 };
 
 use crate::{
-    dialog::{Dialog, TagOrigin, TextField},
+    dialog::{Dialog, MENU_IDENTITIES, TagOrigin, TextField},
     discovery::Access,
     i18n::{Language, Text},
     inventory::{
@@ -296,6 +296,15 @@ impl BrowserAction {
             Self::Close => Text::Close,
         }
     }
+}
+
+/// A way of opening servers that *Connect with…* lists.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OpenAsItem {
+    /// What the menu says.
+    pub label: String,
+    /// The identity, by name; empty for the settings as they are.
+    pub identity: String,
 }
 
 /// A button of the screen.
@@ -766,6 +775,38 @@ impl Browser {
             common.retain(|known| held.contains(known));
         }
         !several || !common.is_empty()
+    }
+
+    /// What *Connect with…* lists in a menu: the settings as they are, then the
+    /// identities the servers acted on share. `None` when a window serves
+    /// better: there is none to choose from yet, or too many for a menu.
+    pub fn open_as_menu(&self) -> Option<Vec<OpenAsItem>> {
+        let catalog = &self.defaults.catalog;
+        let acted = self.acted_on();
+        let entries: Vec<&Entry> = acted.iter().filter_map(|id| catalog.entry(id)).collect();
+        let choices = Dialog::open_as_choices(self.language, &entries, &self.defaults)?;
+        if choices.identities.is_empty() || choices.identities.len() > MENU_IDENTITIES {
+            return None;
+        }
+        let mut items = vec![OpenAsItem {
+            label: choices.usual,
+            identity: String::new(),
+        }];
+        items.extend(choices.identities.into_iter().map(|name| OpenAsItem {
+            label: crate::ssh::printable(&name),
+            identity: name,
+        }));
+        Some(items)
+    }
+
+    /// The servers *Connect with…* opens, as they are designated.
+    pub fn open_as_servers(&self) -> Vec<String> {
+        let catalog = &self.defaults.catalog;
+        self.acted_on()
+            .iter()
+            .filter_map(|id| catalog.entry(id))
+            .map(|entry| catalog.designation(entry))
+            .collect()
     }
 
     /// The buttons that can act on what is shown, chosen and marked.

@@ -16,7 +16,7 @@ use sgkterm_core::{
     theme::{Rgb, Theme, alert_colours, tag_colour},
 };
 
-use super::InventoryView;
+use super::{InventoryEvent, InventoryView};
 use crate::{
     Preferences, appearance,
     field_line::{FieldLine, Pointer},
@@ -613,6 +613,7 @@ impl InventoryView {
                 cx.listener(move |view, event: &MouseDownEvent, window, cx| {
                     view.browser.open_menu(rank);
                     view.menu = Some(event.position);
+                    view.submenu = false;
                     window.focus(&view.focus, cx);
                     cx.notify();
                 }),
@@ -888,6 +889,7 @@ impl InventoryView {
     ) {
         self.browser.open_group_menu(group);
         self.menu = Some(position);
+        self.submenu = false;
         window.focus(&self.focus, cx);
         cx.notify();
     }
@@ -900,6 +902,10 @@ impl InventoryView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let hover = appearance::colour(theme.selection);
+        // *Connect with…* lists its choices beside the menu, when they are few.
+        let ways = self.browser.open_as_menu();
+        let has_ways = ways.is_some();
+        let listed = self.submenu && has_ways;
         let entries = self
             .browser
             .menu()
@@ -907,8 +913,19 @@ impl InventoryView {
             .enumerate()
             .map(|(rank, button)| {
                 let action = button.action;
+                let opens_list = action == BrowserAction::OpenAs && has_ways;
                 div()
                     .id(("server-menu", rank))
+                    .flex()
+                    .justify_between()
+                    .gap_3()
+                    .when(opens_list && listed, |item| item.bg(hover))
+                    .on_hover(cx.listener(move |view, hovered: &bool, _, cx| {
+                        if *hovered && view.submenu != opens_list {
+                            view.submenu = opens_list;
+                            cx.notify();
+                        }
+                    }))
                     .px_3()
                     .py_1()
                     .rounded_sm()
@@ -925,28 +942,78 @@ impl InventoryView {
                     )
                     .hover(|style| style.bg(hover))
                     .child(SharedString::from(button.label))
-                    .on_click(cx.listener(move |view, _, _, cx| view.choose(action, cx)))
+                    .when(opens_list, |item| item.child("›"))
+                    .on_click(cx.listener(move |view, _, _, cx| {
+                        if opens_list {
+                            view.submenu = true;
+                            cx.notify();
+                        } else {
+                            view.choose(action, cx);
+                        }
+                    }))
             });
+        let servers = self.browser.open_as_servers();
+        let submenu = ways.filter(|_| listed).map(|ways| {
+            div()
+                .id("server-submenu")
+                .flex()
+                .flex_col()
+                .p_1()
+                .min_w(px(180.0))
+                .rounded_md()
+                .border_1()
+                .border_color(appearance::colour(theme.border()))
+                .bg(appearance::colour(theme.background))
+                .shadow_lg()
+                .children(ways.into_iter().enumerate().map(|(rank, way)| {
+                    let servers = servers.clone();
+                    let identity = way.identity.clone();
+                    div()
+                        .id(("server-submenu", rank))
+                        .px_3()
+                        .py_1()
+                        .rounded_sm()
+                        .hover(|style| style.bg(hover))
+                        .child(SharedString::from(way.label))
+                        .on_click(cx.listener(move |view, _, _, cx| {
+                            view.menu = None;
+                            view.submenu = false;
+                            cx.emit(InventoryEvent::OpenAs {
+                                servers: servers.clone(),
+                                identity: identity.clone(),
+                            });
+                            cx.notify();
+                        }))
+                }))
+        });
         deferred(
             anchored().position(position).snap_to_window().child(
                 div()
                     .id("server-menu")
                     .occlude()
                     .flex()
-                    .flex_col()
-                    .p_1()
-                    .min_w(px(180.0))
-                    .rounded_md()
-                    .border_1()
-                    .border_color(appearance::colour(theme.border()))
-                    .bg(appearance::colour(theme.background))
-                    .shadow_lg()
+                    .items_start()
+                    .gap_1()
                     .on_mouse_down_out(cx.listener(|view, _, _, cx| {
                         view.menu = None;
+                        view.submenu = false;
                         view.browser.close_menu();
                         cx.notify();
                     }))
-                    .children(entries),
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .p_1()
+                            .min_w(px(180.0))
+                            .rounded_md()
+                            .border_1()
+                            .border_color(appearance::colour(theme.border()))
+                            .bg(appearance::colour(theme.background))
+                            .shadow_lg()
+                            .children(entries),
+                    )
+                    .children(submenu),
             ),
         )
         .into_any_element()

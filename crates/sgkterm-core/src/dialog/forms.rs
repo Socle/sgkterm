@@ -109,6 +109,8 @@ pub(super) enum Key {
     Existing,
     Identity,
     SingleUse,
+    /// What narrows the identities listed.
+    Search,
 }
 
 /// What is said under each setting of a form, of what it inherits.
@@ -324,6 +326,20 @@ pub(super) struct Outcome {
 /// How a list is drawn anew.
 type Redraw = Box<dyn Fn(Language, &Catalog) -> Dialog>;
 
+/// How many identities a menu lists; more are chosen in a window with a
+/// search.
+pub const MENU_IDENTITIES: usize = 10;
+
+/// What servers may be opened with.
+pub(crate) struct OpenAsChoices {
+    /// The settings as they are.
+    pub usual: String,
+    /// The identities all the servers have.
+    pub identities: Vec<String>,
+    /// The one the first server opens with by default.
+    pub default: Option<String>,
+}
+
 /// What the list of the identities is seen from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Seen {
@@ -393,6 +409,10 @@ pub(super) enum Form {
     OpenAs {
         /// The servers, as they are designated.
         servers: Vec<String>,
+        /// The identities all of them have, of which a search keeps some.
+        all: Vec<String>,
+        /// The first choice, which no search takes away.
+        usual: String,
     },
     /// The list of the identities, each with whether it can be changed here.
     Identities {
@@ -1353,33 +1373,23 @@ impl Dialog {
         dialog
     }
 
-    /// The choice of the identity a server is opened with; `None` when there is
-    /// none to choose from.
-    pub(crate) fn open_as_form(
+    /// What servers may be opened with: the settings as they are, then the
+    /// identities all of them have, the same one for each (a name that is
+    /// another identity for one of them is no choice).
+    pub(crate) fn open_as_choices(
         language: Language,
         entries: &[&Entry],
         defaults: &Defaults,
-    ) -> Option<Self> {
+    ) -> Option<OpenAsChoices> {
         let catalog = &defaults.catalog;
         let first = entries.first()?;
-        // Those every server has, and the same one: a name that is another
-        // identity for one of them is no choice.
         let mut offered = catalog.identities_for(first);
         for entry in &entries[1..] {
             let held = catalog.identities_for(entry);
             offered.retain(|known| held.contains(known));
         }
-        // With none to choose from, the way to make one is what opens.
-        if offered.is_empty() {
-            if entries.len() > 1 {
-                return None;
-            }
-            let place = Some(IdentityScope::Server(first.id.clone()));
-            return Some(Self::identity_form(language, catalog, None, place));
-        }
-        let mut options = Vec::new();
-        // The settings as they are come first: what the server does without
-        // an identity, with the account it would sign in as when one server is
+        // The settings as they are come first: what the server does without an
+        // identity, with the account it would sign in as when one server is
         // chosen.
         let mut usual = language.text(Text::UsualSettings).to_owned();
         if let [only] = entries {
@@ -1391,27 +1401,64 @@ impl Dialog {
                 usual = format!("{usual} ({})", crate::ssh::printable(&user));
             }
         }
-        options.push(usual);
-        options.extend(offered.into_iter().map(|known| known.identity.name));
-        let offered = options;
+        // The default identity is what the server would open with.
         let used = catalog
             .effective_as(first, None)
             .ok()
             .and_then(|applied| applied.identity)
             .map(|known| known.identity.name);
-        // The default identity is what the server would open with: chosen at
-        // first, so that Return does what a double click does.
-        let chosen = used
+        Some(OpenAsChoices {
+            usual,
+            identities: offered
+                .into_iter()
+                .map(|known| known.identity.name)
+                .collect(),
+            default: used,
+        })
+    }
+
+    /// The choice of the identity a server is opened with; `None` when there is
+    /// none to choose from.
+    pub(crate) fn open_as_form(
+        language: Language,
+        entries: &[&Entry],
+        defaults: &Defaults,
+    ) -> Option<Self> {
+        let catalog = &defaults.catalog;
+        let first = entries.first()?;
+        let choices = Self::open_as_choices(language, entries, defaults)?;
+        // With none to choose from, the way to make one is what opens.
+        if choices.identities.is_empty() {
+            if entries.len() > 1 {
+                return None;
+            }
+            let place = Some(IdentityScope::Server(first.id.clone()));
+            return Some(Self::identity_form(language, catalog, None, place));
+        }
+        let mut offered = vec![choices.usual.clone()];
+        offered.extend(choices.identities.iter().cloned());
+        // The default identity is chosen at first, so that Return does what a
+        // double click does.
+        let chosen = choices
+            .default
             .and_then(|name| offered.iter().skip(1).position(|offered| *offered == name))
             .map_or(0, |rank| rank + 1);
         let servers: Vec<String> = entries
             .iter()
             .map(|entry| catalog.designation(entry))
             .collect();
+        let many = choices.identities.len() > MENU_IDENTITIES;
         let form = Form::OpenAs {
             servers: servers.clone(),
+            all: choices.identities,
+            usual: choices.usual,
         };
-        let mut dialog = Self::form(language.text(Text::OpenAsButton), form).choosing(
+        let mut dialog = Self::form(language.text(Text::OpenAsButton), form);
+        // A long list is narrowed by what is typed.
+        if many {
+            dialog = dialog.asking(language, Text::ServerSearch, Key::Search, "");
+        }
+        let mut dialog = dialog.choosing(
             language.text(Text::IdentityLabel),
             Key::Identity,
             offered,
@@ -1428,6 +1475,41 @@ impl Dialog {
         Some(dialog)
     }
 
+    /// Narrows the identities of the form that opens a server to what the
+    /// search says, keeping the one chosen if it is still there.
+    pub(super) fn narrow_identities(&mut self) {
+        let Some(Form::OpenAs { all, usual, .. }) = &self.form else {
+            return;
+        };
+        let wanted = self
+            .typed(Key::Search)
+            .unwrap_or_default()
+            .trim()
+            .to_lowercase();
+        let mut options = vec![usual.clone()];
+        options.extend(
+            all.iter()
+                .filter(|name| name.to_lowercase().contains(&wanted))
+                .cloned(),
+        );
+        let current = self
+            .choices
+            .iter()
+            .find(|choice| choice.key == Key::Identity)
+            .map(|choice| choice.chosen_text().to_lowercase());
+        let kept =
+            current.and_then(|current| options.iter().position(|o| o.to_lowercase() == current));
+        // What is searched for chooses the first that answers, unless the one
+        // chosen is among them.
+        let chosen = match kept {
+            Some(at) if at > 0 || wanted.is_empty() => at,
+            _ => usize::from(!wanted.is_empty() && options.len() > 1),
+        };
+        for choice in self.choices.iter_mut().filter(|c| c.key == Key::Identity) {
+            choice.renew(options.clone(), chosen);
+        }
+    }
+
     /// The identity a form just made or changed.
     pub fn identity_added(&self) -> Option<&str> {
         self.outcome.identity_added.as_deref()
@@ -1435,7 +1517,7 @@ impl Dialog {
 
     /// The servers and the identity an [`Form::OpenAs`] form chose.
     pub fn opening_as(&self) -> Option<(Vec<String>, String)> {
-        let Some(Form::OpenAs { servers }) = &self.form else {
+        let Some(Form::OpenAs { servers, .. }) = &self.form else {
             return None;
         };
         let choice = self

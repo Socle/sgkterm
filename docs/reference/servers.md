@@ -164,8 +164,10 @@ whether it is single use.
   `~/.ssh/config` counts there): it opens the server with no identity, whatever
   the default. With several servers ticked, it offers the identities they all
   have, the same one for each (those of their common folder, for instance), and
-  opens each in a tab of its own. Where there is none yet, it leads to making
-  one. The tab names it, and a copy or a reconnection keeps it. A recent
+  opens each in a tab of its own. In the menu of a right click, *Connect with…*
+  opens a list beside it, up to ten choices; with more, or with none yet, it
+  opens a window, where a search field narrows a long list and a first choice
+  leads to making one. The tab names it, and a copy or a reconnection keeps it. A recent
   destination never remembers it. An identity is never tried for you after a
   failure.
 - A default that is gone or is single use does not serve: the server opens as if

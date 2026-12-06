@@ -26,6 +26,13 @@ use crate::{
 pub enum InventoryEvent {
     /// The user chose what to do.
     Chosen(BrowserAction),
+    /// The user chose, in the menu of *Connect with…*, how to open servers.
+    OpenAs {
+        /// The servers, as they are designated.
+        servers: Vec<String>,
+        /// The identity; empty for the settings as they are.
+        identity: String,
+    },
 }
 
 /// The home page on screen.
@@ -36,6 +43,8 @@ pub struct InventoryView {
     pub told: Vec<String>,
     /// Where the menu of a right click is open.
     menu: Option<Point<Pixels>>,
+    /// Whether the list of *Connect with…* is open beside the menu.
+    submenu: bool,
     focus: FocusHandle,
     /// Text being composed by the input method.
     composing: String,
@@ -83,6 +92,7 @@ impl InventoryView {
             browser,
             told: Vec::new(),
             menu: None,
+            submenu: false,
             focus: cx.focus_handle(),
             composing: String::new(),
             columns: 1,

@@ -425,3 +425,110 @@ fn several_servers_are_opened_with_an_identity_they_all_have() {
     browser.mark_all();
     assert!(!has_button(&browser));
 }
+
+fn many(world: &mut World, count: usize) {
+    for number in 0..count {
+        world
+            .organisation
+            .add_identity(Identity {
+                name: format!("id{number:02}"),
+                user: Some(format!("user{number}")),
+                ..Identity::default()
+            })
+            .unwrap();
+    }
+}
+
+#[test]
+fn connect_with_lists_a_few_identities_in_a_menu() {
+    let mut world = World::new();
+    world.identities();
+    world.server("web", default_is("alice"));
+    let mut browser = world.browser();
+    search(&mut browser, "web");
+    let menu = browser.open_as_menu().expect("a menu");
+    let said: Vec<(&str, &str)> = menu
+        .iter()
+        .map(|item| (item.label.as_str(), item.identity.as_str()))
+        .collect();
+    assert_eq!(
+        said,
+        [
+            ("Usual settings (local)", ""),
+            ("alice", "alice"),
+            ("rescue", "rescue")
+        ]
+    );
+    assert_eq!(browser.open_as_servers(), ["web"]);
+}
+
+#[test]
+fn connect_with_leaves_the_window_when_there_are_none_or_too_many() {
+    // None: the window leads to making one.
+    let mut world = World::new();
+    world.server("web", ServerSettings::default());
+    let mut browser = world.browser();
+    search(&mut browser, "web");
+    assert_eq!(browser.open_as_menu(), None);
+    // Ten fit a menu, eleven do not.
+    let mut world = World::new();
+    many(&mut world, 10);
+    world.server("web", ServerSettings::default());
+    let mut browser = world.browser();
+    search(&mut browser, "web");
+    assert_eq!(browser.open_as_menu().unwrap().len(), 11);
+    let mut world = World::new();
+    many(&mut world, 11);
+    world.server("web", ServerSettings::default());
+    let mut browser = world.browser();
+    search(&mut browser, "web");
+    assert_eq!(browser.open_as_menu(), None);
+}
+
+#[test]
+fn a_long_list_in_the_window_is_narrowed_by_a_search() {
+    let mut world = World::new();
+    many(&mut world, 12);
+    world.server("web", ServerSettings::default());
+    let mut browser = world.browser();
+    search(&mut browser, "web");
+    let mut form = browser
+        .form(BrowserAction::OpenAs, Language::English, &world.defaults())
+        .unwrap();
+    let rank = form
+        .fields
+        .iter()
+        .position(|field| field.label == "Search")
+        .expect("a search");
+    assert_eq!(form.choices[0].options.len(), 13);
+    form.focus(sgkterm_core::dialog::Target::Field(rank));
+    form.field_mut().unwrap().insert("id1");
+    form.edited();
+    // The usual settings stay; id10 to id11 answer, the first is chosen.
+    assert_eq!(
+        form.choices[0].options[1..],
+        ["id10".to_owned(), "id11".to_owned()]
+    );
+    assert_eq!(
+        form.opening_as(),
+        Some((vec!["web".to_owned()], "id10".to_owned()))
+    );
+    // Nothing answers: only the usual settings are left.
+    form.field_mut().unwrap().insert("zzz");
+    form.edited();
+    assert_eq!(form.choices[0].options.len(), 1);
+    assert_eq!(
+        form.opening_as(),
+        Some((vec!["web".to_owned()], String::new()))
+    );
+    // A short list has no search.
+    let mut small = World::new();
+    small.identities();
+    small.server("web", ServerSettings::default());
+    let mut browser = small.browser();
+    search(&mut browser, "web");
+    let form = browser
+        .form(BrowserAction::OpenAs, Language::English, &small.defaults())
+        .unwrap();
+    assert!(form.fields.iter().all(|field| field.label != "Search"));
+}

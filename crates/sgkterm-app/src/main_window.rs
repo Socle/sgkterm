@@ -810,6 +810,29 @@ impl MainWindow {
         cx.notify();
     }
 
+    /// Opens servers, each in a tab of its own, with an identity; empty for the
+    /// settings as they are.
+    fn open_with_identity(
+        &mut self,
+        inventory: &Entity<InventoryView>,
+        servers: Vec<String>,
+        identity: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        for server in servers {
+            let typed = Destination::new(&server, "", "").with_identity(identity);
+            if let Err(problem) = self.open_destination(typed, Place::NewTab, window, cx) {
+                inventory.update(cx, |view, cx| {
+                    view.browser.error = Some(problem);
+                    cx.notify();
+                });
+                self.back_home(window, cx);
+                return;
+            }
+        }
+    }
+
     fn inventory_chosen(
         &mut self,
         view: &Entity<InventoryView>,
@@ -817,7 +840,14 @@ impl MainWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let InventoryEvent::Chosen(action) = event;
+        let action = match event {
+            InventoryEvent::Chosen(action) => action,
+            // Chosen from the menu of *Connect with…*.
+            InventoryEvent::OpenAs { servers, identity } => {
+                self.open_with_identity(view, servers.clone(), identity, window, cx);
+                return;
+            }
+        };
         match action {
             BrowserAction::Connect | BrowserAction::Beside => {
                 let chosen = view.read(cx).browser.destinations();
@@ -1030,19 +1060,7 @@ impl MainWindow {
                     // of the inventory: the server opens.
                     let opening_as = dialog.read(cx).dialog.opening_as();
                     if let Some((servers, identity)) = opening_as {
-                        for server in servers {
-                            let typed = Destination::new(&server, "", "").with_identity(&identity);
-                            if let Err(problem) =
-                                main.open_destination(typed, Place::NewTab, window, cx)
-                            {
-                                inventory.update(cx, |view, cx| {
-                                    view.browser.error = Some(problem);
-                                    cx.notify();
-                                });
-                                main.back_home(window, cx);
-                                return;
-                            }
-                        }
+                        main.open_with_identity(&inventory, servers, &identity, window, cx);
                         return;
                     }
                     let (erased, kept) = dialog.update(cx, |view, _| {
