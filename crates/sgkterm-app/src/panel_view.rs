@@ -145,6 +145,10 @@ impl PanelView {
             held: 0,
             reveal: false,
         };
+        // Once, as the vault is opened to be looked at, not at each redrawing.
+        if kind == PanelKind::Vault {
+            Self::move_to_identities(cx);
+        }
         view.reload(cx);
         let rank = selected.and_then(|file| view.keys.iter().position(|key| key.file == *file));
         if let Some(rank) = rank {
@@ -188,7 +192,6 @@ impl PanelView {
         let language = cx.global::<Preferences>().language;
         let rows = match self.kind {
             PanelKind::Vault => {
-                Self::move_to_identities(cx);
                 let entries = cx.global::<Secrets>().vault.with(|vault| vault.entries());
                 self.held = entries.len();
                 let servers = cx.global::<Servers>();

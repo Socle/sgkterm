@@ -20,7 +20,7 @@ use sgkterm_core::{
     instance,
     kerberos::{self, LoginError, TicketCache},
     key_files,
-    openings::Openings,
+    openings::{GroupOpening, MOST_AT_ONCE, Openings, group_opening},
     origin::Origin,
     recent::{self, Destination},
     side::{Side, offers_files},
@@ -822,6 +822,15 @@ impl MainWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // As for any group, too many at once are refused.
+        if group_opening(servers.len()) == GroupOpening::TooMany {
+            let language = cx.global::<Preferences>().language;
+            inventory.update(cx, |view, cx| {
+                view.browser.error = Some(language.too_many_to_open(servers.len(), MOST_AT_ONCE));
+                cx.notify();
+            });
+            return;
+        }
         for server in servers {
             let typed = Destination::new(&server, "", "").with_identity(identity);
             if let Err(problem) = self.open_destination(typed, Place::NewTab, window, cx) {

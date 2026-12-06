@@ -614,6 +614,7 @@ impl InventoryView {
                     view.browser.open_menu(rank);
                     view.menu = Some(event.position);
                     view.submenu = false;
+                    view.ways = view.browser.open_as_menu();
                     window.focus(&view.focus, cx);
                     cx.notify();
                 }),
@@ -890,6 +891,7 @@ impl InventoryView {
         self.browser.open_group_menu(group);
         self.menu = Some(position);
         self.submenu = false;
+        self.ways = None;
         window.focus(&self.focus, cx);
         cx.notify();
     }
@@ -903,7 +905,7 @@ impl InventoryView {
     ) -> AnyElement {
         let hover = appearance::colour(theme.selection);
         // *Connect with…* lists its choices beside the menu, when they are few.
-        let ways = self.browser.open_as_menu();
+        let ways = self.ways.clone();
         let has_ways = ways.is_some();
         let listed = self.submenu && has_ways;
         // Every line has the same height, so that the list opens level with the
@@ -959,7 +961,11 @@ impl InventoryView {
                     }
                 }))
         });
-        let servers = self.browser.open_as_servers();
+        let servers = if listed {
+            self.browser.open_as_servers()
+        } else {
+            Vec::new()
+        };
         let submenu = ways.filter(|_| listed).map(|ways| {
             div()
                 .id("server-submenu")

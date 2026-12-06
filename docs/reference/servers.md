@@ -262,9 +262,11 @@ saved views) and the folders of snippets.
 
 - Passwords, keys and the vault are never written; nor are tunnels, workspaces
   and the settings of the application.
-- Accounts and key files, commands and variables, and saved views are not ticked
-  at first. For a backup, tick them. What is written is written as it is,
-  readable by anyone given the file.
+- The accounts written in jump hosts and proxies, commands and variables, and
+  saved views are not ticked at first. For a backup, tick them. What is written
+  is written as it is, readable by anyone given the file. The account and the
+  key file of a server, and identities, are never written (see
+  [Identities](#identities)): a backup of them is the synchronized folder.
 - The folders leading to a ticked folder go with it, with their tags and
   settings, without their servers. A filing rule goes only with its folder. A
   jump host left out is written as its address.

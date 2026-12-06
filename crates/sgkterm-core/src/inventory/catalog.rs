@@ -1002,7 +1002,6 @@ pub(crate) fn server_place(id: &ServerId) -> String {
     }
 }
 
-/// How a folder is designated by the passwords kept for it.
 /// Where the password of an identity is kept in the vault, under no account:
 /// the one the identity names is checked when it is offered. It is the number
 /// of the identity, which neither a new name nor a new account changes.
@@ -1010,6 +1009,7 @@ pub(crate) fn identity_place(id: u64) -> String {
     format!("identity:{id}")
 }
 
+/// How a folder is designated by the passwords kept for it.
 pub(crate) fn folder_place(folder: FolderId) -> String {
     format!("folder:{}", folder.0)
 }

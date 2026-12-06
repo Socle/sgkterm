@@ -372,6 +372,12 @@ struct Stored {
     refused: Vec<Refused>,
     #[serde(default, rename = "identity", skip_serializing_if = "Vec::is_empty")]
     identities: Vec<Identity>,
+    #[serde(default, skip_serializing_if = "is_unnumbered")]
+    identity_top: u64,
+}
+
+fn is_unnumbered(top: &u64) -> bool {
+    *top == 0
 }
 
 /// The folders and servers of the user.
@@ -397,6 +403,9 @@ pub struct Organisation {
     refused: Vec<Refused>,
     /// The identities of the whole organisation.
     identities: Vec<Identity>,
+    /// The highest number ever given to an identity, so that none is given
+    /// twice, even after the last one was deleted.
+    identity_top: u64,
 }
 
 impl Default for Organisation {
@@ -414,6 +423,7 @@ impl Default for Organisation {
             tag_rules: Vec::new(),
             refused: Vec::new(),
             identities: Vec::new(),
+            identity_top: 0,
         }
     }
 }
@@ -484,6 +494,30 @@ pub(super) fn is_identity_name(name: &str) -> bool {
         && name.chars().count() <= LONGEST_IDENTITY_NAME
         && !name.contains(['/', '@', ',', ':', '"'])
         && !name.chars().any(char::is_control)
+}
+
+/// A name for the identity that stands for an account written before
+/// identities: the account, without what a name cannot hold, and short enough
+/// to be told apart by a number.
+fn identity_base(user: Option<&str>) -> String {
+    let name: String = user
+        .unwrap_or_default()
+        .trim()
+        .chars()
+        .map(|c| {
+            if c.is_control() || matches!(c, '/' | '@' | ',' | ':' | '"') {
+                '_'
+            } else {
+                c
+            }
+        })
+        .take(LONGEST_IDENTITY_NAME - 8)
+        .collect();
+    if name.trim().is_empty() {
+        "default".to_owned()
+    } else {
+        name
+    }
 }
 
 /// An identity as it will be kept: its name trimmed, what it sets checked.
@@ -699,6 +733,7 @@ impl Organisation {
             tag_rules: stored.tag_rules,
             refused: stored.refused,
             identities: stored.identities,
+            identity_top: stored.identity_top,
             ..Self::default()
         };
         for folder in stored.folders {
@@ -730,6 +765,7 @@ impl Organisation {
         }
         organisation.number_identities();
         organisation.absorb_all();
+        organisation.move_lent();
         let highest = organisation
             .folders
             .keys()
@@ -856,6 +892,7 @@ impl Organisation {
         };
         let several_commands = |script: &String| script.contains('\n');
         if !self.identities.is_empty()
+            || self.identity_top != 0
             || self
                 .folders
                 .values()
@@ -934,6 +971,7 @@ impl Organisation {
             tag_rules: self.tag_rules.clone(),
             refused: self.refused.clone(),
             identities: self.identities.clone(),
+            identity_top: self.identity_top,
         };
         toml::to_string(&stored).map_err(io::Error::other)
     }
@@ -1391,8 +1429,11 @@ impl Organisation {
             .collect()
     }
 
-    fn next_identity(&self) -> u64 {
-        numbered(self.identity_ids().into_iter())
+    /// The number of the next identity, higher than any given before.
+    fn next_identity(&mut self) -> u64 {
+        let id = numbered(self.identity_ids().into_iter().chain([self.identity_top]));
+        self.identity_top = id;
+        id
     }
 
     /// The identities a server defines for itself; none if it is unknown.
@@ -1511,10 +1552,7 @@ impl Organisation {
         let name = match existing {
             Some(name) => name,
             None => {
-                let base = match user.as_deref() {
-                    Some(user) if !user.trim().is_empty() => user.trim().to_owned(),
-                    _ => "default".to_owned(),
-                };
+                let base = identity_base(user.as_deref());
                 let own = self.identity_list(&scope).unwrap_or_default();
                 let mut name = base.clone();
                 let mut count = 1;
@@ -1522,8 +1560,9 @@ impl Organisation {
                     count += 1;
                     name = format!("{base} ({count})");
                 }
+                let id = self.next_identity();
                 let identity = Identity {
-                    id: self.next_identity(),
+                    id,
                     name: name.clone(),
                     user,
                     methods,
@@ -1574,10 +1613,58 @@ impl Organisation {
         }
     }
 
+    /// What an identity of the first version set of the delegation of tickets
+    /// and of the agent goes to the places that name it, which now say it.
+    fn move_lent(&mut self) {
+        let mut scopes = vec![IdentityScope::Global];
+        scopes.extend(self.folders.keys().map(|&id| IdentityScope::Folder(id)));
+        scopes.extend(
+            self.servers
+                .keys()
+                .map(|&id| IdentityScope::Server(ServerId::Manual(id))),
+        );
+        scopes.extend(
+            self.notes
+                .values()
+                .map(|note| IdentityScope::Server(ServerId::Discovered(note.name.clone()))),
+        );
+        for scope in scopes {
+            let lent: Vec<(String, Option<_>, Option<bool>)> = self
+                .identity_list(&scope)
+                .unwrap_or_default()
+                .iter()
+                .filter(|identity| {
+                    identity.delegation.is_some() || identity.forward_agent.is_some()
+                })
+                .map(|identity| {
+                    (
+                        identity.name.clone(),
+                        identity.delegation,
+                        identity.forward_agent,
+                    )
+                })
+                .collect();
+            for (name, delegation, forward_agent) in lent {
+                for place in self.naming(&scope, &name) {
+                    if let Some(settings) = self.settings_of(&place) {
+                        settings.delegation = settings.delegation.or(delegation);
+                        settings.forward_agent = settings.forward_agent.or(forward_agent);
+                    }
+                }
+                if let Ok(list) = self.identity_list_mut(&scope)
+                    && let Some(at) = found(list, &name)
+                {
+                    list[at].delegation = None;
+                    list[at].forward_agent = None;
+                }
+            }
+        }
+    }
+
     /// Gives a number to the identities that have none, as when a file written
     /// before they had one is read.
     fn number_identities(&mut self) {
-        let mut next = self.next_identity();
+        let mut next = numbered(self.identity_ids().into_iter().chain([self.identity_top]));
         let folders = self
             .folders
             .values_mut()
@@ -1597,6 +1684,7 @@ impl Organisation {
                 next += 1;
             }
         }
+        self.identity_top = self.identity_top.max(next - 1);
     }
 
     /// Defines an identity for a server alone. It hides those of the same name

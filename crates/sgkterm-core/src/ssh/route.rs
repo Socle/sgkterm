@@ -857,51 +857,49 @@ impl Resolver<'_> {
             Some(host) => host.to_owned(),
             None => host_name(&settings, consult)?,
         };
-        let (effective, used, missing_identity, offered, identity_colour) = match entry {
-            Some(entry) => {
-                let catalog = &self.defaults.catalog;
-                let applied = catalog
-                    .effective_as(entry, self.identity)
-                    .map_err(|IdentityError::Unknown(name)| RouteError::UnknownIdentity(name))?;
-                let used = applied
-                    .identity
-                    .as_ref()
-                    .map(|known| known.identity.name.clone());
-                let colour = applied
-                    .identity
-                    .as_ref()
-                    .and_then(|known| known.identity.colour);
-                let offered = catalog
-                    .identities_for(entry)
-                    .into_iter()
-                    .map(|known| known.identity.name)
-                    .filter(|name| Some(name) != used.as_ref())
-                    .collect();
-                (applied.effective, used, applied.missing, offered, colour)
-            }
-            // Only the inventory has identities.
-            None => match self.identity {
-                Some(name) if !name.trim().is_empty() => {
-                    return Err(RouteError::UnknownIdentity(name.to_owned()));
+        let (effective, used, missing_identity, offered, identity_colour, identity_secret) =
+            match entry {
+                Some(entry) => {
+                    let catalog = &self.defaults.catalog;
+                    let applied = catalog.effective_as(entry, self.identity).map_err(
+                        |IdentityError::Unknown(name)| RouteError::UnknownIdentity(name),
+                    )?;
+                    let used = applied
+                        .identity
+                        .as_ref()
+                        .map(|known| known.identity.name.clone());
+                    let colour = applied
+                        .identity
+                        .as_ref()
+                        .and_then(|known| known.identity.colour);
+                    let offered = catalog
+                        .identities_for(entry)
+                        .into_iter()
+                        .map(|known| known.identity.name)
+                        .filter(|name| Some(name) != used.as_ref())
+                        .collect();
+                    // What the vault holds for the identity, sent only for its account.
+                    let secret = applied.identity.as_ref().and_then(|known| {
+                        let user = known.identity.user.clone()?;
+                        Some((crate::inventory::identity_place(known.identity.id), user))
+                    });
+                    (
+                        applied.effective,
+                        used,
+                        applied.missing,
+                        offered,
+                        colour,
+                        secret,
+                    )
                 }
-                Some(_) => (Effective::default(), None, None, Vec::new(), None),
-                None => (Effective::default(), None, None, Vec::new(), None),
-            },
-        };
-        // What the vault holds for the identity, sent only for its account.
-        let identity_secret = match entry {
-            Some(entry) => self
-                .defaults
-                .catalog
-                .effective_as(entry, self.identity)
-                .ok()
-                .and_then(|applied| applied.identity)
-                .and_then(|known| {
-                    let user = known.identity.user.clone()?;
-                    Some((crate::inventory::identity_place(known.identity.id), user))
-                }),
-            None => None,
-        };
+                // Only the inventory has identities.
+                None => match self.identity {
+                    Some(name) if !name.trim().is_empty() => {
+                        return Err(RouteError::UnknownIdentity(name.to_owned()));
+                    }
+                    Some(_) | None => (Effective::default(), None, None, Vec::new(), None, None),
+                },
+            };
         let discovered = self.defaults.directory.contains_key(&in_directory(&host));
         let user = typed
             .user

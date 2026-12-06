@@ -2030,11 +2030,11 @@ texts! {
     ExchangeDirectory => ("Servers of the directory", "Serveurs de l’annuaire", "Servidores del directorio"),
     /// The settings.
     ExchangeSettings => ("Settings of folders and servers", "Réglages des dossiers et serveurs", "Ajustes de carpetas y servidores"),
-    /// What accounts and key files are.
+    /// What the accounts of an export are.
     ExchangeAccountsHint => (
-        "Account names and paths of key files; never a key or a password.",
-        "Noms de compte et chemins des fichiers de clé ; jamais une clé ni un mot de passe.",
-        "Nombres de cuenta y rutas de los archivos de clave; nunca una clave ni una contraseña."
+        "Account names written in jump hosts and proxies; never a key or a password.",
+        "Noms de compte écrits dans les rebonds et les proxys ; jamais une clé ni un mot de passe.",
+        "Nombres de cuenta escritos en los saltos y los proxis; nunca una clave ni una contraseña."
     ),
     /// What commands and variables are.
     ExchangeCommandsHint => (
@@ -2048,8 +2048,8 @@ texts! {
         "Les recherches enregistrées dans l’inventaire.",
         "Las búsquedas que ha guardado en el inventario."
     ),
-    /// Accounts and key files.
-    ExchangeAccounts => ("Accounts and key files", "Comptes et fichiers de clé", "Cuentas y archivos de clave"),
+    /// Accounts of jump hosts and proxies.
+    ExchangeAccounts => ("Accounts of jump hosts and proxies", "Comptes des rebonds et des proxys", "Cuentas de los saltos y los proxis"),
     /// Commands and variables.
     ExchangeCommands => ("Commands and variables", "Commandes et variables", "Comandos y variables"),
     /// The saved views.

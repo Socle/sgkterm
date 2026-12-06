@@ -45,6 +45,8 @@ pub struct InventoryView {
     menu: Option<Point<Pixels>>,
     /// Whether the list of *Connect with…* is open beside the menu.
     submenu: bool,
+    /// What *Connect with…* lists, worked out when the menu opens.
+    ways: Option<Vec<sgkterm_core::browser::OpenAsItem>>,
     focus: FocusHandle,
     /// Text being composed by the input method.
     composing: String,
@@ -93,6 +95,7 @@ impl InventoryView {
             told: Vec::new(),
             menu: None,
             submenu: false,
+            ways: None,
             focus: cx.focus_handle(),
             composing: String::new(),
             columns: 1,

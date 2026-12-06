@@ -47,14 +47,15 @@ pub struct Identity {
     /// Never the default: it is opened only when chosen.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub single_use: bool,
-    /// Once set by an identity; now the server or the folder says it.
+    /// Once set by an identity; now the server or the folder says it. Read so
+    /// that the places naming the identity take it, never written.
     #[doc(hidden)]
     #[serde(skip_serializing)]
-    pub delegation: Dropped,
-    /// Once set by an identity; now the server or the folder says it.
+    pub delegation: Option<crate::settings::TicketDelegation>,
+    /// As `delegation`.
     #[doc(hidden)]
     #[serde(skip_serializing)]
-    pub forward_agent: Dropped,
+    pub forward_agent: Option<bool>,
 }
 
 fn is_unnumbered(id: &u64) -> bool {

@@ -34,7 +34,7 @@ pub struct Selection {
     pub tags: bool,
     /// The settings of folders and servers.
     pub settings: bool,
-    /// Among them, accounts and key files.
+    /// Among them, the accounts written in jump hosts and proxies.
     pub accounts: bool,
     /// Among them, commands and variables.
     pub commands: bool,

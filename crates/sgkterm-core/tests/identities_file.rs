@@ -335,9 +335,69 @@ fn a_file_of_the_first_identities_is_still_read() {
     let folder = organisation.find_folder("prod").unwrap();
     let settings = organisation.folder_settings(folder).unwrap();
     assert_eq!(settings.identity.as_deref(), Some("alice"));
+    // What the identity lent goes to the place that names it.
+    assert_eq!(settings.forward_agent, Some(true));
+    assert_eq!(
+        settings.delegation,
+        Some(sgkterm_core::settings::TicketDelegation::Never)
+    );
     // Written again, what is dropped is gone and the file reads back alike.
     let written = saved(&organisation);
     assert!(!written.contains("identities ="), "{written}");
-    assert!(!written.contains("forward_agent"), "{written}");
+    assert_eq!(written.matches("forward_agent").count(), 1, "{written}");
     assert_eq!(reloaded(&organisation), organisation);
+}
+
+/// An account that no name can be made of still reads: it is made into one.
+#[test]
+fn an_account_a_name_cannot_hold_is_renamed_when_migrated() {
+    let long = "x".repeat(100);
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("organisation.toml");
+    fs::write(
+        &file,
+        format!(
+            "version = 12\nnext_id = 10\n\
+             [[folder]]\nid = 3\nname = \"prod\"\nparent = 0\n\
+             [folder.settings]\nuser = \"alice@EXAMPLE.COM\"\n\
+             [[server]]\nid = 5\nname = \"web\"\naddress = \"web.example.test\"\nfolder = 3\n\
+             [server.settings]\nuser = \"{long}\"\n\
+             [[server]]\nid = 6\nname = \"db\"\naddress = \"db.example.test\"\nfolder = 3\n\
+             [server.settings]\nuser = \"DOMAIN/bob\"\n"
+        ),
+    )
+    .unwrap();
+    let organisation = Organisation::load(&file).expect("the file is read");
+    let folder = organisation.find_folder("prod").unwrap();
+    let held = organisation.folder_identities(folder).unwrap();
+    assert_eq!(held[0].name, "alice_EXAMPLE.COM");
+    assert_eq!(held[0].user.as_deref(), Some("alice@EXAMPLE.COM"));
+    let web = organisation.servers().find(|s| s.name == "web").unwrap();
+    assert!(web.identities[0].name.chars().count() <= 64);
+    let db = organisation.servers().find(|s| s.name == "db").unwrap();
+    assert_eq!(db.identities[0].name, "DOMAIN_bob");
+    // Saved, it reads back.
+    assert_eq!(reloaded(&organisation), organisation);
+}
+
+/// No number is given twice, even once the identity that bore it is gone.
+#[test]
+fn a_number_is_never_given_twice() {
+    let mut organisation = Organisation::default();
+    organisation
+        .add_identity(identity("alice", "alice"))
+        .unwrap();
+    organisation.add_identity(identity("bob", "bob")).unwrap();
+    let last = organisation.identity_id(None, "bob").unwrap();
+    organisation.remove_identity("bob").unwrap();
+    organisation
+        .add_identity(identity("carol", "carol"))
+        .unwrap();
+    assert!(organisation.identity_id(None, "carol").unwrap() > last);
+    // Nor after the file is saved and read, with all of them gone.
+    organisation.remove_identity("alice").unwrap();
+    organisation.remove_identity("carol").unwrap();
+    let mut again = reloaded(&organisation);
+    again.add_identity(identity("dave", "dave")).unwrap();
+    assert!(again.identity_id(None, "dave").unwrap() > last + 1);
 }
