@@ -18,7 +18,7 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 
-use super::{FolderId, Inventory, Jump, ServerId, ServerSettings, query};
+use super::{FolderId, Identity, IdentityScope, Inventory, Jump, ServerId, ServerSettings, query};
 use crate::{
     ServerAddress, files,
     ssh::{matches_pattern, printable},
@@ -28,7 +28,9 @@ pub(super) mod exchange;
 
 /// The newest version of the file this one reads. A file stays in the oldest
 /// version that holds all it says.
-const VERSION: u32 = 12;
+const VERSION: u32 = 13;
+/// The first version with named identities.
+const WITH_IDENTITIES: u32 = 13;
 /// The first version with variables for sessions.
 const WITH_VARIABLES: u32 = 12;
 /// The first version with rules giving tags.
@@ -73,6 +75,9 @@ pub struct Folder {
     /// What its content inherits.
     #[serde(default, skip_serializing_if = "ServerSettings::is_default")]
     pub settings: ServerSettings,
+    /// The identities it defines for what it holds.
+    #[serde(default, rename = "identity", skip_serializing_if = "Vec::is_empty")]
+    pub identities: Vec<Identity>,
 }
 
 /// A server the user added.
@@ -97,6 +102,9 @@ pub struct ManualServer {
     /// Its own settings.
     #[serde(default, skip_serializing_if = "ServerSettings::is_default")]
     pub settings: ServerSettings,
+    /// The identities it defines for itself alone.
+    #[serde(default, rename = "identity", skip_serializing_if = "Vec::is_empty")]
+    pub identities: Vec<Identity>,
 }
 
 /// What the user noted of a discovered server.
@@ -122,6 +130,9 @@ pub struct Note {
     /// Its own settings.
     #[serde(default, skip_serializing_if = "ServerSettings::is_default")]
     pub settings: ServerSettings,
+    /// The identities it defines for itself alone.
+    #[serde(default, rename = "identity", skip_serializing_if = "Vec::is_empty")]
+    pub identities: Vec<Identity>,
 }
 
 /// A saved search.
@@ -313,6 +324,10 @@ pub enum OrganisationError {
     NoSuchView,
     /// A rule needs a group or a pattern.
     BadPattern,
+    /// The identity is gone.
+    NoSuchIdentity,
+    /// A setting names this identity: it cannot be renamed.
+    IdentityInUse,
     /// The rule is gone.
     NoSuchRule,
     /// A rule giving tags needs one.
@@ -357,6 +372,8 @@ struct Stored {
     tag_rules: Vec<TagRule>,
     #[serde(default)]
     refused: Vec<Refused>,
+    #[serde(default, rename = "identity", skip_serializing_if = "Vec::is_empty")]
+    identities: Vec<Identity>,
 }
 
 /// The folders and servers of the user.
@@ -380,6 +397,8 @@ pub struct Organisation {
     /// All of them apply, whatever their order.
     tag_rules: Vec<TagRule>,
     refused: Vec<Refused>,
+    /// The identities of the whole organisation.
+    identities: Vec<Identity>,
 }
 
 impl Default for Organisation {
@@ -396,6 +415,7 @@ impl Default for Organisation {
             rules: Vec::new(),
             tag_rules: Vec::new(),
             refused: Vec::new(),
+            identities: Vec::new(),
         }
     }
 }
@@ -455,6 +475,85 @@ fn folder_name(name: &str) -> Result<String, OrganisationError> {
         return Err(OrganisationError::BadName(name.to_owned()));
     }
     Ok(trimmed.to_owned())
+}
+
+/// The longest name of an identity.
+const LONGEST_IDENTITY_NAME: usize = 64;
+
+/// Whether a text can name an identity: no separator, no control character.
+pub(super) fn is_identity_name(name: &str) -> bool {
+    !name.trim().is_empty()
+        && name.chars().count() <= LONGEST_IDENTITY_NAME
+        && !name.contains(['/', '@', ',', ':', '"'])
+        && !name.chars().any(char::is_control)
+}
+
+/// An identity as it will be kept: its name trimmed, what it sets checked.
+fn checked_identity(mut identity: Identity) -> Result<Identity, OrganisationError> {
+    if !is_identity_name(&identity.name) {
+        return Err(OrganisationError::BadName(identity.name));
+    }
+    let name = identity.name.trim();
+    identity.name = name.to_owned();
+    if let Some(user) = &identity.user
+        && !is_account(user)
+    {
+        return Err(OrganisationError::BadAccount(user.clone()));
+    }
+    if let Some(file) = &identity.key_file
+        && file.chars().any(char::is_control)
+    {
+        return Err(OrganisationError::BadKeyFile);
+    }
+    Ok(identity)
+}
+
+/// The place of an identity in a list, whatever the case of its name.
+fn found(list: &[Identity], name: &str) -> Option<usize> {
+    let wanted = name.trim().to_lowercase();
+    list.iter()
+        .position(|identity| identity.name.to_lowercase() == wanted)
+}
+
+/// Adds an identity to a list in which its name is free.
+fn add_to(list: &mut Vec<Identity>, identity: Identity) -> Result<(), OrganisationError> {
+    let identity = checked_identity(identity)?;
+    if found(list, &identity.name).is_some() {
+        return Err(OrganisationError::NameTaken(identity.name));
+    }
+    list.push(identity);
+    Ok(())
+}
+
+/// The number the next identity will bear: none is ever given twice.
+fn numbered(identities: impl Iterator<Item = u64>) -> u64 {
+    identities.max().unwrap_or(0) + 1
+}
+
+/// Replaces the identity of a list that bears `name`.
+fn replace_in(
+    list: &mut [Identity],
+    name: &str,
+    identity: Identity,
+) -> Result<(), OrganisationError> {
+    let at = found(list, name).ok_or(OrganisationError::NoSuchIdentity)?;
+    // Renamed or not, it is the same one for the vault.
+    let identity = checked_identity(Identity {
+        id: list[at].id,
+        ..identity
+    })?;
+    if found(list, &identity.name).is_some_and(|other| other != at) {
+        return Err(OrganisationError::NameTaken(identity.name));
+    }
+    list[at] = identity;
+    Ok(())
+}
+
+/// Removes the identity of a list that bears `name`.
+fn remove_from(list: &mut Vec<Identity>, name: &str) -> Result<(), OrganisationError> {
+    let at = found(list, name).ok_or(OrganisationError::NoSuchIdentity)?;
+    list.remove(at);
+    Ok(())
 }
 
 /// A host name or IP address, without a port.
@@ -594,6 +693,7 @@ impl Organisation {
             rules: stored.rules,
             tag_rules: stored.tag_rules,
             refused: stored.refused,
+            identities: stored.identities,
             ..Self::default()
         };
         for folder in stored.folders {
@@ -617,6 +717,14 @@ impl Organisation {
                 return Err(wrong("a view identifier is given twice"));
             }
         }
+        // Two identities of one number would share a password.
+        let numbers = organisation.identity_ids();
+        let distinct: BTreeSet<u64> = numbers.iter().filter(|&&id| id != 0).copied().collect();
+        if distinct.len() != numbers.iter().filter(|&&id| id != 0).count() {
+            return Err(wrong("an identity number is given twice"));
+        }
+        organisation.number_identities();
+        organisation.absorb_all();
         let highest = organisation
             .folders
             .keys()
@@ -638,10 +746,12 @@ impl Organisation {
     fn check(&self) -> Result<(), OrganisationError> {
         self.unsorted.validate()?;
         tags(&self.unsorted_tags)?;
+        self.check_identities(&self.identities)?;
         let mut names = BTreeSet::new();
         for folder in self.folders.values() {
             folder_name(&folder.name)?;
             folder.settings.validate()?;
+            self.check_identities(&folder.identities)?;
             tags(&folder.tags)?;
             // Going up must reach the root.
             let mut above = folder.parent;
@@ -663,7 +773,11 @@ impl Organisation {
             }
         }
         let mut names = BTreeSet::new();
+        for note in self.notes.values() {
+            self.check_identities(&note.identities)?;
+        }
         for server in self.servers.values() {
+            self.check_identities(&server.identities)?;
             server_name(&server.name)?;
             if server.link.is_none() {
                 address(&server.address)?;
@@ -709,6 +823,38 @@ impl Organisation {
         Ok(())
     }
 
+    /// Whether identities read from the file are as the application writes them:
+    /// each valid, and its name free.
+    fn check_identities(&self, list: &[Identity]) -> Result<(), OrganisationError> {
+        let mut seen = BTreeSet::new();
+        for identity in list {
+            let kept = checked_identity(identity.clone())?;
+            if kept != *identity {
+                // Written with spaces around its name: not as we write it.
+                return Err(OrganisationError::BadName(identity.name.clone()));
+            }
+            if !seen.insert(identity.name.to_lowercase()) {
+                return Err(OrganisationError::NameTaken(identity.name.clone()));
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether a setting names an identity, whatever the case.
+    fn names_identity(&self, name: &str) -> bool {
+        let wanted = name.to_lowercase();
+        let names = |settings: &ServerSettings| {
+            settings
+                .identity
+                .iter()
+                .any(|named| named.to_lowercase() == wanted)
+        };
+        names(&self.unsorted)
+            || self.folders.values().any(|folder| names(&folder.settings))
+            || self.servers.values().any(|server| names(&server.settings))
+            || self.notes.values().any(|note| names(&note.settings))
+    }
+
     /// The oldest version of the file holding all the organisation says.
     fn version(&self) -> u32 {
         let several = |rule: &FilingRule| matches!(rule.criterion, Criterion::Groups(_));
@@ -719,6 +865,20 @@ impl Organisation {
                 .chain(self.notes.values().map(|note| &note.settings))
         };
         let several_commands = |script: &String| script.contains('\n');
+        if !self.identities.is_empty()
+            || self
+                .folders
+                .values()
+                .any(|folder| !folder.identities.is_empty())
+            || self
+                .servers
+                .values()
+                .any(|server| !server.identities.is_empty())
+            || self.notes.values().any(|note| !note.identities.is_empty())
+            || settings().any(|settings| settings.identity.is_some())
+        {
+            return WITH_IDENTITIES;
+        }
         // Earlier versions refuse a server added by hand that waits to be
         // sorted.
         let waits = |server: &ManualServer| server.folder == FolderId::UNSORTED;
@@ -783,6 +943,7 @@ impl Organisation {
             rules: self.rules.clone(),
             tag_rules: self.tag_rules.clone(),
             refused: self.refused.clone(),
+            identities: self.identities.clone(),
         };
         toml::to_string(&stored).map_err(io::Error::other)
     }
@@ -936,6 +1097,7 @@ impl Organisation {
             parent,
             tags: Vec::new(),
             settings: ServerSettings::default(),
+            identities: Vec::new(),
         };
         self.folders.insert(id, folder);
         Ok(id)
@@ -1194,16 +1356,359 @@ impl Organisation {
         folder: FolderId,
         settings: ServerSettings,
     ) -> Result<(), OrganisationError> {
+        let mut settings = settings;
         settings.validate()?;
         if folder == FolderId::UNSORTED {
+            self.absorb(&IdentityScope::Global, &mut settings);
             self.unsorted = settings;
             return Ok(());
         }
         self.made(folder)?;
+        self.absorb(&IdentityScope::Folder(folder), &mut settings);
         if let Some(folder) = self.folders.get_mut(&folder) {
             folder.settings = settings;
         }
         Ok(())
+    }
+
+    /// The identities of the whole organisation, by name.
+    pub fn identities(&self) -> &[Identity] {
+        &self.identities
+    }
+
+    /// The identities a folder defines for itself; none if it is gone.
+    pub fn folder_identities(&self, folder: FolderId) -> Option<&[Identity]> {
+        self.folders
+            .get(&folder)
+            .map(|folder| folder.identities.as_slice())
+    }
+
+    /// Defines an identity for the whole organisation.
+    pub fn add_identity(&mut self, identity: Identity) -> Result<(), OrganisationError> {
+        let id = self.next_identity();
+        add_to(&mut self.identities, Identity { id, ..identity })
+    }
+
+    /// The number of every identity, those of the whole organisation, of the
+    /// folders and of the servers.
+    pub fn identity_ids(&self) -> Vec<u64> {
+        self.identities
+            .iter()
+            .chain(self.folders.values().flat_map(|folder| &folder.identities))
+            .chain(self.servers.values().flat_map(|server| &server.identities))
+            .chain(self.notes.values().flat_map(|note| &note.identities))
+            .map(|identity| identity.id)
+            .collect()
+    }
+
+    fn next_identity(&self) -> u64 {
+        numbered(self.identity_ids().into_iter())
+    }
+
+    /// The identities a server defines for itself; none if it is unknown.
+    pub fn server_identities(&self, server: &ServerId) -> Option<&[Identity]> {
+        self.identity_list(&IdentityScope::Server(server.clone()))
+    }
+
+    /// The list of identities a place defines, if it exists.
+    fn identity_list(&self, scope: &IdentityScope) -> Option<&[Identity]> {
+        match scope {
+            IdentityScope::Global => Some(self.identities.as_slice()),
+            IdentityScope::Folder(folder) => self
+                .folders
+                .get(folder)
+                .map(|folder| folder.identities.as_slice()),
+            IdentityScope::Server(ServerId::Manual(id)) => self
+                .servers
+                .get(id)
+                .map(|server| server.identities.as_slice()),
+            IdentityScope::Server(ServerId::Discovered(name)) => self
+                .notes
+                .get(&key(name))
+                .map(|note| note.identities.as_slice()),
+        }
+    }
+
+    /// The same, to change; a discovered server is noted to hold one.
+    fn identity_list_mut(
+        &mut self,
+        scope: &IdentityScope,
+    ) -> Result<&mut Vec<Identity>, OrganisationError> {
+        match scope {
+            IdentityScope::Global => Ok(&mut self.identities),
+            IdentityScope::Folder(folder) => {
+                self.made(*folder)?;
+                self.folders
+                    .get_mut(folder)
+                    .map(|folder| &mut folder.identities)
+                    .ok_or(OrganisationError::NoSuchFolder)
+            }
+            IdentityScope::Server(ServerId::Manual(id)) => self
+                .servers
+                .get_mut(id)
+                .map(|server| &mut server.identities)
+                .ok_or(OrganisationError::NoSuchServer),
+            IdentityScope::Server(ServerId::Discovered(name)) => {
+                Ok(&mut self.noted(name).identities)
+            }
+        }
+    }
+
+    /// The number of the identity of this name, where it is defined.
+    pub fn identity_id(&self, scope: Option<FolderId>, name: &str) -> Option<u64> {
+        let scope = scope.map_or(IdentityScope::Global, IdentityScope::Folder);
+        self.identity_id_in(&scope, name)
+    }
+
+    /// The same for any place that defines identities.
+    pub fn identity_id_in(&self, scope: &IdentityScope, name: &str) -> Option<u64> {
+        let list = self.identity_list(scope)?;
+        found(list, name).map(|at| list[at].id)
+    }
+
+    /// The folder a place sees identities from, the places above it counting.
+    fn context_folder(&self, scope: &IdentityScope) -> Option<FolderId> {
+        match scope {
+            IdentityScope::Global => None,
+            IdentityScope::Folder(folder) => Some(*folder),
+            IdentityScope::Server(ServerId::Manual(id)) => {
+                self.servers.get(id).map(|server| server.folder)
+            }
+            IdentityScope::Server(ServerId::Discovered(name)) => {
+                self.notes.get(&key(name)).map(|note| note.folder)
+            }
+        }
+    }
+
+    /// Turns the account, key and ways of signing in a settings still holds
+    /// into an identity of `scope` that the settings then name by default, as
+    /// files and callers written before identities hold them there. An
+    /// identity as good that is already visible from there is named instead.
+    fn absorb(&mut self, scope: &IdentityScope, settings: &mut ServerSettings) {
+        if settings.user.is_none() && settings.key_file.is_none() && settings.methods.is_none() {
+            return;
+        }
+        let scope = if self.identity_list(scope).is_some() {
+            scope.clone()
+        } else {
+            IdentityScope::Global
+        };
+        let user = settings.user.take();
+        let key_file = settings.key_file.take();
+        let methods = settings.methods.take();
+        let same = |identity: &Identity| {
+            identity.user == user && identity.key_file == key_file && identity.methods == methods
+        };
+        // What is visible, the nearest first.
+        let mut lists: Vec<&[Identity]> = Vec::new();
+        lists.extend(self.identity_list(&scope));
+        let mut next = self.context_folder(&scope);
+        while let Some(folder) = next.and_then(|folder| self.folders.get(&folder)) {
+            lists.push(folder.identities.as_slice());
+            next = Some(folder.parent).filter(|parent| *parent != FolderId::ROOT);
+        }
+        lists.push(self.identities.as_slice());
+        let mut hidden = BTreeSet::new();
+        let mut existing = None;
+        'lists: for list in &lists {
+            for identity in *list {
+                if hidden.insert(identity.name.to_lowercase()) && same(identity) {
+                    existing = Some(identity.name.clone());
+                    break 'lists;
+                }
+            }
+        }
+        let name = match existing {
+            Some(name) => name,
+            None => {
+                let base = match user.as_deref() {
+                    Some(user) if !user.trim().is_empty() => user.trim().to_owned(),
+                    _ => "default".to_owned(),
+                };
+                let own = self.identity_list(&scope).unwrap_or_default();
+                let mut name = base.clone();
+                let mut count = 1;
+                while found(own, &name).is_some() {
+                    count += 1;
+                    name = format!("{base} ({count})");
+                }
+                let identity = Identity {
+                    id: self.next_identity(),
+                    name: name.clone(),
+                    user,
+                    methods,
+                    key_file,
+                    ..Identity::default()
+                };
+                if let Ok(list) = self.identity_list_mut(&scope) {
+                    list.push(identity);
+                }
+                name
+            }
+        };
+        if settings.identity.is_none() {
+            settings.identity = Some(name);
+        }
+    }
+
+    /// Applies [`Self::absorb`] to everything a file written before identities
+    /// holds.
+    fn absorb_all(&mut self) {
+        let mut unsorted = std::mem::take(&mut self.unsorted);
+        self.absorb(&IdentityScope::Global, &mut unsorted);
+        self.unsorted = unsorted;
+        let folders: Vec<FolderId> = self.folders.keys().copied().collect();
+        for id in folders {
+            let mut settings =
+                std::mem::take(&mut self.folders.get_mut(&id).expect("listed").settings);
+            self.absorb(&IdentityScope::Folder(id), &mut settings);
+            self.folders.get_mut(&id).expect("listed").settings = settings;
+        }
+        let servers: Vec<u64> = self.servers.keys().copied().collect();
+        for id in servers {
+            let mut settings =
+                std::mem::take(&mut self.servers.get_mut(&id).expect("listed").settings);
+            self.absorb(&IdentityScope::Server(ServerId::Manual(id)), &mut settings);
+            self.servers.get_mut(&id).expect("listed").settings = settings;
+        }
+        let notes: Vec<String> = self.notes.keys().cloned().collect();
+        for at in notes {
+            let name = self.notes[&at].name.clone();
+            let mut settings =
+                std::mem::take(&mut self.notes.get_mut(&at).expect("listed").settings);
+            self.absorb(
+                &IdentityScope::Server(ServerId::Discovered(name)),
+                &mut settings,
+            );
+            self.notes.get_mut(&at).expect("listed").settings = settings;
+        }
+    }
+
+    /// Gives a number to the identities that have none, as when a file written
+    /// before they had one is read.
+    fn number_identities(&mut self) {
+        let mut next = self.next_identity();
+        let folders = self
+            .folders
+            .values_mut()
+            .map(|folder| &mut folder.identities);
+        let servers = self
+            .servers
+            .values_mut()
+            .map(|server| &mut server.identities);
+        let notes = self.notes.values_mut().map(|note| &mut note.identities);
+        for list in std::iter::once(&mut self.identities)
+            .chain(folders)
+            .chain(servers)
+            .chain(notes)
+        {
+            for identity in list.iter_mut().filter(|identity| identity.id == 0) {
+                identity.id = next;
+                next += 1;
+            }
+        }
+    }
+
+    /// Defines an identity for a server alone. It hides those of the same name
+    /// defined above it.
+    pub fn add_server_identity(
+        &mut self,
+        server: &ServerId,
+        identity: Identity,
+    ) -> Result<(), OrganisationError> {
+        let id = self.next_identity();
+        let list = self.identity_list_mut(&IdentityScope::Server(server.clone()))?;
+        add_to(list, Identity { id, ..identity })
+    }
+
+    /// Changes the identity of this name that a server defines.
+    pub fn replace_server_identity(
+        &mut self,
+        server: &ServerId,
+        name: &str,
+        identity: Identity,
+    ) -> Result<(), OrganisationError> {
+        let renamed = identity.name.trim().to_lowercase() != name.trim().to_lowercase();
+        if renamed && self.names_identity(name) {
+            return Err(OrganisationError::IdentityInUse);
+        }
+        let list = self.identity_list_mut(&IdentityScope::Server(server.clone()))?;
+        replace_in(list, name, identity)
+    }
+
+    /// Removes the identity of this name that a server defines.
+    pub fn remove_server_identity(
+        &mut self,
+        server: &ServerId,
+        name: &str,
+    ) -> Result<(), OrganisationError> {
+        let list = self.identity_list_mut(&IdentityScope::Server(server.clone()))?;
+        remove_from(list, name)
+    }
+
+    /// Changes the identity of this name, which may be renamed. What names it
+    /// is not followed: it is reported where it is used.
+    pub fn replace_identity(
+        &mut self,
+        name: &str,
+        identity: Identity,
+    ) -> Result<(), OrganisationError> {
+        let renamed = identity.name.trim().to_lowercase() != name.trim().to_lowercase();
+        if renamed && self.names_identity(name) {
+            return Err(OrganisationError::IdentityInUse);
+        }
+        replace_in(&mut self.identities, name, identity)
+    }
+
+    /// Removes the identity of this name.
+    pub fn remove_identity(&mut self, name: &str) -> Result<(), OrganisationError> {
+        remove_from(&mut self.identities, name)
+    }
+
+    /// Defines an identity for a folder and what it holds. It hides the global
+    /// one of the same name, and those of the folders above.
+    pub fn add_folder_identity(
+        &mut self,
+        folder: FolderId,
+        identity: Identity,
+    ) -> Result<(), OrganisationError> {
+        self.made(folder)?;
+        let id = self.next_identity();
+        match self.folders.get_mut(&folder) {
+            Some(folder) => add_to(&mut folder.identities, Identity { id, ..identity }),
+            None => Err(OrganisationError::NoSuchFolder),
+        }
+    }
+
+    /// Changes the identity of this name that a folder defines.
+    pub fn replace_folder_identity(
+        &mut self,
+        folder: FolderId,
+        name: &str,
+        identity: Identity,
+    ) -> Result<(), OrganisationError> {
+        self.made(folder)?;
+        let renamed = identity.name.trim().to_lowercase() != name.trim().to_lowercase();
+        if renamed && self.names_identity(name) {
+            return Err(OrganisationError::IdentityInUse);
+        }
+        match self.folders.get_mut(&folder) {
+            Some(folder) => replace_in(&mut folder.identities, name, identity),
+            None => Err(OrganisationError::NoSuchFolder),
+        }
+    }
+
+    /// Removes the identity of this name that a folder defines.
+    pub fn remove_folder_identity(
+        &mut self,
+        folder: FolderId,
+        name: &str,
+    ) -> Result<(), OrganisationError> {
+        self.made(folder)?;
+        match self.folders.get_mut(&folder) {
+            Some(folder) => remove_from(&mut folder.identities, name),
+            None => Err(OrganisationError::NoSuchFolder),
+        }
     }
 
     /// A server as it will be kept, once checked.
@@ -1231,25 +1736,39 @@ impl Organisation {
             folder: new.folder,
             tags: tags(&new.tags)?,
             settings: new.settings,
+            identities: Vec::new(),
         })
     }
 
     /// Adds a server, and gives what designates it.
     pub fn add_server(&mut self, new: NewServer) -> Result<u64, OrganisationError> {
         let id = self.next_id;
-        let server = self.checked(new, id)?;
+        let mut server = self.checked(new, id)?;
+        let mut settings = std::mem::take(&mut server.settings);
         self.take_id();
         self.servers.insert(id, server);
+        self.absorb(&IdentityScope::Server(ServerId::Manual(id)), &mut settings);
+        if let Some(server) = self.servers.get_mut(&id) {
+            server.settings = settings;
+        }
         Ok(id)
     }
 
     /// Saves a server anew.
     pub fn update_server(&mut self, id: u64, new: NewServer) -> Result<(), OrganisationError> {
-        if !self.servers.contains_key(&id) {
+        let Some(old) = self.servers.get(&id) else {
             return Err(OrganisationError::NoSuchServer);
-        }
-        let server = self.checked(new, id)?;
+        };
+        // What the server defines for itself is not in the form.
+        let identities = old.identities.clone();
+        let mut server = self.checked(new, id)?;
+        let mut settings = std::mem::take(&mut server.settings);
+        server.identities = identities;
         self.servers.insert(id, server);
+        self.absorb(&IdentityScope::Server(ServerId::Manual(id)), &mut settings);
+        if let Some(server) = self.servers.get_mut(&id) {
+            server.settings = settings;
+        }
         Ok(())
     }
 
@@ -1261,6 +1780,11 @@ impl Organisation {
             .remove(&id)
             .ok_or(OrganisationError::NoSuchServer)?;
         self.refused.retain(|refused| refused.server != id);
+        let account = self.default_account(
+            &removed.identities,
+            removed.folder,
+            removed.settings.identity.as_deref(),
+        );
         let gone = ServerId::Manual(id);
         self.each_jump(|jump| {
             let Jump::Server { server, user, port } = jump else {
@@ -1276,12 +1800,37 @@ impl Organisation {
                 Some(port) => format!("{host}:{port}"),
                 None => host.to_owned(),
             };
-            if let Some(user) = user.as_ref().or(removed.settings.user.as_ref()) {
+            if let Some(user) = user.as_ref().or(account.as_ref()) {
                 written = format!("{user}@{written}");
             }
             *jump = Jump::Written(written);
         });
         Ok(())
+    }
+
+    /// The account of the identity of this name as a folder sees it: the
+    /// nearest folder that defines it, then the whole organisation.
+    fn default_account(
+        &self,
+        own: &[Identity],
+        folder: FolderId,
+        name: Option<&str>,
+    ) -> Option<String> {
+        let name = name?;
+        if let Some(at) = found(own, name) {
+            return own[at].user.clone();
+        }
+        let mut next = folder;
+        while let Some(found_in) = self.folders.get(&next) {
+            if let Some(at) = found(&found_in.identities, name) {
+                return found_in.identities[at].user.clone();
+            }
+            if found_in.parent == next {
+                break;
+            }
+            next = found_in.parent;
+        }
+        found(&self.identities, name).and_then(|at| self.identities[at].user.clone())
     }
 
     /// Visits every jump host written in a setting.
@@ -1307,6 +1856,7 @@ impl Organisation {
             link: None,
             merged: false,
             settings: ServerSettings::default(),
+            identities: Vec::new(),
         })
     }
 
@@ -1402,15 +1952,23 @@ impl Organisation {
         server: &ServerId,
         settings: ServerSettings,
     ) -> Result<(), OrganisationError> {
+        let mut settings = settings;
         settings.validate()?;
         match server {
             ServerId::Manual(id) => {
-                self.servers
-                    .get_mut(id)
-                    .ok_or(OrganisationError::NoSuchServer)?
-                    .settings = settings;
+                if !self.servers.contains_key(id) {
+                    return Err(OrganisationError::NoSuchServer);
+                }
+                self.absorb(&IdentityScope::Server(server.clone()), &mut settings);
+                if let Some(server) = self.servers.get_mut(id) {
+                    server.settings = settings;
+                }
             }
-            ServerId::Discovered(name) => self.noted(name).settings = settings,
+            ServerId::Discovered(name) => {
+                self.noted(name);
+                self.absorb(&IdentityScope::Server(server.clone()), &mut settings);
+                self.noted(name).settings = settings;
+            }
         }
         Ok(())
     }
@@ -1688,6 +2246,23 @@ impl Organisation {
         note.tags.retain(|tag| seen.insert(tag.to_lowercase()));
         note.tags.sort_by_key(|tag| tag.to_lowercase());
         note.settings = server.settings.over(&note.settings);
+        // What the server defined for itself goes with it; a name already
+        // taken is told apart, and what names it follows.
+        for mut identity in server.identities {
+            let taken = |list: &[Identity], name: &str| found(list, name).is_some();
+            if taken(&note.identities, &identity.name) {
+                let old = identity.name.clone();
+                let mut count = 1;
+                while taken(&note.identities, &identity.name) {
+                    count += 1;
+                    identity.name = format!("{old} ({count})");
+                }
+                if note.settings.identity.as_deref() == Some(old.as_str()) {
+                    note.settings.identity = Some(identity.name.clone());
+                }
+            }
+            note.identities.push(identity);
+        }
         if !same(&server.name, discovered) {
             note.aliases.push(server.name);
         }

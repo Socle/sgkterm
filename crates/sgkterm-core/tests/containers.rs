@@ -262,6 +262,74 @@ fn opens_with_a_password() {
 
 #[test]
 #[ignore = "needs the test servers"]
+fn opens_the_same_server_under_the_identity_chosen() {
+    use sgkterm_core::inventory::{
+        Catalog, Identity, Inventory, MethodGroup, NewServer, Organisation, ServerSettings,
+    };
+    use sgkterm_core::ssh::{Defaults, SshConfig, destination_as};
+
+    let realm = Realm::new();
+    let password = realm.value("SSH_PASSWORD");
+    let mut organisation = Organisation::default();
+    for (name, user) in [("alice", "alice"), ("stranger", "mallory")] {
+        organisation
+            .add_identity(Identity {
+                name: name.to_owned(),
+                user: Some(user.to_owned()),
+                methods: Some(vec![MethodGroup::Password]),
+                ..Identity::default()
+            })
+            .unwrap();
+    }
+    organisation
+        .add_server(NewServer {
+            name: "pw".to_owned(),
+            address: "127.0.0.1".to_owned(),
+            settings: ServerSettings {
+                port: Some(port("PASSWORD_PORT", 18024)),
+                identity: Some("alice".to_owned()),
+                ..ServerSettings::default()
+            },
+            ..NewServer::default()
+        })
+        .unwrap();
+    let home = realm.scratch.path().to_path_buf();
+    let defaults = Defaults {
+        user: "local".to_owned(),
+        home: home.clone(),
+        agent: None,
+        config: SshConfig::load(&home.join(".ssh/config"), &home).unwrap(),
+        delegation: Delegation::Never,
+        directory: Inventory::default().keys(),
+        directory_user: None,
+        catalog: Catalog::new(&Inventory::default(), &organisation),
+    };
+    let answers = |question: &Question| match question {
+        Question::Password { .. } => Answer::Secret(Secret::from(password.as_str())),
+        // PAM asks for the password as a question of its own.
+        Question::Interactive { .. } => Answer::Responses(vec![Secret::from(password.as_str())]),
+        other => panic!("unexpected question: {other:?}"),
+    };
+    // The default identity opens it.
+    let opening = destination_as("pw", "", "", None, &defaults).unwrap();
+    assert_eq!(opening.route.last().unwrap().user, "alice");
+    run(realm.open(opening.route), "true", answers);
+    // Another account, chosen by hand, does not: it is the one sent.
+    let opening = destination_as("pw", "", "", Some("stranger"), &defaults).unwrap();
+    assert_eq!(opening.route.last().unwrap().user, "mallory");
+    let mut client = realm.open(opening.route);
+    let end = client.end(answers);
+    assert!(
+        matches!(
+            end,
+            SessionEnd::Failed(SshError::AuthenticationFailed { .. })
+        ),
+        "{end:?}"
+    );
+}
+
+#[test]
+#[ignore = "needs the test servers"]
 fn refuses_a_wrong_password() {
     let realm = Realm::new();
     let mut hop = local(port("PASSWORD_PORT", 18024));

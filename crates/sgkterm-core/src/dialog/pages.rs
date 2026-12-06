@@ -13,9 +13,10 @@ use crate::i18n::Text;
 pub enum Page {
     /// What names and marks it.
     General,
-    /// Where and as whom to connect.
+    /// Where to connect: the port, the jump hosts, the proxy.
     Connection,
-    /// How to sign in, and what is lent.
+    /// As whom and how to sign in: the identity, the account, the methods, the
+    /// key and the password, and what is lent.
     Access,
     /// What happens once connected.
     Session,
@@ -46,19 +47,12 @@ impl Page {
                 Some(Key::Colour),
                 Some(Key::Sensitive),
             ],
-            Self::Connection => &[
-                Some(Key::User),
-                Some(Key::Port),
-                Some(Key::Jumps),
-                Some(Key::Proxy),
-            ],
+            Self::Connection => &[Some(Key::Port), Some(Key::Jumps), Some(Key::Proxy)],
             Self::Access => &[
-                Some(Key::Methods),
-                Some(Key::File),
+                Some(Key::Identity),
                 Some(Key::Delegation),
                 Some(Key::ForwardAgent),
                 Some(Key::Fill),
-                Some(Key::Secret),
             ],
             Self::Session => &[
                 Some(Key::EnvName),
@@ -93,6 +87,11 @@ impl Dialog {
         self
     }
 
+    /// The pages of the form, from the left.
+    pub fn pages(&self) -> &'static [Page] {
+        &Page::ALL
+    }
+
     /// The page shown, in a form that has pages.
     pub fn page(&self) -> Option<Page> {
         self.page
@@ -112,10 +111,11 @@ impl Dialog {
         let Some(page) = self.page else {
             return;
         };
-        let count = Page::ALL.len();
-        let rank = Page::ALL.iter().position(|&held| held == page).unwrap_or(0);
+        let pages = self.pages();
+        let count = pages.len();
+        let rank = pages.iter().position(|&held| held == page).unwrap_or(0);
         let step = if forward { 1 } else { count - 1 };
-        self.show_page(Page::ALL[(rank + step) % count]);
+        self.show_page(pages[(rank + step) % count]);
     }
 
     /// What a page asks, from the top.
@@ -154,8 +154,9 @@ impl Dialog {
 
     /// The page that asks something.
     pub(super) fn page_of(&self, target: Target) -> Option<Page> {
-        Page::ALL
-            .into_iter()
+        self.pages()
+            .iter()
+            .copied()
             .find(|&page| self.page_widgets(page).any(|held| held == target))
     }
 

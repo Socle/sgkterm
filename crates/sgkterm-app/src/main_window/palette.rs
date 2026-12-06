@@ -9,6 +9,7 @@ use sgkterm_core::{
     inventory::Catalog,
     menu::TerminalPlace,
     palette::{Palette, Sources, Target},
+    recent::Destination,
     vault::VaultState,
 };
 
@@ -91,6 +92,14 @@ impl MainWindow {
             Target::Server(server) => {
                 let chosen = vec![server.clone()];
                 if let Err(problem) = self.open_servers(chosen, Place::NewTab, window, cx)
+                    && let Some(view) = self.active_view()
+                {
+                    view.update(cx, |view, cx| view.announce(&problem, cx));
+                }
+            }
+            Target::ServerAs { server, identity } => {
+                let typed = Destination::new(server, "", "").with_identity(identity);
+                if let Err(problem) = self.open_destination(typed, Place::NewTab, window, cx)
                     && let Some(view) = self.active_view()
                 {
                     view.update(cx, |view, cx| view.announce(&problem, cx));

@@ -237,9 +237,14 @@ impl Dialog {
     /// The password the vault holds for what the form edits and the account
     /// named.
     pub fn kept_here(&self) -> Option<SecretId> {
+        // An identity keeps its password under no account.
+        let account = match self.form {
+            Some(super::forms::Form::Identity { .. }) => Some(String::new()),
+            _ => self.account_here(),
+        };
         let id = SecretId::Inventory {
             place: self.kept_place.clone()?,
-            account: self.account_here()?,
+            account: account?,
         };
         self.kept.as_ref()?.contains(&id).then_some(id)
     }

@@ -156,6 +156,23 @@ impl Choice {
         self.several = Some(several);
     }
 
+    /// Takes other options, keeping ticked those that are still there by name.
+    fn renew(&mut self, options: Vec<String>, chosen: usize) {
+        let named: Vec<String> = (0..self.options.len())
+            .filter(|&rank| self.ticked(rank))
+            .filter_map(|rank| self.options.get(rank).cloned())
+            .collect();
+        self.options = options;
+        self.chosen = chosen;
+        if let Some(several) = &mut self.several {
+            several.ticked = named
+                .iter()
+                .filter_map(|name| self.options.iter().position(|option| option == name))
+                .collect();
+            several.say(&self.options);
+        }
+    }
+
     /// Whether several of its options may be taken together.
     pub fn takes_several(&self) -> bool {
         self.several.is_some()
@@ -203,6 +220,8 @@ pub enum Role {
     Remove,
     /// Keeps the servers that would be removed.
     Keep,
+    /// Opens the list of the identities, to make or change them.
+    ManageIdentities,
     /// Adds a filing rule.
     AddRule,
     /// Tries a filing rule earlier.
@@ -444,6 +463,8 @@ pub struct Dialog {
     names: Vec<String>,
     /// The page shown, in a form that has several.
     page: Option<Page>,
+    /// Where an identity made from the list is defined, unless chosen otherwise.
+    identities_seen: Option<forms::Seen>,
     /// The vault, in a question about a secret.
     vault: Option<VaultState>,
     /// The page of what the last attempt refused.
@@ -499,6 +520,7 @@ impl Dialog {
             page: None,
             vault: None,
             refused: std::cell::Cell::new(None),
+            identities_seen: None,
             form: None,
             above: [None, None],
             kept_place: None,
@@ -2226,6 +2248,7 @@ impl Dialog {
                 | Role::Remove
                 | Role::Keep
                 | Role::AddRule
+                | Role::ManageIdentities
                 | Role::RaiseRule
                 | Role::RemoveRule
                 | Role::EditRule

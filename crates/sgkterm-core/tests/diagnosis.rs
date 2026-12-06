@@ -15,6 +15,7 @@ use sgkterm_core::{
     inventory::{Catalog, FolderId, Inventory, NewServer, Organisation, ServerId, ServerSettings},
     recent::Destination,
     session::{Progress, SessionEnd, SessionEvent},
+    settings::TicketDelegation,
     ssh::{
         Defaults, Delegation, KerberosFailure, KeyPlace, KeySource, Method, Question, SshConfig,
         SshError, Step,
@@ -292,6 +293,7 @@ fn of_an_inventory() -> (ServerId, Defaults) {
     let folder = organisation.add_folder(FolderId::ROOT, "Payroll").unwrap();
     let settings = ServerSettings {
         user: Some("carol".to_owned()),
+        delegation: Some(TicketDelegation::TrustedServers),
         ..ServerSettings::default()
     };
     organisation.set_folder_settings(folder, settings).unwrap();
@@ -330,11 +332,12 @@ fn each_setting_of_a_server_says_where_it_comes_from() {
     let diagnosis = Diagnosis::new("db:2200", Path::new("/home/someone"))
         .with_settings(&server, &typed, &defaults);
     let lines = diagnosis.lines(Language::English);
+    assert!(line(&lines, "Account").contains("identity"), "{lines:?}");
+    assert!(line(&lines, "Port").contains("typed"), "{lines:?}");
     assert!(
-        line(&lines, "Account").contains("folder Payroll"),
+        line(&lines, "Ticket delegation").contains("folder Payroll"),
         "{lines:?}"
     );
-    assert!(line(&lines, "Port").contains("typed"), "{lines:?}");
     for usual in [
         "Go through (jump hosts)",
         "Key file",
@@ -344,7 +347,7 @@ fn each_setting_of_a_server_says_where_it_comes_from() {
         assert!(line(&lines, usual).contains("usual value"), "{lines:?}");
     }
     assert!(
-        line(&lines, "Ticket delegation").contains("Never"),
+        line(&lines, "Ticket delegation").contains("Trusted servers"),
         "{lines:?}"
     );
     // The values that tell whom it is about are left to the steps.

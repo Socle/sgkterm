@@ -29,6 +29,11 @@ pub struct Destination {
     pub jumps: String,
     /// The key file typed; empty when none.
     pub key: String,
+    /// The identity it is opened with, instead of the default one of the
+    /// server. Never kept among the recent destinations: only a session
+    /// remembers it, to open again as it was.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub identity: Option<String>,
 }
 
 impl Destination {
@@ -39,7 +44,16 @@ impl Destination {
             server: text(server),
             jumps: text(jumps),
             key: text(key),
+            identity: None,
         }
+    }
+
+    /// The same, opened with an identity of this name.
+    #[must_use]
+    pub fn with_identity(mut self, identity: &str) -> Self {
+        // Empty is a choice too: the usual settings, whatever the default.
+        self.identity = Some(identity.trim().to_owned());
+        self
     }
 }
 
@@ -64,10 +78,13 @@ pub fn load(file: &Path) -> Vec<Destination> {
 
 /// Puts a destination at the head of the file, in place of what was kept for the
 /// same server.
-pub fn record(file: &Path, destination: Destination) -> io::Result<()> {
+pub fn record(file: &Path, mut destination: Destination) -> io::Result<()> {
     if destination.server.is_empty() {
         return Ok(());
     }
+    // An identity chosen once, a single-use one perhaps, is not what to propose
+    // again.
+    destination.identity = None;
     let mut destinations = load(file);
     destinations.retain(|kept| kept.server != destination.server);
     destinations.insert(0, destination);

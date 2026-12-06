@@ -990,10 +990,13 @@ impl MainWindow {
             }
             // A password to keep or erase waits for the vault, and nothing is
             // written until it is open.
-            if role == Role::Accept
-                && dialog.read(cx).dialog.writes_vault()
-                && cx.global::<Secrets>().state() != VaultState::Open
-            {
+            // Identities taken away leave nothing in a vault that exists: it is
+            // asked to open first. One never made holds nothing to erase.
+            let state = cx.global::<Secrets>().state();
+            let form = &dialog.read(cx).dialog;
+            let waits = (form.writes_vault() && state != VaultState::Open)
+                || (form.may_erase_identities() && state == VaultState::Locked);
+            if role == Role::Accept && waits {
                 let gate = cx.new(|cx| VaultGate::new(window, cx));
                 let waiting = dialog.clone();
                 cx.subscribe_in(&gate, window, move |main, _, event, window, cx| {
@@ -1023,6 +1026,25 @@ impl MainWindow {
                     if !done {
                         return;
                     }
+                    // Choosing an identity to open a server with changes nothing
+                    // of the inventory: the server opens.
+                    let opening_as = dialog.read(cx).dialog.opening_as();
+                    if let Some((servers, identity)) = opening_as {
+                        for server in servers {
+                            let typed = Destination::new(&server, "", "").with_identity(&identity);
+                            if let Err(problem) =
+                                main.open_destination(typed, Place::NewTab, window, cx)
+                            {
+                                inventory.update(cx, |view, cx| {
+                                    view.browser.error = Some(problem);
+                                    cx.notify();
+                                });
+                                main.back_home(window, cx);
+                                return;
+                            }
+                        }
+                        return;
+                    }
                     let (erased, kept) = dialog.update(cx, |view, _| {
                         let erased = view.dialog.passwords_to_erase();
                         (erased, view.dialog.password_to_keep())
@@ -1032,7 +1054,10 @@ impl MainWindow {
                     let unsaved = vault.with(|vault| {
                         let mut failed = None;
                         for id in &erased {
-                            failed = failed.or(vault.forget(id).err());
+                            // Nothing is kept where there is no vault.
+                            if state == VaultState::Open {
+                                failed = failed.or(vault.forget(id).err());
+                            }
                         }
                         let kept = kept.and_then(|(id, secret)| vault.remember(id, &secret).err());
                         failed.or(kept)

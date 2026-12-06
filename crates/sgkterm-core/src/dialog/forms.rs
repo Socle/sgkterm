@@ -9,7 +9,7 @@ use super::{Chip, Choice, Dialog, Kept, Kind, Role, Table, TagInput, Target, tag
 use super::{Inheritance, Page, RowList, Toggle};
 use crate::inventory::variables;
 use crate::{
-    inventory::{folder_place, server_place},
+    inventory::{folder_place, identity_place, server_place},
     ssh::Secret as SecretString,
     vault::SecretId,
 };
@@ -22,9 +22,9 @@ use crate::{
     import::ImportPlan,
     inventory::DirectorySettings,
     inventory::{
-        AlertColour, Catalog, Criterion, Duplicate, Entry, FilingRule, FolderId, Inventory,
-        JumpError, MethodGroup, NewServer, Organisation, OrganisationError, ServerId,
-        ServerSettings, TagRule,
+        AlertColour, Catalog, Criterion, Duplicate, Entry, FilingRule, FolderId, Identity,
+        IdentityScope, Inventory, JumpError, Known, MethodGroup, NewServer, Organisation,
+        OrganisationError, ServerId, ServerSettings, TagRule,
     },
     recording::Record,
     settings::TicketDelegation,
@@ -107,6 +107,8 @@ pub(super) enum Key {
     HeldRules,
     DirectoryServers,
     Existing,
+    Identity,
+    SingleUse,
 }
 
 /// What is said under each setting of a form, of what it inherits.
@@ -315,6 +317,36 @@ pub(super) struct Outcome {
     erased: Vec<SecretId>,
     /// The rule just changed, with how many waiting servers it filed.
     changed: Option<(u64, usize)>,
+    /// The identity just made, with where it is defined.
+    identity_added: Option<String>,
+}
+
+/// How a list is drawn anew.
+type Redraw = Box<dyn Fn(Language, &Catalog) -> Dialog>;
+
+/// What the list of the identities is seen from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Seen {
+    /// A server of the inventory.
+    Server(ServerId),
+    /// A folder, or where a new server or folder will be.
+    Folder(FolderId),
+}
+
+impl Seen {
+    /// Where an identity made from there is defined: the server itself, or the
+    /// folder, unless it is the top or where servers wait.
+    fn scope(&self, catalog: &Catalog) -> Option<IdentityScope> {
+        let folder = match self {
+            Self::Server(id) => {
+                catalog.entry(id)?;
+                return Some(IdentityScope::Server(id.clone()));
+            }
+            Self::Folder(folder) => *folder,
+        };
+        (folder != FolderId::ROOT && folder != FolderId::UNSORTED)
+            .then_some(IdentityScope::Folder(folder))
+    }
 }
 
 /// What a form changes.
@@ -356,6 +388,24 @@ pub(super) enum Form {
     },
     DeleteTagRules {
         ids: Vec<u64>,
+    },
+    /// The choice of the identity to open a server with.
+    OpenAs {
+        /// The servers, as they are designated.
+        servers: Vec<String>,
+    },
+    /// The list of the identities, each with whether it can be changed here.
+    Identities {
+        shown: Vec<(Known, bool)>,
+    },
+    /// An identity, new or `editing` one.
+    Identity {
+        editing: Option<(IdentityScope, String)>,
+        /// Where it can be defined: the whole organisation, then the folders.
+        scopes: Vec<IdentityScope>,
+    },
+    DeleteIdentities {
+        which: Vec<(IdentityScope, String)>,
     },
     /// The list of the rules giving tags.
     TagRules,
@@ -466,11 +516,11 @@ impl Dialog {
     }
 
     /// The password to keep for what the form edits, never shown again.
-    fn asking_password(mut self, language: Language) -> Self {
+    fn asking_password(mut self, language: Language, hint: Text) -> Self {
         self = self.field(language.text(Text::SharedPasswordLabel).to_owned(), true);
         if let Some(field) = self.fields.last_mut() {
             field.key = Some(Key::Secret);
-            field.hint = Some(language.text(Text::SharedPasswordHint).to_owned());
+            field.hint = Some(language.text(hint).to_owned());
         }
         self
     }
@@ -479,6 +529,19 @@ impl Dialog {
     pub fn holds_password(&self) -> bool {
         let field = self.fields.iter().find(|f| f.key == Some(Key::Secret));
         field.is_some_and(|field| !field.input.text().is_empty())
+    }
+
+    /// Whether applying the form may take identities away, and what the vault
+    /// keeps for them.
+    pub fn may_erase_identities(&self) -> bool {
+        matches!(
+            self.form,
+            Some(
+                Form::DeleteIdentities { .. }
+                    | Form::DeleteFolder { .. }
+                    | Form::DeleteServers { .. }
+            )
+        )
     }
 
     /// The passwords to erase once the form was applied.
@@ -501,7 +564,7 @@ impl Dialog {
     /// inherits.
     fn secret_account(&self, language: Language) -> Result<String, String> {
         self.account_here().ok_or_else(|| {
-            self.refused.set(Some(Page::Connection));
+            self.refused.set(Some(Page::Access));
             language.text(Text::AccountNameWanted).to_owned()
         })
     }
@@ -573,8 +636,14 @@ impl Dialog {
     }
 
     /// The fields and choices of the settings.
-    fn asking_settings(self, language: Language, own: &ServerSettings, catalog: &Catalog) -> Self {
-        let user = own.user.clone().unwrap_or_default();
+    fn asking_settings(
+        self,
+        language: Language,
+        own: &ServerSettings,
+        catalog: &Catalog,
+        folder: FolderId,
+        server: Option<&ServerId>,
+    ) -> Self {
         let port = own.port.map(|port| port.to_string()).unwrap_or_default();
         let jumps = match &own.jumps {
             None => String::new(),
@@ -583,11 +652,6 @@ impl Dialog {
                 let written: Vec<String> = jumps.iter().map(|jump| catalog.written(jump)).collect();
                 written.join(", ")
             }
-        };
-        let key_file = match own.key_file.as_deref() {
-            None => String::new(),
-            Some("") => NONE.to_owned(),
-            Some(file) => file.to_owned(),
         };
         let proxy = match own.proxy.as_deref() {
             None => String::new(),
@@ -600,8 +664,6 @@ impl Dialog {
             options.extend(texts);
             options
         };
-        let orders = ORDERS.iter().map(|order| language.order(order)).collect();
-        let chosen = rank(&ORDERS.map(<[MethodGroup]>::to_vec), own.methods.as_ref());
         let delegations = DELEGATIONS
             .iter()
             .map(|&delegation| language.delegation(delegation.into()).to_owned())
@@ -611,18 +673,9 @@ impl Dialog {
             .map(|&colour| language.colour(Some(colour)).to_owned())
             .collect();
         self.asking_lists(language, own)
-            .asking(language, Text::AccountLabel, Key::User, &user)
             .asking(language, Text::PortLabel, Key::Port, &port)
             .asking(language, Text::JumpHostsLabel, Key::Jumps, &jumps)
-            .asking(language, Text::KeyFileLabel, Key::File, &key_file)
             .asking(language, Text::ProxyLabel, Key::Proxy, &proxy)
-            .asking_password(language)
-            .choosing(
-                language.text(Text::SignInOrder),
-                Key::Methods,
-                options(orders),
-                chosen,
-            )
             .choosing(
                 language.text(Text::DelegationLabel),
                 Key::Delegation,
@@ -695,6 +748,64 @@ impl Dialog {
                 ),
                 rank(&MARKS, own.summary.as_ref()),
             )
+            .asking_identities(language, own, catalog, folder, server)
+    }
+
+    /// The default identity: among those available from `folder`, which is
+    /// where the form edits or where its server will be.
+    fn asking_identities(
+        self,
+        language: Language,
+        own: &ServerSettings,
+        catalog: &Catalog,
+        folder: FolderId,
+        server: Option<&ServerId>,
+    ) -> Self {
+        // A server sees what it defines for itself besides what its folder has.
+        let available = match server.and_then(|id| catalog.entry(id)) {
+            Some(entry) => catalog.identities_for(entry),
+            None => catalog.identities_in(folder),
+        };
+        let mut names: Vec<String> = available
+            .into_iter()
+            .map(|known| known.identity.name)
+            .collect();
+        // What is named but gone stays, so that saving the form does not lose it.
+        if let Some(name) = &own.identity
+            && !names
+                .iter()
+                .any(|known| known.to_lowercase() == name.to_lowercase())
+        {
+            names.push(name.clone());
+        }
+        names.sort_by_cached_key(|name| name.to_lowercase());
+        let mut options = vec![language.text(Text::Inherited).to_owned()];
+        options.extend(names.iter().cloned());
+        let chosen = own
+            .identity
+            .as_ref()
+            .and_then(|name| {
+                names
+                    .iter()
+                    .position(|known| known.to_lowercase() == name.to_lowercase())
+            })
+            .map_or(0, |rank| rank + 1);
+        self.choosing(
+            language.text(Text::DefaultIdentityLabel),
+            Key::Identity,
+            options,
+            chosen,
+        )
+    }
+
+    /// The default identity a form chose: none where the form has no such
+    /// choice.
+    fn identity_settings(&self) -> Option<String> {
+        self.choices
+            .iter()
+            .find(|choice| choice.key == Key::Identity)
+            .and_then(|choice| choice.chosen.checked_sub(1).map(|rank| (choice, rank)))
+            .and_then(|(choice, rank)| choice.options.get(rank + 1).cloned())
     }
 
     /// The lines of the variables and commands set here, and the boxes that
@@ -836,7 +947,13 @@ impl Dialog {
             }
         }
         dialog = dialog
-            .asking_settings(language, &entry.settings, catalog)
+            .asking_settings(
+                language,
+                &entry.settings,
+                catalog,
+                entry.folder,
+                Some(&entry.id),
+            )
             .hinted(&Hints::new(language, &inherited, catalog));
         let chips = entry
             .tags
@@ -867,7 +984,12 @@ impl Dialog {
             dialog.choices.rotate_right(1);
             dialog.inheritance = inheritance(language, &ids, defaults);
         }
-        Some(dialog.saving(language).paged())
+        Some(
+            dialog
+                .saving(language)
+                .with_identities_button(language)
+                .paged(),
+        )
     }
 
     /// The form of a folder, or of a new one put under `parent`; `None` when the
@@ -910,7 +1032,13 @@ impl Dialog {
             dialog = dialog.asking(language, Text::NameLabel, Key::Name, &name);
         }
         dialog = dialog
-            .asking_settings(language, &own, catalog)
+            .asking_settings(
+                language,
+                &own,
+                catalog,
+                id.filter(|_| !unsorted).unwrap_or(above),
+                None,
+            )
             .hinted(&Hints::new(language, &inherited, catalog));
         let chips = id
             .map_or_else(Vec::new, |id| catalog.folder_tags(id).to_vec())
@@ -941,7 +1069,12 @@ impl Dialog {
             dialog.choices.rotate_right(1);
             dialog.inheritance = inheritance(language, &ids, defaults);
         }
-        Some(dialog.saving(language).paged())
+        Some(
+            dialog
+                .saving(language)
+                .with_identities_button(language)
+                .paged(),
+        )
     }
 
     /// Asks which folder servers go to.
@@ -1220,6 +1353,312 @@ impl Dialog {
         dialog
     }
 
+    /// The choice of the identity a server is opened with; `None` when there is
+    /// none to choose from.
+    pub(crate) fn open_as_form(
+        language: Language,
+        entries: &[&Entry],
+        defaults: &Defaults,
+    ) -> Option<Self> {
+        let catalog = &defaults.catalog;
+        let first = entries.first()?;
+        // Those every server has, and the same one: a name that is another
+        // identity for one of them is no choice.
+        let mut offered = catalog.identities_for(first);
+        for entry in &entries[1..] {
+            let held = catalog.identities_for(entry);
+            offered.retain(|known| held.contains(known));
+        }
+        // With none to choose from, the way to make one is what opens.
+        if offered.is_empty() {
+            if entries.len() > 1 {
+                return None;
+            }
+            let place = Some(IdentityScope::Server(first.id.clone()));
+            return Some(Self::identity_form(language, catalog, None, place));
+        }
+        let mut options = Vec::new();
+        // The settings as they are come first: what the server does without
+        // an identity, with the account it would sign in as when one server is
+        // chosen.
+        let mut usual = language.text(Text::UsualSettings).to_owned();
+        if let [only] = entries {
+            let user =
+                crate::ssh::destination_as(&catalog.designation(only), "", "", Some(""), defaults)
+                    .ok()
+                    .and_then(|opening| opening.route.last().map(|hop| hop.user.clone()));
+            if let Some(user) = user {
+                usual = format!("{usual} ({})", crate::ssh::printable(&user));
+            }
+        }
+        options.push(usual);
+        options.extend(offered.into_iter().map(|known| known.identity.name));
+        let offered = options;
+        let used = catalog
+            .effective_as(first, None)
+            .ok()
+            .and_then(|applied| applied.identity)
+            .map(|known| known.identity.name);
+        // The default identity is what the server would open with: chosen at
+        // first, so that Return does what a double click does.
+        let chosen = used
+            .and_then(|name| offered.iter().skip(1).position(|offered| *offered == name))
+            .map_or(0, |rank| rank + 1);
+        let servers: Vec<String> = entries
+            .iter()
+            .map(|entry| catalog.designation(entry))
+            .collect();
+        let form = Form::OpenAs {
+            servers: servers.clone(),
+        };
+        let mut dialog = Self::form(language.text(Text::OpenAsButton), form).choosing(
+            language.text(Text::IdentityLabel),
+            Key::Identity,
+            offered,
+            chosen,
+        );
+        dialog.body.extend(shortened(
+            servers.iter().map(|s| crate::ssh::printable(s)).collect(),
+        ));
+        dialog.set_buttons(
+            language,
+            &[(Text::Connect, Role::Accept), (Text::Cancel, Role::Cancel)],
+        );
+        dialog.refresh();
+        Some(dialog)
+    }
+
+    /// The identity a form just made or changed.
+    pub fn identity_added(&self) -> Option<&str> {
+        self.outcome.identity_added.as_deref()
+    }
+
+    /// The servers and the identity an [`Form::OpenAs`] form chose.
+    pub fn opening_as(&self) -> Option<(Vec<String>, String)> {
+        let Some(Form::OpenAs { servers }) = &self.form else {
+            return None;
+        };
+        let choice = self
+            .choices
+            .iter()
+            .find(|choice| choice.key == Key::Identity)?;
+        // The first is the settings as they are: no identity, whatever the
+        // default.
+        let name = match choice.chosen {
+            0 => String::new(),
+            at => choice.options.get(at)?.clone(),
+        };
+        Some((servers.clone(), name))
+    }
+
+    /// The identities, to be selected and changed. Each row stands for the
+    /// identity of that rank in [`Catalog::all_identities`], counted from one.
+    pub(crate) fn identities_form(language: Language, catalog: &Catalog) -> Self {
+        Self::identities_seen_form(language, catalog, None)
+    }
+
+    /// The identities as seen from a server or a folder: what is available
+    /// there, what the folder defines first, and only that can be changed.
+    pub(crate) fn identities_seen_form(
+        language: Language,
+        catalog: &Catalog,
+        seen: Option<Seen>,
+    ) -> Self {
+        let shown: Vec<(Known, bool)> = match &seen {
+            None => catalog
+                .all_identities()
+                .into_iter()
+                .map(|known| (known, true))
+                .collect(),
+            Some(Seen::Server(id)) => catalog.entry(id).map_or_else(Vec::new, |entry| {
+                // What the server defines itself is changed from here.
+                catalog
+                    .identities_for(entry)
+                    .into_iter()
+                    .map(|known| {
+                        let own = known.scope == IdentityScope::Server(id.clone());
+                        (known, own)
+                    })
+                    .collect()
+            }),
+            Some(Seen::Folder(folder)) => catalog
+                .identities_in(*folder)
+                .into_iter()
+                .map(|known| {
+                    let own = known.scope == IdentityScope::Folder(*folder);
+                    (known, own)
+                })
+                .collect(),
+        };
+        let mut dialog = Self::form(
+            language.text(Text::IdentitiesButton),
+            Form::Identities {
+                shown: shown.clone(),
+            },
+        );
+        dialog.identities_seen = seen.clone();
+        dialog
+            .body
+            .push(language.text(Text::IdentitiesExplanation).to_owned());
+        if seen.is_some() {
+            dialog
+                .body
+                .push(language.text(Text::IdentitiesSeenHint).to_owned());
+        }
+        let known: Vec<Known> = shown.into_iter().map(|(known, _)| known).collect();
+        if known.is_empty() {
+            dialog
+                .body
+                .push(language.text(Text::NoIdentitiesYet).to_owned());
+            dialog.set_buttons(
+                language,
+                &[
+                    (Text::AddIdentity, Role::AddRule),
+                    (Text::Close, Role::Cancel),
+                ],
+            );
+            return dialog;
+        }
+        let headings = [
+            Text::NameLabel,
+            Text::AccountLabel,
+            Text::DefinedForLabel,
+            Text::SingleUseLabel,
+        ]
+        .map(|heading| language.text(heading).to_owned())
+        .to_vec();
+        let rows = known
+            .iter()
+            .zip(1u64..)
+            .map(|(known, id)| {
+                let place = match &known.scope {
+                    IdentityScope::Global => language.text(Text::WholeOrganisation).to_owned(),
+                    IdentityScope::Folder(folder) => crate::ssh::printable(&catalog.path(*folder)),
+                    IdentityScope::Server(id) => server_scope(language, catalog, id),
+                };
+                let single = if known.identity.single_use {
+                    language.yes_or_no(true).to_owned()
+                } else {
+                    String::new()
+                };
+                let cells = vec![
+                    crate::ssh::printable(&known.identity.name),
+                    crate::ssh::printable(known.identity.user.as_deref().unwrap_or_default()),
+                    place,
+                    single,
+                ];
+                (id, cells)
+            })
+            .collect();
+        dialog.table = Some(Table::new(language, headings, rows));
+        dialog.offer_rows();
+        dialog
+    }
+
+    /// An identity, new or `editing` one.
+    pub(crate) fn identity_form(
+        language: Language,
+        catalog: &Catalog,
+        editing: Option<&Known>,
+        suggested: Option<IdentityScope>,
+    ) -> Self {
+        let (mut ids, mut names) = folders(language, catalog, false, None);
+        // The top is the whole organisation, which comes first and by itself.
+        ids.remove(0);
+        names.remove(0);
+        let mut scopes = vec![IdentityScope::Global];
+        scopes.extend(ids.into_iter().map(IdentityScope::Folder));
+        let mut places = vec![language.text(Text::WholeOrganisation).to_owned()];
+        places.extend(names);
+        // A server may keep one for itself alone: the first choice, then.
+        let wanted = editing.map(|known| known.scope.clone()).or(suggested);
+        if let Some(IdentityScope::Server(id)) = &wanted {
+            scopes.insert(0, IdentityScope::Server(id.clone()));
+            places.insert(0, server_scope(language, catalog, id));
+        }
+        let scope = wanted
+            .and_then(|wanted| scopes.iter().position(|held| *held == wanted))
+            .unwrap_or(0);
+        let own = editing.map(|known| &known.identity);
+        let inherit = language.text(Text::Inherited).to_owned();
+        let options = |texts: Vec<String>| {
+            let mut options = vec![inherit.clone()];
+            options.extend(texts);
+            options
+        };
+        let orders = ORDERS.iter().map(|order| language.order(order)).collect();
+        let colours = COLOURS
+            .iter()
+            .map(|&colour| language.colour(Some(colour)).to_owned())
+            .collect();
+        let key_file = match own.and_then(|own| own.key_file.as_deref()) {
+            None => String::new(),
+            Some("") => NONE.to_owned(),
+            Some(file) => file.to_owned(),
+        };
+        let form = Form::Identity {
+            editing: editing.map(|known| (known.scope.clone(), known.identity.name.clone())),
+            scopes,
+        };
+        let title = match editing {
+            Some(_) => Text::EditIdentity,
+            None => Text::AddIdentity,
+        };
+        let name = own.map_or("", |own| own.name.as_str());
+        let held_in = places.get(scope).cloned().unwrap_or_default();
+        let user = own.and_then(|own| own.user.as_deref()).unwrap_or_default();
+        let dialog = Self::form(language.text(title), form)
+            .asking(language, Text::NameLabel, Key::Name, name)
+            .asking(language, Text::AccountLabel, Key::User, user)
+            .asking(language, Text::KeyFileLabel, Key::File, &key_file)
+            .asking_password(language, Text::IdentityPasswordHint)
+            .choosing(
+                language.text(Text::SignInOrder),
+                Key::Methods,
+                options(orders),
+                rank(
+                    &ORDERS.map(<[MethodGroup]>::to_vec),
+                    own.and_then(|own| own.methods.as_ref()),
+                ),
+            )
+            .choosing(
+                language.text(Text::ColourLabel),
+                Key::Colour,
+                options(colours),
+                rank(&COLOURS, own.and_then(|own| own.colour.as_ref())),
+            )
+            .choosing(
+                language.text(Text::SingleUseLabel),
+                Key::SingleUse,
+                [false, true]
+                    .map(|single| language.yes_or_no(single).to_owned())
+                    .to_vec(),
+                usize::from(own.is_some_and(|own| own.single_use)),
+            )
+            .with_choice_hint(language.text(Text::SingleUseHint));
+        // An identity belongs to the place it was made for: it is chosen once.
+        let mut dialog = match editing {
+            None => dialog.choosing(
+                language.text(Text::DefinedForLabel),
+                Key::Folder,
+                places,
+                scope,
+            ),
+            Some(_) => {
+                let mut dialog = dialog;
+                dialog.body.push(format!(
+                    "{} : {held_in}",
+                    language.text(Text::DefinedForLabel)
+                ));
+                dialog
+            }
+        };
+        dialog = dialog.saving(language);
+        dialog.kept_place = editing.map(|known| identity_place(known.identity.id));
+        dialog.refresh();
+        dialog
+    }
+
     /// The rules giving tags, to be selected and changed.
     pub(crate) fn tag_rules_form(language: Language, catalog: &Catalog) -> Self {
         let mut dialog = Self::form(language.text(Text::TagRulesButton), Form::TagRules);
@@ -1352,11 +1791,26 @@ impl Dialog {
             Target::Button(rank) => self.buttons.get(rank).map(|button| button.role),
             _ => None,
         };
-        let mut buttons = vec![(Text::AddRule, Role::AddRule)];
-        if selected == 1 {
+        let adding = if matches!(self.form, Some(Form::Identities { .. })) {
+            Text::AddIdentity
+        } else {
+            Text::AddRule
+        };
+        let mut buttons = vec![(adding, Role::AddRule)];
+        // What is only seen from here is changed where it is defined.
+        let changeable = match &self.form {
+            Some(Form::Identities { shown }) => table.acted_on().iter().all(|rank| {
+                usize::try_from(rank.saturating_sub(1))
+                    .ok()
+                    .and_then(|at| shown.get(at))
+                    .is_some_and(|(_, own)| *own)
+            }),
+            _ => true,
+        };
+        if selected == 1 && changeable {
             buttons.push((Text::EditButton, Role::EditRule));
         }
-        if selected > 0 {
+        if selected > 0 && changeable {
             buttons.push((Text::DeleteButton, Role::RemoveRule));
             // Every rule giving tags applies: their order says nothing.
             if matches!(self.form, Some(Form::Rules)) {
@@ -1379,9 +1833,13 @@ impl Dialog {
 
     /// Draws the list of rules anew, keeping what is selected.
     pub fn refresh_rules(&mut self, language: Language, catalog: &Catalog) {
-        let draw: fn(Language, &Catalog) -> Self = match self.form {
-            Some(Form::Rules) => Self::rules_form,
-            Some(Form::TagRules) => Self::tag_rules_form,
+        let seen = self.identities_seen.clone();
+        let draw: Redraw = match self.form {
+            Some(Form::Rules) => Box::new(Self::rules_form),
+            Some(Form::TagRules) => Box::new(Self::tag_rules_form),
+            Some(Form::Identities { .. }) => Box::new(move |language, catalog| {
+                Self::identities_seen_form(language, catalog, seen.clone())
+            }),
             _ => return,
         };
         let focused = match self.target() {
@@ -1403,10 +1861,81 @@ impl Dialog {
     /// Draws the list of rules anew once a dialog opened over it is closed, and
     /// says what that one did.
     pub fn resume(&mut self, closed: &Self, language: Language, catalog: &Catalog) {
-        if matches!(self.form, Some(Form::Rules | Form::TagRules)) {
+        if matches!(self.form, Some(Form::Server { .. } | Form::Folder { .. })) {
+            self.renew_identities(language, catalog);
+            return;
+        }
+        if matches!(
+            self.form,
+            Some(Form::Rules | Form::TagRules | Form::Identities { .. })
+        ) {
             self.refresh_rules(language, catalog);
             self.preview.clone_from(&closed.outcome.said);
         }
+    }
+
+    /// Draws the identities anew once the window of the identities is closed:
+    /// those that were made or deleted there, the one chosen kept if it is still
+    /// there.
+    fn renew_identities(&mut self, language: Language, catalog: &Catalog) {
+        let available = match self.identities_seen_from() {
+            Some(Seen::Server(id)) => catalog
+                .entry(&id)
+                .map_or_else(Vec::new, |entry| catalog.identities_for(entry)),
+            Some(Seen::Folder(folder)) => catalog.identities_in(folder),
+            None => catalog.identities_in(FolderId::ROOT),
+        };
+        let mut names: Vec<String> = available
+            .into_iter()
+            .map(|known| known.identity.name)
+            .collect();
+        names.sort_by_cached_key(|name| name.to_lowercase());
+        let mut options = vec![language.text(Text::Inherited).to_owned()];
+        options.extend(names.iter().cloned());
+        let current = self
+            .choices
+            .iter()
+            .find(|choice| choice.key == Key::Identity)
+            .map(|choice| choice.chosen_text().to_lowercase());
+        let chosen = current
+            .and_then(|current| names.iter().position(|name| name.to_lowercase() == current))
+            .map_or(0, |rank| rank + 1);
+        for choice in self.choices.iter_mut().filter(|c| c.key == Key::Identity) {
+            choice.renew(options.clone(), chosen);
+        }
+        self.error = None;
+    }
+
+    /// What the identities are seen from, in the form of a server or of a
+    /// folder.
+    fn identities_seen_from(&self) -> Option<Seen> {
+        let chosen = |folders: &[FolderId]| {
+            self.chosen(Key::Folder)
+                .and_then(|rank| folders.get(rank).copied())
+        };
+        match self.form.as_ref()? {
+            Form::Server { id: Some(id), .. } => Some(Seen::Server(id.clone())),
+            Form::Server { folders, .. } => chosen(folders).map(Seen::Folder),
+            Form::Folder {
+                id: Some(id),
+                folders: _,
+            } if *id != FolderId::UNSORTED => Some(Seen::Folder(*id)),
+            Form::Folder { folders, .. } => chosen(folders).map(Seen::Folder),
+            _ => None,
+        }
+    }
+
+    /// Adds the button that opens the identities from the form of a server or
+    /// of a folder.
+    fn with_identities_button(self, language: Language) -> Self {
+        self.buttons(
+            language,
+            &[
+                (Text::Save, Role::Accept),
+                (Text::Cancel, Role::Cancel),
+                (Text::IdentitiesButton, Role::ManageIdentities),
+            ],
+        )
     }
 
     /// What is left to ask once a form was applied: whether the servers filed
@@ -1470,6 +1999,19 @@ impl Dialog {
     /// none.
     pub fn opens(&self, role: Role, language: Language, catalog: &Catalog) -> Option<Self> {
         let selected = self.table.as_ref().map_or_else(Vec::new, Table::acted_on);
+        if let Some(Form::Identities { shown }) = &self.form {
+            let suggested = self
+                .identities_seen
+                .as_ref()
+                .and_then(|seen| seen.scope(catalog));
+            return opens_identity(role, &selected, shown, suggested, language, catalog);
+        }
+        if matches!(self.form, Some(Form::Server { .. } | Form::Folder { .. })) {
+            return (role == Role::ManageIdentities).then(|| {
+                let seen = self.identities_seen_from();
+                Self::identities_seen_form(language, catalog, seen)
+            });
+        }
         if matches!(self.form, Some(Form::TagRules)) {
             return opens_tag_rule(role, selected, language, catalog);
         }
@@ -1792,11 +2334,12 @@ impl Dialog {
             | OrganisationError::NameTaken(_)
             | OrganisationError::BadAddress(_)
             | OrganisationError::BadTag(_) => Some(Page::General),
-            OrganisationError::BadAccount(_)
-            | OrganisationError::BadPort
+            OrganisationError::BadPort
             | OrganisationError::BadJump(_)
             | OrganisationError::BadProxy(_) => Some(Page::Connection),
-            OrganisationError::BadKeyFile | OrganisationError::NoMethod => Some(Page::Access),
+            OrganisationError::BadAccount(_)
+            | OrganisationError::BadKeyFile
+            | OrganisationError::NoMethod => Some(Page::Access),
             OrganisationError::BadScript | OrganisationError::BadVariables => Some(Page::Session),
             _ => None,
         };
@@ -1835,13 +2378,6 @@ impl Dialog {
                     .collect::<Result<Vec<_>, String>>()
             })
             .transpose()?;
-        let key_file = typed(Key::File).map(|file| {
-            if file.eq_ignore_ascii_case(NONE) {
-                String::new()
-            } else {
-                file.to_owned()
-            }
-        });
         let proxy = typed(Key::Proxy).map(|proxy| {
             if proxy.eq_ignore_ascii_case(NONE) {
                 String::new()
@@ -1865,15 +2401,11 @@ impl Dialog {
             .typed_variables()
             .map_err(|()| wrong(OrganisationError::BadVariables))?;
         let at = |key| self.chosen(key).and_then(|rank| rank.checked_sub(1));
+        let identity = self.identity_settings();
         Ok(ServerSettings {
             env,
-            user: typed(Key::User).map(str::to_owned),
             port,
             jumps,
-            key_file,
-            methods: at(Key::Methods)
-                .and_then(|rank| ORDERS.get(rank))
-                .map(|order| order.to_vec()),
             delegation: at(Key::Delegation).and_then(|rank| DELEGATIONS.get(rank).copied()),
             colour: at(Key::Colour).and_then(|rank| COLOURS.get(rank).copied()),
             sensitive: at(Key::Sensitive).and_then(|rank| MARKS.get(rank).copied()),
@@ -1884,6 +2416,8 @@ impl Dialog {
             resume: at(Key::Resume).and_then(|rank| MARKS.get(rank).copied()),
             record: at(Key::Record).and_then(|rank| RECORDS.get(rank).copied()),
             proxy,
+            identity,
+            ..ServerSettings::default()
         })
     }
 
@@ -1897,10 +2431,18 @@ impl Dialog {
     ) -> bool {
         let mut changed = organisation.clone();
         let mut outcome = Outcome::default();
+        let before = organisation.identity_ids();
         match self.change(language, catalog, &mut changed, &mut outcome) {
             Ok(()) => {
+                // What an identity gone kept in the vault goes with it.
+                let after = changed.identity_ids();
+                let gone = before.into_iter().filter(|id| !after.contains(id));
                 *organisation = changed;
                 outcome.erased = self.erasing.clone();
+                outcome.erased.extend(gone.map(|id| SecretId::Inventory {
+                    place: identity_place(id),
+                    account: String::new(),
+                }));
                 self.outcome = outcome;
                 self.error = None;
                 true
@@ -2057,7 +2599,88 @@ impl Dialog {
                 .map_err(wrong),
             Form::DeleteView { id } => organisation.remove_view(*id).map_err(wrong),
             // Closing the rules changes nothing.
-            Form::Rules | Form::TagRules => Ok(()),
+            Form::Rules | Form::TagRules | Form::Identities { .. } | Form::OpenAs { .. } => Ok(()),
+            Form::Identity { editing, scopes } => {
+                let typed = |key| self.typed(key).filter(|text| !text.is_empty());
+                let at = |key| self.chosen(key).and_then(|rank| rank.checked_sub(1));
+                let key_file = match typed(Key::File) {
+                    None => None,
+                    Some(text) if text.eq_ignore_ascii_case(NONE) => Some(String::new()),
+                    Some(text) => Some(text.to_owned()),
+                };
+                let identity_name = self.typed(Key::Name).unwrap_or_default().to_owned();
+                let identity = Identity {
+                    id: 0,
+                    name: identity_name.clone(),
+                    user: typed(Key::User).map(str::to_owned),
+                    methods: at(Key::Methods)
+                        .and_then(|rank| ORDERS.get(rank))
+                        .map(|order| order.to_vec()),
+                    key_file,
+                    colour: at(Key::Colour).and_then(|rank| COLOURS.get(rank).copied()),
+                    single_use: self.chosen(Key::SingleUse) == Some(1),
+                };
+                // Where it was made, once and for all.
+                let scope = match editing {
+                    Some((from, _)) => from.clone(),
+                    None => self
+                        .chosen(Key::Folder)
+                        .and_then(|rank| scopes.get(rank).cloned())
+                        .unwrap_or(IdentityScope::Global),
+                };
+                // Nothing changes unless all of it goes through.
+                let mut changed = organisation.clone();
+                match editing {
+                    Some((_, name)) => match &scope {
+                        IdentityScope::Global => changed.replace_identity(name, identity),
+                        IdentityScope::Folder(folder) => {
+                            changed.replace_folder_identity(*folder, name, identity)
+                        }
+                        IdentityScope::Server(server) => {
+                            changed.replace_server_identity(server, name, identity)
+                        }
+                    },
+                    None => match &scope {
+                        IdentityScope::Global => changed.add_identity(identity),
+                        IdentityScope::Folder(folder) => {
+                            changed.add_folder_identity(*folder, identity)
+                        }
+                        IdentityScope::Server(server) => {
+                            changed.add_server_identity(server, identity)
+                        }
+                    },
+                }
+                .map_err(wrong)?;
+                if self.holds_password() {
+                    // The password needs an account to be sent for, which the
+                    // identity names; the vault keeps it by the identity alone.
+                    self.secret_account(language)?;
+                    let id = changed
+                        .identity_id_in(&scope, &identity_name)
+                        .ok_or_else(|| wrong(OrganisationError::NoSuchIdentity))?;
+                    outcome.keeps = Some((identity_place(id), String::new()));
+                }
+                *organisation = changed;
+                outcome.identity_added = Some(identity_name);
+                Ok(())
+            }
+            Form::DeleteIdentities { which } => {
+                let mut changed = organisation.clone();
+                for (scope, name) in which {
+                    match scope {
+                        IdentityScope::Global => changed.remove_identity(name),
+                        IdentityScope::Folder(folder) => {
+                            changed.remove_folder_identity(*folder, name)
+                        }
+                        IdentityScope::Server(server) => {
+                            changed.remove_server_identity(server, name)
+                        }
+                    }
+                    .map_err(wrong)?;
+                }
+                *organisation = changed;
+                Ok(())
+            }
             Form::TagRule { editing, .. } => {
                 let criterion = self
                     .criterion()
@@ -2178,6 +2801,62 @@ fn grouped(
     (groups, counted, ticked)
 }
 
+/// How the list names the place of an identity a server keeps for itself.
+fn server_scope(language: Language, catalog: &Catalog, id: &ServerId) -> String {
+    let name = catalog
+        .entry(id)
+        .map_or_else(|| "?".to_owned(), |entry| entry.name.clone());
+    format!(
+        "{} {}",
+        language.text(Text::ServerScope),
+        crate::ssh::printable(&name)
+    )
+}
+
+/// The dialog a button opens over the list of the identities.
+fn opens_identity(
+    role: Role,
+    selected: &[u64],
+    shown: &[(Known, bool)],
+    suggested: Option<IdentityScope>,
+    language: Language,
+    catalog: &Catalog,
+) -> Option<Dialog> {
+    // A row is the identity of its rank, counted from one, and is changed only
+    // where it can be.
+    let held = |id: &u64| {
+        shown
+            .get(usize::try_from(id.checked_sub(1)?).ok()?)
+            .filter(|(_, own)| *own)
+            .map(|(known, _)| known)
+    };
+    match (role, selected) {
+        (Role::AddRule, _) => Some(Dialog::identity_form(language, catalog, None, suggested)),
+        (Role::EditRule, [only]) => {
+            let one = held(only)?;
+            Some(Dialog::identity_form(language, catalog, Some(one), None))
+        }
+        (Role::RemoveRule, [_, ..]) => {
+            let chosen: Vec<&Known> = selected.iter().filter_map(held).collect();
+            let lines: Vec<String> = chosen
+                .iter()
+                .map(|known| crate::ssh::printable(&known.identity.name))
+                .collect();
+            let which = chosen
+                .iter()
+                .map(|known| (known.scope.clone(), known.identity.name.clone()))
+                .collect();
+            let form = Form::DeleteIdentities { which };
+            let mut dialog = Dialog::form(language.text(Text::DeleteButton), form)
+                .saying(language.text(Text::DeleteIdentities).to_owned())
+                .confirming(language);
+            dialog.body.extend(shortened(lines));
+            Some(dialog)
+        }
+        _ => None,
+    }
+}
+
 /// The dialog a button opens over the list of the rules giving tags.
 fn opens_tag_rule(
     role: Role,
@@ -2272,5 +2951,6 @@ fn new_entry(folder: FolderId) -> Entry {
         aliases: Vec::new(),
         access: None,
         settings: ServerSettings::default(),
+        identities: Vec::new(),
     }
 }

@@ -72,18 +72,24 @@ comes from beside it; *Inherit* gives up a value set there. Return saves from an
 tab, and a refused value opens its tab. Left and Right change tab when the tab
 names have the keyboard.
 
+*Connection* says where to connect: the port, the jump hosts and the proxy.
+*Access* says as whom and how: the default identity (with its *Identities…*
+button), and what is lent (ticket, agent), and whether a sudo password is filled.
+The account, the key and the password are those of an
+[identity](#identities); a server or a folder holds none of its own.
+
 Each is inherited on its own:
 
-- account, port, jump hosts (*Go through*: the servers the connection passes
-  by to reach this one), key file, typed or picked with *Choose…*;
-- order of the sign-in methods, ticket delegation,
+- port, jump hosts (*Go through*: the servers the connection passes by to reach
+  this one), the proxy;
+- the default identity, ticket delegation,
   [agent forwarding](connecting.md#agent-forwarding);
 - warning colour, [sensitive](terminals.md#synchronized-input) mark.
 
 **Priority:** what you type, then the server, its folder, the folders above,
 `~/.ssh/config`, then the usual value.
 
-- `none` as jump hosts goes directly; `none` as key file offers none.
+- `none` as jump hosts goes directly.
 - A method the SSH configuration disables stays disabled.
 - Inherited delegation reaches the destination only.
 - A jump host set on a folder does not apply to that jump host itself.
@@ -98,6 +104,85 @@ a linked one.
 **Warning colour.** It shows on the tab, in a band above the terminal and in the
 list, with the folder name, however the server was opened. A tab with several
 panes shows one chip per colour, and each coloured pane its own band.
+
+## Identities
+
+An identity is a way of signing in to a server, with a name: an account, a
+password, a key file, the order of the sign-in methods. It is the only place
+where they are set: a server or a folder holds none of its own, it names the
+identity it opens with. Make them in *Identities…* on the home page, or from the
+form of a server or of a folder with its *Identities…* button, where *Add*,
+*Edit* and *Delete* work on what is available. One made from a server is defined
+for that server alone, unless you choose its folder or the whole organisation in
+*Defined for*; one made from a folder is defined for that folder. Choose it as the
+default afterwards.
+
+The window of an identity is one page: its name, where it is defined, the
+account, the password, the key file, the sign-in order, the warning colour and
+whether it is single use.
+
+- **Password.** Type it with the identity, it goes into the vault, never into a
+  file: it is sent, for the account of the identity, to every server opened with
+  it, before the passwords kept for a server or a folder, and only when that
+  account is the one used. Empty changes nothing. The vault lists it under
+  *Identities*. A key file is named in the same form; its passphrase is asked
+  once, then kept as usual. Renaming an identity or changing its account loses
+  nothing; deleting it, or the folder that defines it, erases its password too,
+  and asks you to open the vault first when it is closed.
+- **Where it is defined.** For the whole organisation, for one folder and what it
+  holds, or for one server alone, each hiding the identity of the same name
+  defined above it. A name is unique where it is defined, whatever its case. An
+  identity of a server follows it when it moves and goes with it when it is
+  deleted, password included; it is listed with the name of the server.
+- **Default.** *Default identity*, on the *Access* tab of a server or a folder, is
+  inherited like the other settings. A server opens with it unless you choose
+  another. Without one, the account is the usual one: the `User` of `~/.ssh/config`,
+  that of the realm for a discovered server, or your own.
+- **What it sets.** The account, the order of the methods and the key file; what
+  it leaves empty follows the usual priority. An account typed in the destination
+  (`bob@web`) still wins.
+- **And `~/.ssh/config`.** An identity ranks above it: its account and its key
+  file replace the `User` and the `IdentityFile` of the matching `Host`. What it
+  leaves empty falls through to the file, so an identity without an account
+  signs in with the `User` of `~/.ssh/config`. The file stays the source for
+  anything the identity does not set (port, `ProxyJump`…). To open with the file
+  as it is, choose *Usual settings* in *Connect with…*.
+- **What a list shows.** *Identities…* in the window of a server or a folder
+  lists only what is available there, those of the folder first. Those another
+  folder defines are changed from that folder.
+- **Where it belongs.** An identity belongs to the place it was made for, the
+  whole organisation, one folder or one server, and cannot be moved: make another one where
+  you want it.
+- **Single use.** Never the default: it opens a server only when you choose it,
+  which suits an account of last resort.
+- **Warning colour.** An identity may carry one, which replaces that of the
+  server, with its name in the band; *None* takes the warning away.
+- **Connecting with another one.** *Connect with…* on the home page, in the menu
+  of a right click on a server, and in the palette (⌘K, the server then the
+  identity), open a server in a new tab with another identity. The first choice
+  is always *Usual settings*, with the account they sign in as (the `User` of
+  `~/.ssh/config` counts there): it opens the server with no identity, whatever
+  the default. With several servers ticked, it offers the identities they all
+  have, the same one for each (those of their common folder, for instance), and
+  opens each in a tab of its own. Where there is none yet, it leads to making
+  one. The tab names it, and a copy or a reconnection keeps it. A recent
+  destination never remembers it. An identity is never tried for you after a
+  failure.
+- A default that is gone or is single use does not serve: the server opens as if
+  it had none, and the terminal says so.
+- A [Kerberos ticket](connecting.md#kerberos) does not follow the account of an
+  identity: the ticket is the one you hold, and the server decides which accounts
+  it may open.
+- **Older files.** An account, a key or an order of methods that an earlier
+  version kept on a folder becomes an identity of that folder, and one kept on a
+  server an identity of that server, named after the account and opened with by
+  default; where an identity as good is already available there, it is named
+  instead. A password kept in the vault for them is still sent.
+  Importing a server file or an SSH configuration does the same.
+- Identities are yours: neither they nor the names of those a place opens with go
+  into a file written by *Import/Export…*, so that file carries no account for a
+  server, and a file read never brings any in. They follow your own computers by
+  [synchronization](settings.md#where-files-are).
 
 ### Optional behaviours
 
@@ -199,8 +284,9 @@ same folder) are unchanged. No secret is read.
 
 - `~/.ssh/config`: servers stay **linked** and are read from it at each
   connection. The macOS file chooser shows hidden folders with ⇧⌘.
-- Any other file: servers are **copied** (address, account, port, jump hosts,
-  first key file, sign-in methods, refused delegation, agent forwarding).
+- Any other file: servers are **copied** (address, port, jump hosts, refused
+  delegation, agent forwarding). Their account, first key file and sign-in
+  methods become an [identity](#identities) of that server, its default.
 
 **CSV file**: UTF-8, separated by `,` or `;`, first line naming the columns in any
 order. Only `name` is required; it is the address if none is given. At most 4 MiB
@@ -213,7 +299,8 @@ gateway,192.0.2.10,,,Production,,,~/.ssh/id_ed25519
 ```
 
 `folder` is a path under the chosen folder; `tags` are separated by `|`,
-`jump_hosts` by `,` (between quotes if the file is separated by `,`).
+`jump_hosts` by `,` (between quotes if the file is separated by `,`). `account`
+and `key_file` make an identity of that server.
 
 ## Discovered servers
 

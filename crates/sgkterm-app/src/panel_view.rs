@@ -698,7 +698,7 @@ impl PanelView {
                 Some(VaultGroup::Folders) => Icon::Folder,
                 Some(VaultGroup::Sudo) => Icon::Terminal,
                 Some(VaultGroup::Keys) => Icon::File,
-                Some(VaultGroup::Kerberos) => Icon::Info,
+                Some(VaultGroup::Kerberos | VaultGroup::Identities) => Icon::Info,
                 Some(VaultGroup::Servers) | None => Icon::Server,
             };
             let chosen = selected == Some(rank);
