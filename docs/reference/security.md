@@ -47,8 +47,10 @@ servers and account names that have one, never a password. It is rewritten when
 the vault is opened or changed, and is not synchronized: after a vault is
 received, the window says nothing until it is opened.
 
-**Locking.** It never opens without your master password or your finger. It locks before the computer sleeps and
-after 15 minutes without activity. While a secret is typed in a dialog, macOS
+**Locking.** It never opens without your master password or your finger. It locks before the computer sleeps and,
+by default, after 15 minutes without activity; that time is a
+[setting](settings.md) and can be turned off, in which case it stays open until
+you lock it, quit, or the computer sleeps. While a secret is typed in a dialog, macOS
 secure input keeps other programs from reading the keyboard.
 
 **Master password**

@@ -760,7 +760,7 @@ const SLEEP: Duration = Duration::from_secs(60);
 /// the computer has slept.
 #[derive(Debug, Clone, Copy)]
 pub struct AutoLock {
-    idle: Duration,
+    idle: Option<Duration>,
     active: Instant,
     looked: (Instant, SystemTime),
 }
@@ -769,10 +769,16 @@ impl AutoLock {
     /// Locks after `idle` without activity, counted from `now`.
     pub fn new(idle: Duration, now: Instant, wall: SystemTime) -> Self {
         Self {
-            idle,
+            idle: Some(idle),
             active: now,
             looked: (now, wall),
         }
+    }
+
+    /// Changes the time without activity after which to lock; none for never.
+    /// The computer sleeping locks whatever it is.
+    pub fn set_idle(&mut self, idle: Option<Duration>) {
+        self.idle = idle;
     }
 
     /// Notes that the user did something.
@@ -787,6 +793,9 @@ impl AutoLock {
         let passed = wall.duration_since(then_wall).unwrap_or_default();
         // The monotonic clock may stop while the computer sleeps.
         let slept = passed.saturating_sub(counted) > SLEEP;
-        slept || now.saturating_duration_since(self.active) >= self.idle
+        slept
+            || self
+                .idle
+                .is_some_and(|idle| now.saturating_duration_since(self.active) >= idle)
     }
 }

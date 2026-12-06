@@ -21,6 +21,10 @@ use crate::{
 const MAXIMUM_HISTORY: usize = 100_000;
 /// The longest wait before a command is told of, in seconds: a day.
 const LONGEST_NOTICE: u64 = 86_400;
+/// The longest time without activity before the vault locks, in minutes: a day.
+const LONGEST_LOCK: u64 = 1_440;
+/// The usual time without activity before the vault locks, in minutes.
+const USUAL_LOCK: u64 = 15;
 
 /// The settings of the application.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -46,6 +50,10 @@ pub struct Settings {
     /// zsh shells it opens what makes them signal it. Only the file can say no,
     /// for shells that already do.
     pub shell_marks: bool,
+    /// The minutes without activity after which the vault locks by itself;
+    /// never when absent (`0` in the file). It locks before the computer sleeps
+    /// whatever this says.
+    pub lock_after: Option<u64>,
     /// Words coloured in the output of terminals.
     pub highlight: Vec<Pattern>,
 }
@@ -60,6 +68,7 @@ impl Default for Settings {
             kerberos_ca_file: None,
             notify_after: None,
             shell_marks: true,
+            lock_after: Some(USUAL_LOCK),
             highlight: Vec::new(),
         }
     }
@@ -134,6 +143,11 @@ impl Settings {
         settings.notify_after = settings
             .notify_after
             .map(|seconds| seconds.clamp(1, LONGEST_NOTICE));
+        // Zero says never.
+        settings.lock_after = settings
+            .lock_after
+            .filter(|&minutes| minutes > 0)
+            .map(|minutes| minutes.min(LONGEST_LOCK));
         Ok(settings)
     }
 
@@ -179,6 +193,13 @@ impl Settings {
                 .notify_after
                 .map(|seconds| seconds.clamp(1, LONGEST_NOTICE) as i64);
             set(&mut file, "notify_after", seconds);
+        }
+        if self.lock_after != before.lock_after {
+            // Never is written, as an absent key says the usual time.
+            let minutes = self
+                .lock_after
+                .map_or(0, |minutes| minutes.clamp(1, LONGEST_LOCK));
+            set(&mut file, "lock_after", Some(minutes as i64));
         }
         if self.shell_marks != before.shell_marks {
             set(&mut file, "shell_marks", Some(self.shell_marks));

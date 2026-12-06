@@ -56,8 +56,8 @@ commands or jump hosts from the file only if you tick them.
 
 - **Ticket:** press ⇧⌘K / Ctrl+Shift+K to see it or get one.
 - **Vault:** it keeps passwords, encrypted. It opens when you ask, or proposes to
-  when a connection needs a secret, and locks on sleep or after 15 minutes
-  without activity.
+  when a connection needs a secret, and locks on sleep or, by default, after 15
+  minutes without activity (a setting, which can be turned off).
 - **For a folder or a server:** the *Access* tab of its window keeps a password
   for the account of the *Connection* tab.
 - **Add a password by hand:** *Security* → *Vault…* → *Add a password…*.

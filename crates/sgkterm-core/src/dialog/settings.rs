@@ -45,6 +45,7 @@ impl Dialog {
             .field(label(Text::HistoryField), false)
             .field(label(Text::NotifyField), false)
             .field(label(Text::AuthorityField), false)
+            .field(label(Text::LockField), false)
             .buttons(
                 language,
                 &[
@@ -61,6 +62,9 @@ impl Dialog {
         let authority = authority.map(|file| file.display().to_string());
         dialog.write_field(2, authority.as_deref().unwrap_or_default());
         dialog.fields[2].picks_file = true;
+        let lock = settings.lock_after.map(|minutes| minutes.to_string());
+        dialog.write_field(3, lock.as_deref().unwrap_or_default());
+        dialog.fields[3].hint = Some(label(Text::LockHint));
 
         let mut languages = vec![label(Text::SystemLanguage)];
         languages.extend(LANGUAGES.map(|(_, name)| name.to_owned()));
@@ -109,12 +113,19 @@ impl Dialog {
                 .get(rank)
                 .map_or_else(String::new, |field| field.input.text().trim().to_owned())
         };
-        let (history, after, authority) = (typed(0), typed(1), typed(2));
+        let (history, after, authority, lock) = (typed(0), typed(1), typed(2), typed(3));
         let after = match after.as_str() {
             "" => Some(None),
             text => text.parse().ok().filter(|&seconds| seconds > 0).map(Some),
         };
-        let (Ok(history_lines), Some(notify_after)) = (history.parse(), after) else {
+        // Empty is never.
+        let lock = match lock.as_str() {
+            "" => Some(None),
+            text => text.parse().ok().filter(|&minutes| minutes > 0).map(Some),
+        };
+        let (Ok(history_lines), Some(notify_after), Some(lock_after)) =
+            (history.parse(), after, lock)
+        else {
             self.error = Some(language.text(Text::NotANumber).to_owned());
             return None;
         };
@@ -140,6 +151,7 @@ impl Dialog {
                 .map(PathBuf::from),
             notify_after,
             shell_marks: base.shell_marks,
+            lock_after,
             highlight: base.highlight.clone(),
         })
     }
