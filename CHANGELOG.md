@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.5.0](https://github.com/Socle/sgkterm/compare/v0.4.0...v0.5.0) (2026-12-06)
+
+
+### Features
+
+* named identities ([#28](https://github.com/Socle/sgkterm/issues/28)) ([a43d575](https://github.com/Socle/sgkterm/commit/a43d575ba37eb13bb8ba117bdaeecd5fb1fa7e78))
+* named identities, kept for the whole organisation, a folder or a ([a43d575](https://github.com/Socle/sgkterm/commit/a43d575ba37eb13bb8ba117bdaeecd5fb1fa7e78))
+* the time before the vault locks is a setting, and can be turned ([7ed7859](https://github.com/Socle/sgkterm/commit/7ed7859582778140ce3217e3edf045a7a7ce4480))
+* the time before the vault locks is a setting, and can be turned off ([#30](https://github.com/Socle/sgkterm/issues/30)) ([7ed7859](https://github.com/Socle/sgkterm/commit/7ed7859582778140ce3217e3edf045a7a7ce4480))
+
 ## [0.4.0](https://github.com/Socle/sgkterm/compare/v0.3.0...v0.4.0) (2026-12-05)
 
 
