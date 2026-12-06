@@ -95,6 +95,11 @@ fn handle(id: &'static str, cx: &mut Context<MainWindow>) -> Stateful<Div> {
 /// A square of the bar that answers to the mouse.
 pub(super) fn square(id: &'static str, theme: Theme) -> Stateful<Div> {
     let hover = appearance::colour(theme.selection);
+    bare(id).hover(|style| style.bg(hover))
+}
+
+/// A square of the bar that does not answer to the mouse.
+fn bare(id: &'static str) -> Stateful<Div> {
     div()
         .id(id)
         .flex()
@@ -105,7 +110,6 @@ pub(super) fn square(id: &'static str, theme: Theme) -> Stateful<Div> {
         .h(px(28.0))
         .min_w(px(28.0))
         .rounded_md()
-        .hover(|style| style.bg(hover))
 }
 
 impl MainWindow {
@@ -375,9 +379,7 @@ impl MainWindow {
             square(id, theme)
         } else {
             // Greyed: it answers to the pointer only to say why.
-            square(id, theme)
-                .opacity(0.4)
-                .hover(|style| style.bg(gpui::transparent_black()))
+            bare(id).opacity(0.4)
         };
         square
             .when(open, |square| {
