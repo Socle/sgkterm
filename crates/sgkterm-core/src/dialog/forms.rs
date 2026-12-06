@@ -321,6 +321,9 @@ pub(super) struct Outcome {
     changed: Option<(u64, usize)>,
     /// The identity just made, with where it is defined.
     identity_added: Option<String>,
+    /// The identities renamed, from the old name to the new one, which a form
+    /// open underneath follows.
+    renamed: Vec<(String, String)>,
 }
 
 /// How a list is drawn anew.
@@ -1944,14 +1947,19 @@ impl Dialog {
     /// says what that one did.
     pub fn resume(&mut self, closed: &Self, language: Language, catalog: &Catalog) {
         if matches!(self.form, Some(Form::Server { .. } | Form::Folder { .. })) {
-            self.renew_identities(language, catalog);
+            self.renew_identities(language, catalog, &closed.outcome.renamed);
             return;
         }
         if matches!(
             self.form,
             Some(Form::Rules | Form::TagRules | Form::Identities { .. })
         ) {
+            // What was renamed is passed on to the form underneath, through the
+            // list being drawn anew.
+            let mut renamed = std::mem::take(&mut self.outcome.renamed);
+            renamed.extend(closed.outcome.renamed.iter().cloned());
             self.refresh_rules(language, catalog);
+            self.outcome.renamed = renamed;
             self.preview.clone_from(&closed.outcome.said);
         }
     }
@@ -1959,7 +1967,12 @@ impl Dialog {
     /// Draws the identities anew once the window of the identities is closed:
     /// those that were made or deleted there, the one chosen kept if it is still
     /// there.
-    fn renew_identities(&mut self, language: Language, catalog: &Catalog) {
+    fn renew_identities(
+        &mut self,
+        language: Language,
+        catalog: &Catalog,
+        renamed: &[(String, String)],
+    ) {
         let available = match self.identities_seen_from() {
             Some(Seen::Server(id)) => catalog
                 .entry(&id)
@@ -1979,6 +1992,15 @@ impl Dialog {
             .iter()
             .find(|choice| choice.key == Key::Identity)
             .map(|choice| choice.chosen_text().to_lowercase());
+        // The one chosen follows its new name.
+        let current = current.map(|mut current| {
+            for (old, new) in renamed {
+                if old.trim().to_lowercase() == current {
+                    current = new.to_lowercase();
+                }
+            }
+            current
+        });
         let chosen = current
             .and_then(|current| names.iter().position(|name| name.to_lowercase() == current))
             .map_or(0, |rank| rank + 1);
@@ -2744,6 +2766,13 @@ impl Dialog {
                     outcome.keeps = Some((identity_place(id), String::new()));
                 }
                 *organisation = changed;
+                if let Some((_, old)) = editing
+                    && old.trim().to_lowercase() != identity_name.trim().to_lowercase()
+                {
+                    outcome
+                        .renamed
+                        .push((old.clone(), identity_name.trim().to_owned()));
+                }
                 outcome.identity_added = Some(identity_name);
                 Ok(())
             }

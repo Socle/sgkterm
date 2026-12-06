@@ -582,3 +582,47 @@ fn every_text_of_the_identities_exists_in_three_languages() {
     }
     let _ = &mut world;
 }
+
+#[test]
+fn the_form_underneath_follows_an_identity_renamed_from_it() {
+    let mut world = World::new();
+    let language = Language::English;
+    let id = world
+        .organisation
+        .add_server(NewServer {
+            name: "web".to_owned(),
+            address: "web.example.test".to_owned(),
+            ..NewServer::default()
+        })
+        .unwrap();
+    world
+        .organisation
+        .add_server_identity(&ServerId::Manual(id), identity("alice", "alice"))
+        .unwrap();
+    let mut browser = world.browser();
+    search(&mut browser, "web");
+    let mut parent = world.form(&browser, BrowserAction::EditServer);
+    choose(&mut parent, "Default identity", "alice");
+    let mut list = parent
+        .opens(Role::ManageIdentities, language, &world.catalog())
+        .expect("the list of the identities");
+    list.click_row(0);
+    let mut child = list
+        .opens(Role::EditRule, language, &world.catalog())
+        .expect("the identity form");
+    fill(&mut child, "Name", "bob");
+    assert!(world.apply(&mut child), "{:?}", child.error);
+    list.resume(&child, language, &world.catalog());
+    parent.resume(&list, language, &world.catalog());
+    assert!(world.apply(&mut parent), "{:?}", parent.error);
+    assert_eq!(
+        world
+            .organisation
+            .server(id)
+            .unwrap()
+            .settings
+            .identity
+            .as_deref(),
+        Some("bob")
+    );
+}
