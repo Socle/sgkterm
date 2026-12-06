@@ -906,58 +906,66 @@ impl InventoryView {
         let ways = self.browser.open_as_menu();
         let has_ways = ways.is_some();
         let listed = self.submenu && has_ways;
-        let entries = self
-            .browser
-            .menu()
-            .into_iter()
+        // Every line has the same height, so that the list opens level with the
+        // line that opens it; what removes stands apart, with a space above.
+        const LINE: f32 = 28.0;
+        const GAP: f32 = 4.0;
+        let menu = self.browser.menu();
+        let apart = |rank: usize, action: BrowserAction| {
+            matches!(action, BrowserAction::Delete | BrowserAction::DeleteFolder)
+                || (action == BrowserAction::NewFolder && rank > 0)
+        };
+        let above: f32 = menu
+            .iter()
             .enumerate()
-            .map(|(rank, button)| {
-                let action = button.action;
-                let opens_list = action == BrowserAction::OpenAs && has_ways;
-                div()
-                    .id(("server-menu", rank))
-                    .flex()
-                    .justify_between()
-                    .gap_3()
-                    .when(opens_list && listed, |item| item.bg(hover))
-                    .on_hover(cx.listener(move |view, hovered: &bool, _, cx| {
-                        if *hovered && view.submenu != opens_list {
-                            view.submenu = opens_list;
-                            cx.notify();
-                        }
-                    }))
-                    .px_3()
-                    .py_1()
-                    .rounded_sm()
-                    // What removes stands apart from the rest, and what manages
-                    // a folder from what opens it.
-                    .when(
-                        matches!(action, BrowserAction::Delete | BrowserAction::DeleteFolder)
-                            || (action == BrowserAction::NewFolder && rank > 0),
-                        |item| {
-                            item.mt_1()
-                                .border_t_1()
-                                .border_color(appearance::colour(theme.border()))
-                        },
-                    )
-                    .hover(|style| style.bg(hover))
-                    .child(SharedString::from(button.label))
-                    .when(opens_list, |item| item.child("›"))
-                    .on_click(cx.listener(move |view, _, _, cx| {
-                        if opens_list {
-                            view.submenu = true;
-                            cx.notify();
-                        } else {
-                            view.choose(action, cx);
-                        }
-                    }))
-            });
+            .take_while(|(_, button)| button.action != BrowserAction::OpenAs)
+            .map(|(rank, button)| LINE + if apart(rank, button.action) { GAP } else { 0.0 })
+            .sum();
+        let entries = menu.into_iter().enumerate().map(|(rank, button)| {
+            let action = button.action;
+            let opens_list = action == BrowserAction::OpenAs && has_ways;
+            div()
+                .id(("server-menu", rank))
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap_3()
+                .h(px(LINE))
+                .when(opens_list && listed, |item| item.bg(hover))
+                .on_hover(cx.listener(move |view, hovered: &bool, _, cx| {
+                    if *hovered && view.submenu != opens_list {
+                        view.submenu = opens_list;
+                        cx.notify();
+                    }
+                }))
+                .px_3()
+                .rounded_sm()
+                // What removes stands apart from the rest, and what manages
+                // a folder from what opens it.
+                .when(apart(rank, action), |item| {
+                    item.mt_1()
+                        .border_t_1()
+                        .border_color(appearance::colour(theme.border()))
+                })
+                .hover(|style| style.bg(hover))
+                .child(SharedString::from(button.label))
+                .when(opens_list, |item| item.child("›"))
+                .on_click(cx.listener(move |view, _, _, cx| {
+                    if opens_list {
+                        view.submenu = true;
+                        cx.notify();
+                    } else {
+                        view.choose(action, cx);
+                    }
+                }))
+        });
         let servers = self.browser.open_as_servers();
         let submenu = ways.filter(|_| listed).map(|ways| {
             div()
                 .id("server-submenu")
                 .flex()
                 .flex_col()
+                .mt(px(above))
                 .p_1()
                 .min_w(px(180.0))
                 .rounded_md()
@@ -970,8 +978,10 @@ impl InventoryView {
                     let identity = way.identity.clone();
                     div()
                         .id(("server-submenu", rank))
+                        .flex()
+                        .items_center()
+                        .h(px(LINE))
                         .px_3()
-                        .py_1()
                         .rounded_sm()
                         .hover(|style| style.bg(hover))
                         .child(SharedString::from(way.label))
