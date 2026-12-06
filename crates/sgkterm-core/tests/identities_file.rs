@@ -8,8 +8,7 @@
 use std::fs;
 
 use sgkterm_core::inventory::{
-    FolderId, Identity, LoadError, MethodGroup, NewServer, Organisation, OrganisationError,
-    ServerSettings,
+    FolderId, Identity, LoadError, MethodGroup, NewServer, Organisation, ServerSettings,
 };
 
 fn identity(name: &str, user: &str) -> Identity {
@@ -176,7 +175,7 @@ fn damaged_identities_are_refused() {
 }
 
 #[test]
-fn an_identity_in_use_cannot_be_renamed_but_may_change() {
+fn an_identity_in_use_is_renamed_where_it_is_named() {
     let mut organisation = Organisation::default();
     organisation
         .add_identity(identity("alice", "alice"))
@@ -192,10 +191,21 @@ fn an_identity_in_use_cannot_be_renamed_but_may_change() {
             },
         )
         .unwrap();
+    // Renamed, what names it follows.
+    organisation
+        .replace_identity("alice", identity("alice2", "alice"))
+        .unwrap();
     assert_eq!(
-        organisation.replace_identity("alice", identity("alice2", "alice")),
-        Err(OrganisationError::IdentityInUse)
+        organisation
+            .folder_settings(folder)
+            .unwrap()
+            .identity
+            .as_deref(),
+        Some("alice2")
     );
+    organisation
+        .replace_identity("alice2", identity("alice", "alice"))
+        .unwrap();
     // Same name: only what it sets changes; the case of the name too.
     organisation
         .replace_identity("alice", identity("Alice", "alice3"))

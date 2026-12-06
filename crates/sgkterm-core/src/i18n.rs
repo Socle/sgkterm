@@ -5122,11 +5122,6 @@ impl Language {
                 "Une règle demande un groupe ou un motif.",
                 "Una regla necesita un grupo o un patrón.",
             ),
-            OrganisationError::IdentityInUse => said(
-                "A setting uses this identity: it cannot be renamed.",
-                "Un réglage utilise cette identité : elle ne peut pas être renommée.",
-                "Un ajuste usa esta identidad: no se puede renombrar.",
-            ),
             OrganisationError::NoSuchIdentity => said(
                 "This identity is gone.",
                 "Cette identité n’existe plus.",

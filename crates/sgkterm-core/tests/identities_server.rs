@@ -185,3 +185,59 @@ fn identities_of_servers_are_saved_and_read_back_but_never_given_away() {
     assert!(written.starts_with("version = 13\n"), "{written}");
     assert_eq!(Organisation::load(&file).unwrap(), organisation);
 }
+
+#[test]
+fn a_renamed_identity_stays_the_default_of_what_reached_it() {
+    let mut organisation = Organisation::default();
+    organisation.add_identity(account("admin", "root")).unwrap();
+    let plain = organisation.add_folder(FolderId::ROOT, "plain").unwrap();
+    let own = organisation.add_folder(FolderId::ROOT, "own").unwrap();
+    organisation
+        .add_folder_identity(own, account("admin", "operator"))
+        .unwrap();
+    let named = |name: &str| ServerSettings {
+        identity: Some(name.to_owned()),
+        ..ServerSettings::default()
+    };
+    organisation
+        .set_folder_settings(plain, named("admin"))
+        .unwrap();
+    organisation
+        .set_folder_settings(own, named("admin"))
+        .unwrap();
+    let web = server(&mut organisation, "web", plain);
+    organisation.set_settings(&web, named("Admin")).unwrap();
+    let default = |organisation: &Organisation, folder| {
+        organisation
+            .folder_settings(folder)
+            .unwrap()
+            .identity
+            .clone()
+    };
+    // The global one: what reaches it follows, what a folder hides does not.
+    organisation
+        .replace_identity("admin", account("root-access", "root"))
+        .unwrap();
+    assert_eq!(
+        default(&organisation, plain).as_deref(),
+        Some("root-access")
+    );
+    assert_eq!(default(&organisation, own).as_deref(), Some("admin"));
+    let ServerId::Manual(number) = web else {
+        unreachable!()
+    };
+    assert_eq!(
+        organisation
+            .server(number)
+            .unwrap()
+            .settings
+            .identity
+            .as_deref(),
+        Some("root-access")
+    );
+    // The one of a folder: the same, from where it is defined.
+    organisation
+        .replace_folder_identity(own, "admin", account("operator", "operator"))
+        .unwrap();
+    assert_eq!(default(&organisation, own).as_deref(), Some("operator"));
+}

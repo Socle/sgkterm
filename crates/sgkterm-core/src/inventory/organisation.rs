@@ -326,8 +326,6 @@ pub enum OrganisationError {
     BadPattern,
     /// The identity is gone.
     NoSuchIdentity,
-    /// A setting names this identity: it cannot be renamed.
-    IdentityInUse,
     /// The rule is gone.
     NoSuchRule,
     /// A rule giving tags needs one.
@@ -506,6 +504,13 @@ fn checked_identity(mut identity: Identity) -> Result<Identity, OrganisationErro
         return Err(OrganisationError::BadKeyFile);
     }
     Ok(identity)
+}
+
+/// A place whose settings name an identity.
+enum Holder {
+    Unsorted,
+    Folder(FolderId),
+    Server(ServerId),
 }
 
 /// The place of an identity in a list, whatever the case of its name.
@@ -838,21 +843,6 @@ impl Organisation {
             }
         }
         Ok(())
-    }
-
-    /// Whether a setting names an identity, whatever the case.
-    fn names_identity(&self, name: &str) -> bool {
-        let wanted = name.to_lowercase();
-        let names = |settings: &ServerSettings| {
-            settings
-                .identity
-                .iter()
-                .any(|named| named.to_lowercase() == wanted)
-        };
-        names(&self.unsorted)
-            || self.folders.values().any(|folder| names(&folder.settings))
-            || self.servers.values().any(|server| names(&server.settings))
-            || self.notes.values().any(|note| names(&note.settings))
     }
 
     /// The oldest version of the file holding all the organisation says.
@@ -1628,12 +1618,7 @@ impl Organisation {
         name: &str,
         identity: Identity,
     ) -> Result<(), OrganisationError> {
-        let renamed = identity.name.trim().to_lowercase() != name.trim().to_lowercase();
-        if renamed && self.names_identity(name) {
-            return Err(OrganisationError::IdentityInUse);
-        }
-        let list = self.identity_list_mut(&IdentityScope::Server(server.clone()))?;
-        replace_in(list, name, identity)
+        self.replace_following(&IdentityScope::Server(server.clone()), name, identity)
     }
 
     /// Removes the identity of this name that a server defines.
@@ -1646,18 +1631,113 @@ impl Organisation {
         remove_from(list, name)
     }
 
-    /// Changes the identity of this name, which may be renamed. What names it
-    /// is not followed: it is reported where it is used.
+    /// Changes the identity of this name, which may be renamed: what names it
+    /// follows.
     pub fn replace_identity(
         &mut self,
         name: &str,
         identity: Identity,
     ) -> Result<(), OrganisationError> {
-        let renamed = identity.name.trim().to_lowercase() != name.trim().to_lowercase();
-        if renamed && self.names_identity(name) {
-            return Err(OrganisationError::IdentityInUse);
+        self.replace_following(&IdentityScope::Global, name, identity)
+    }
+
+    /// Changes an identity of a place. Renamed, the settings that named it
+    /// name it still: those that reach it, not another of the same name nearer.
+    fn replace_following(
+        &mut self,
+        scope: &IdentityScope,
+        name: &str,
+        identity: Identity,
+    ) -> Result<(), OrganisationError> {
+        let new = identity.name.trim().to_owned();
+        let renamed = new.to_lowercase() != name.trim().to_lowercase();
+        let followers = if renamed {
+            self.naming(scope, name)
+        } else {
+            Vec::new()
+        };
+        let list = self.identity_list_mut(scope)?;
+        replace_in(list, name, identity)?;
+        for place in followers {
+            if let Some(settings) = self.settings_of(&place) {
+                settings.identity = Some(new.clone());
+            }
         }
-        replace_in(&mut self.identities, name, identity)
+        Ok(())
+    }
+
+    /// The places whose default identity is the one of this name that `scope`
+    /// defines, and not one of the same name nearer to them.
+    fn naming(&self, scope: &IdentityScope, name: &str) -> Vec<Holder> {
+        let wanted = name.trim().to_lowercase();
+        let mut places = vec![Holder::Unsorted];
+        places.extend(self.folders.keys().map(|&id| Holder::Folder(id)));
+        places.extend(
+            self.servers
+                .keys()
+                .map(|&id| Holder::Server(ServerId::Manual(id))),
+        );
+        places.extend(
+            self.notes
+                .values()
+                .map(|note| Holder::Server(ServerId::Discovered(note.name.clone()))),
+        );
+        places
+            .into_iter()
+            .filter(|place| {
+                let named = match place {
+                    Holder::Unsorted => &self.unsorted,
+                    Holder::Folder(id) => &self.folders[id].settings,
+                    Holder::Server(ServerId::Manual(id)) => &self.servers[id].settings,
+                    Holder::Server(ServerId::Discovered(at)) => &self.notes[&key(at)].settings,
+                };
+                named
+                    .identity
+                    .as_ref()
+                    .is_some_and(|named| named.trim().to_lowercase() == wanted)
+                    && self.reaches(place, &wanted).as_ref() == Some(scope)
+            })
+            .collect()
+    }
+
+    /// Where the identity of this (lowercase) name that a place sees is defined.
+    fn reaches(&self, place: &Holder, wanted: &str) -> Option<IdentityScope> {
+        let has = |list: &[Identity]| found(list, wanted).is_some();
+        let (own, mut next) = match place {
+            Holder::Unsorted => (None, None),
+            Holder::Folder(id) => (None, Some(*id)),
+            Holder::Server(server) => (
+                Some(server).filter(|server| {
+                    self.identity_list(&IdentityScope::Server((*server).clone()))
+                        .is_some_and(has)
+                }),
+                self.context_folder(&IdentityScope::Server(server.clone())),
+            ),
+        };
+        if let Some(server) = own {
+            return Some(IdentityScope::Server(server.clone()));
+        }
+        while let Some(folder) = next.and_then(|id| self.folders.get(&id).map(|f| (id, f))) {
+            if has(&folder.1.identities) {
+                return Some(IdentityScope::Folder(folder.0));
+            }
+            next = Some(folder.1.parent).filter(|parent| *parent != FolderId::ROOT);
+        }
+        has(&self.identities).then_some(IdentityScope::Global)
+    }
+
+    /// The settings of a place, to change.
+    fn settings_of(&mut self, place: &Holder) -> Option<&mut ServerSettings> {
+        match place {
+            Holder::Unsorted => Some(&mut self.unsorted),
+            Holder::Folder(id) => self.folders.get_mut(id).map(|f| &mut f.settings),
+            Holder::Server(ServerId::Manual(id)) => {
+                self.servers.get_mut(id).map(|s| &mut s.settings)
+            }
+            Holder::Server(ServerId::Discovered(name)) => {
+                self.notes.get_mut(&key(name)).map(|n| &mut n.settings)
+            }
+        }
     }
 
     /// Removes the identity of this name.
@@ -1688,14 +1768,7 @@ impl Organisation {
         identity: Identity,
     ) -> Result<(), OrganisationError> {
         self.made(folder)?;
-        let renamed = identity.name.trim().to_lowercase() != name.trim().to_lowercase();
-        if renamed && self.names_identity(name) {
-            return Err(OrganisationError::IdentityInUse);
-        }
-        match self.folders.get_mut(&folder) {
-            Some(folder) => replace_in(&mut folder.identities, name, identity),
-            None => Err(OrganisationError::NoSuchFolder),
-        }
+        self.replace_following(&IdentityScope::Folder(folder), name, identity)
     }
 
     /// Removes the identity of this name that a folder defines.

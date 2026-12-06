@@ -127,7 +127,7 @@ whether it is single use.
   account is the one used. Empty changes nothing. The vault lists it under
   *Identities*. A key file is named in the same form; its passphrase is asked
   once, then kept as usual. Renaming an identity or changing its account loses
-  nothing; deleting it, or the folder that defines it, erases its password too,
+  nothing, and the servers and folders that open with it keep opening with it; deleting it, or the folder that defines it, erases its password too,
   and asks you to open the vault first when it is closed.
 - **Where it is defined.** For the whole organisation, for one folder and what it
   holds, or for one server alone, each hiding the identity of the same name
