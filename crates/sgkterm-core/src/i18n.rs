@@ -836,6 +836,10 @@ texts! {
     NotifyField => ("Notify when a command ends after (seconds)", "Prévenir à la fin d’une commande de plus de (secondes)", "Avisar al terminar un comando de más de (segundos)"),
     /// What that field needs.
     NotifyHint => ("Empty: never. Else a hidden line is typed in bash and zsh, servers too, and removed from bash history: check your rules allow it.", "Vide : jamais. Sinon, ligne non affichée dans bash et zsh, serveurs compris, retirée de l’historique bash : vos règles le permettent-elles ?", "Vacío: nunca. Si no, línea oculta en bash y zsh, servidores incluidos, borrada del historial de bash: ¿lo permiten sus normas?"),
+    /// The time without activity after which the vault locks.
+    LockField => ("Lock the vault after (minutes)", "Verrouiller le coffre après (minutes)", "Bloquear la caja fuerte tras (minutos)"),
+    /// What that field needs.
+    LockHint => ("Empty: never by itself (it still locks before the computer sleeps).", "Vide : jamais de lui-même (il se verrouille quand même avant la veille).", "Vacío: nunca por sí mismo (se bloquea igualmente antes de suspender)."),
     /// The authority of the Kerberos realm.
     AuthorityField => ("Kerberos realm authority (file)", "Autorité du royaume Kerberos (fichier)", "Autoridad del reino Kerberos (archivo)"),
     /// The language of the interface.

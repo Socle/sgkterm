@@ -31,6 +31,7 @@ ticket_delegation = "never"  # or "trusted-servers"
 # kerberos_ca_file = "/path/ca.crt"  # authority of the realm, for one-time codes
 # notify_after = 30      # seconds: tell when a longer command ends, off by default
 # shell_marks = false    # with notify_after: type nothing, your shell already signals
+lock_after = 15          # minutes without activity before the vault locks; 0 never
 
 # [[highlight]]          # words coloured in the terminal, 32 at most
 # text = "ERROR"
@@ -40,6 +41,11 @@ ticket_delegation = "never"  # or "trusted-servers"
 `notify_after` needs a shell that marks its commands (`OSC 133`). When set,
 SGKterm types one line saying so in each new bash or zsh terminal, local or
 remote, changing no file and showing nothing of it.
+
+`lock_after` is the time without activity in SGKterm after which the vault
+locks by itself (15 minutes by default, one day at most). `0`, or an empty field
+in the window, turns it off: the vault then stays open until you lock it, quit,
+or the computer sleeps, which locks it whatever this says.
 
 ## Other files
 

@@ -18,7 +18,8 @@ use sgkterm_core::vault::{AutoLock, SharedVault, Vault, VaultState};
 
 use crate::preferences;
 
-/// Time without activity in the application after which the vault locks.
+/// The usual time without activity in the application after which the vault
+/// locks; the settings may say otherwise, or never.
 const IDLE: Duration = Duration::from_secs(15 * 60);
 /// How often the clock is looked at.
 const LOOK: Duration = Duration::from_secs(5);
@@ -106,7 +107,14 @@ pub fn watch(cx: &mut App) {
         loop {
             cx.background_executor().timer(LOOK).await;
             cx.update(|cx| {
+                // What the settings say now: the time, or never.
+                let idle = cx
+                    .global::<preferences::Preferences>()
+                    .settings
+                    .lock_after
+                    .map(|minutes| Duration::from_secs(minutes * 60));
                 let secrets = cx.global_mut::<Secrets>();
+                secrets.lock.set_idle(idle);
                 let due = secrets.lock.due(Instant::now(), SystemTime::now());
                 let open = secrets.state() == VaultState::Open;
                 let sleeps = slept.load(Ordering::SeqCst);

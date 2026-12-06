@@ -27,6 +27,7 @@ fn chosen() -> Settings {
         kerberos_ca_file: Some("/etc/test/ca.pem".into()),
         notify_after: Some(10),
         shell_marks: false,
+        lock_after: Some(30),
         highlight: vec![word("error", Colour::Red), word("ok", Colour::Green)],
     }
 }
@@ -78,4 +79,24 @@ fn a_word_is_written_with_its_colour() {
     let mut empty = Dialog::highlight_form(Language::French, None);
     assert_eq!(empty.highlight_word(), None);
     assert!(empty.error.is_some());
+}
+
+#[test]
+fn the_time_before_the_vault_locks_can_be_left_empty_for_never() {
+    let mut dialog = Dialog::settings_window(Language::French, &chosen());
+    write(&mut dialog, 3, " ");
+    let read = dialog.settings_form(&chosen()).expect("an empty time");
+    assert_eq!(read.lock_after, None);
+    let mut dialog = Dialog::settings_window(Language::French, &chosen());
+    write(&mut dialog, 3, "45");
+    assert_eq!(
+        dialog.settings_form(&chosen()).unwrap().lock_after,
+        Some(45)
+    );
+    for text in ["0", "soon", "-3"] {
+        let mut dialog = Dialog::settings_window(Language::French, &chosen());
+        write(&mut dialog, 3, text);
+        assert_eq!(dialog.settings_form(&chosen()), None, "{text}");
+        assert!(dialog.error.is_some());
+    }
 }

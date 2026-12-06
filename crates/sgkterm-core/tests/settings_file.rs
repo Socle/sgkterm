@@ -29,6 +29,7 @@ fn what_was_chosen_is_read_back() {
         kerberos_ca_file: Some("/etc/test/ca.pem".into()),
         notify_after: Some(10),
         shell_marks: false,
+        lock_after: Some(30),
         highlight: vec![pattern("error", Colour::Red), pattern("ok", Colour::Green)],
     };
     let text = settings.rewritten("").unwrap();
@@ -153,4 +154,37 @@ fn alt_is_meta_wherever_no_option_key_types_characters() {
     assert_eq!(settings.alt_is_meta(), !cfg!(target_os = "macos"));
     settings.option_as_meta = true;
     assert!(settings.alt_is_meta());
+}
+
+#[test]
+fn the_vault_locks_after_a_quarter_of_an_hour_unless_told_otherwise() {
+    assert_eq!(Settings::default().lock_after, Some(15));
+    assert_eq!(Settings::parse("").unwrap().lock_after, Some(15));
+    assert_eq!(
+        Settings::parse("lock_after = 5").unwrap().lock_after,
+        Some(5)
+    );
+    // Zero is never, and a day is the longest.
+    assert_eq!(Settings::parse("lock_after = 0").unwrap().lock_after, None);
+    assert_eq!(
+        Settings::parse("lock_after = 100000").unwrap().lock_after,
+        Some(1440)
+    );
+}
+
+#[test]
+fn never_locking_is_written_as_zero_and_read_back() {
+    let mut settings = Settings {
+        lock_after: None,
+        ..Settings::default()
+    };
+    let new = settings.rewritten("").unwrap();
+    assert!(new.contains("lock_after = 0"), "{new}");
+    assert_eq!(Settings::parse(&new).unwrap(), settings);
+    // Back to the usual time, it is written, not left to a missing key.
+    settings.lock_after = Some(15);
+    let back = settings.rewritten(&new).unwrap();
+    assert_eq!(Settings::parse(&back).unwrap().lock_after, Some(15));
+    // Left alone, a file is not touched.
+    assert_eq!(Settings::default().rewritten("").unwrap(), "");
 }

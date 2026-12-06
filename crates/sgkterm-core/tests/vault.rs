@@ -413,6 +413,28 @@ fn locks_after_a_quarter_of_an_hour_without_activity() {
 }
 
 #[test]
+fn never_locking_by_itself_still_locks_at_sleep() {
+    let start = (Instant::now(), SystemTime::now());
+    let mut lock = AutoLock::new(QUARTER, start.0, start.1);
+    lock.set_idle(None);
+    // A day without activity, looked at every minute, locks nothing.
+    for minute in 1..1440 {
+        let passed = Duration::from_secs(minute * 60);
+        assert!(!lock.due(start.0 + passed, start.1 + passed), "{minute}");
+    }
+    // Sleep does.
+    let woke = (
+        start.0 + Duration::from_secs(86_400 + 5),
+        start.1 + Duration::from_secs(86_400 + 300),
+    );
+    assert!(lock.due(woke.0, woke.1));
+    // A new time applies from the last activity.
+    lock.set_idle(Some(QUARTER));
+    let now = start.0 + Duration::from_secs(86_400 + 10);
+    assert!(lock.due(now, start.1 + Duration::from_secs(86_400 + 305)));
+}
+
+#[test]
 fn locks_when_the_computer_has_slept() {
     let (now, wall) = (Instant::now(), SystemTime::now());
     let mut lock = AutoLock::new(QUARTER, now, wall);
