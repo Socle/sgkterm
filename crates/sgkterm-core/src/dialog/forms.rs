@@ -2619,6 +2619,7 @@ impl Dialog {
                     key_file,
                     colour: at(Key::Colour).and_then(|rank| COLOURS.get(rank).copied()),
                     single_use: self.chosen(Key::SingleUse) == Some(1),
+                    ..Identity::default()
                 };
                 // Where it was made, once and for all.
                 let scope = match editing {

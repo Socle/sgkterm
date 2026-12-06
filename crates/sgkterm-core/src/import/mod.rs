@@ -250,6 +250,7 @@ fn configuration(file: &Path, home: &Path) -> Result<Found, ImportError> {
                     record: None,
                     proxy: None,
                     identity: None,
+                    ..ServerSettings::default()
                 },
                 ..NewServer::default()
             }

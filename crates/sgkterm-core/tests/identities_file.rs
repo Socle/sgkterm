@@ -80,6 +80,7 @@ fn identities_are_read_back_as_written() {
             key_file: Some("~/keys/alice".to_owned()),
             colour: Some(sgkterm_core::inventory::AlertColour::Red),
             single_use: false,
+            ..Identity::default()
         })
         .unwrap();
     organisation
@@ -301,5 +302,32 @@ fn what_an_older_file_says_of_the_account_becomes_identities() {
     // Written again, it holds no account of the old kind and reads back alike.
     let written = saved(&organisation);
     assert!(written.starts_with("version = 13\n"), "{written}");
+    assert_eq!(reloaded(&organisation), organisation);
+}
+
+/// A file written while identities were being made carried what was dropped
+/// since: the list of those offered, the delegation and the agent of one.
+#[test]
+fn a_file_of_the_first_identities_is_still_read() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("organisation.toml");
+    fs::write(
+        &file,
+        "version = 13\nnext_id = 10\n\
+         [[identity]]\nid = 1\nname = \"alice\"\nuser = \"alice\"\n\
+         delegation = \"never\"\nforward_agent = true\n\
+         [[folder]]\nid = 3\nname = \"prod\"\nparent = 0\n\
+         [folder.settings]\nidentity = \"alice\"\nidentities = [\"alice\"]\n",
+    )
+    .unwrap();
+    let organisation = Organisation::load(&file).unwrap();
+    assert_eq!(organisation.identities().len(), 1);
+    let folder = organisation.find_folder("prod").unwrap();
+    let settings = organisation.folder_settings(folder).unwrap();
+    assert_eq!(settings.identity.as_deref(), Some("alice"));
+    // Written again, what is dropped is gone and the file reads back alike.
+    let written = saved(&organisation);
+    assert!(!written.contains("identities ="), "{written}");
+    assert!(!written.contains("forward_agent"), "{written}");
     assert_eq!(reloaded(&organisation), organisation);
 }

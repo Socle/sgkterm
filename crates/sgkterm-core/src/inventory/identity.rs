@@ -10,6 +10,17 @@ use serde::{Deserialize, Serialize};
 
 use super::{AlertColour, Effective, FolderId, MethodGroup, ServerId};
 
+/// What an earlier version wrote and this one reads without keeping: it is
+/// accepted, then dropped when the file is next written.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Dropped;
+
+impl<'de> Deserialize<'de> for Dropped {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        serde::de::IgnoredAny::deserialize(deserializer).map(|_| Self)
+    }
+}
+
 /// A way of signing in to a server.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -36,6 +47,14 @@ pub struct Identity {
     /// Never the default: it is opened only when chosen.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub single_use: bool,
+    /// Once set by an identity; now the server or the folder says it.
+    #[doc(hidden)]
+    #[serde(skip_serializing)]
+    pub delegation: Dropped,
+    /// Once set by an identity; now the server or the folder says it.
+    #[doc(hidden)]
+    #[serde(skip_serializing)]
+    pub forward_agent: Dropped,
 }
 
 fn is_unnumbered(id: &u64) -> bool {
