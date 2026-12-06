@@ -179,7 +179,10 @@ whether it is single use.
   version kept on a folder becomes an identity of that folder, and one kept on a
   server an identity of that server, named after the account and opened with by
   default; where an identity as good is already available there, it is named
-  instead. A password kept in the vault for them is still sent.
+  instead. A password kept in the vault for an account of a server or a folder is
+  moved to the identity of that account, the next time the vault is open and its
+  window shown; one the identity already holds is not kept twice, and a different
+  one stays where it is.
   Importing a server file or an SSH configuration does the same.
 - Identities are yours: neither they nor the names of those a place opens with go
   into a file written by *Import/Export…*, so that file carries no account for a

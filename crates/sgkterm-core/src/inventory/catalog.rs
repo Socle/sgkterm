@@ -893,6 +893,57 @@ impl Catalog {
         places
     }
 
+    /// The passwords the vault keeps for an account of a server or a folder
+    /// that an identity of the same account now stands for, each with the place
+    /// it goes to: an identity keeps its password under no account. Only an
+    /// identity defined where the password is kept, or the default of a server,
+    /// takes it, so that the password is still sent as before.
+    pub fn legacy_moves(
+        &self,
+        entries: &[crate::vault::SecretId],
+    ) -> Vec<(crate::vault::SecretId, crate::vault::SecretId)> {
+        use crate::vault::SecretId;
+        entries
+            .iter()
+            .filter_map(|entry| {
+                let SecretId::Inventory { place, account } = entry else {
+                    return None;
+                };
+                if account.is_empty() || place.starts_with("identity:") {
+                    return None;
+                }
+                let signs_in = |identity: &&Identity| identity.user.as_deref() == Some(account);
+                let found = if place.starts_with("folder:") {
+                    let folder = self
+                        .folders
+                        .values()
+                        .find(|f| folder_place(f.id) == *place)?;
+                    folder.identities.iter().find(signs_in)?.id
+                } else {
+                    let server = self
+                        .entries
+                        .iter()
+                        .find(|e| server_place(&e.id) == *place)?;
+                    match server.identities.iter().find(signs_in) {
+                        Some(own) => own.id,
+                        None => {
+                            let name = self.effective(server).identity?.value;
+                            let known = self.visible(server).remove(&key(name.trim()))?;
+                            Some(&known.identity).filter(signs_in)?.id
+                        }
+                    }
+                };
+                Some((
+                    entry.clone(),
+                    SecretId::Inventory {
+                        place: identity_place(found),
+                        account: String::new(),
+                    },
+                ))
+            })
+            .collect()
+    }
+
     /// The name of the folder or server a password is kept for, while it is
     /// there.
     pub fn place_name(&self, place: &str) -> Option<String> {

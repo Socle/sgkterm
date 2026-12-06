@@ -2048,3 +2048,20 @@ fn the_way_through_other_servers_is_said_in_plain_words() {
         assert!(asked.contains(field), "{asked}");
     }
 }
+
+#[test]
+fn a_page_shown_anew_can_list_what_it_listed_before() {
+    let mut world = World::new();
+    let prod = world.folder(FolderId::ROOT, "Prod");
+    let mut browser = world.browser();
+    browser.select_row(2);
+    assert_eq!(browser.scope(), Scope::Folder(prod));
+    let mut anew = world.browser();
+    assert_eq!(anew.scope(), Scope::All);
+    anew.restore_scope(browser.scope());
+    assert_eq!(anew.scope(), Scope::Folder(prod));
+    // A folder that is gone changes nothing.
+    let mut gone = world.browser();
+    gone.restore_scope(Scope::Folder(FolderId(999)));
+    assert_eq!(gone.scope(), Scope::All);
+}

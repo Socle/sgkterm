@@ -18,7 +18,7 @@ use sgkterm_core::{
     inventory::Catalog,
     key_files::{self, KeyInfo},
     panel::{Panel, VaultGroup, key_rows, vault_list, workspace_rows},
-    vault::SecretId,
+    vault::{SecretId, VaultState},
 };
 
 use crate::{
@@ -154,10 +154,41 @@ impl PanelView {
         view
     }
 
+    /// Moves the passwords kept for an account of a server or a folder to the
+    /// identity that now stands for it, when the vault is open. One that the
+    /// identity already holds the same is not kept twice; a different one is
+    /// left where it is.
+    fn move_to_identities(cx: &mut Context<Self>) {
+        let servers = cx.global::<Servers>();
+        let catalog = Catalog::new(&servers.inventory, &servers.organisation);
+        cx.global::<Secrets>().vault.with(|vault| {
+            if vault.state() != VaultState::Open {
+                return;
+            }
+            for (from, to) in catalog.legacy_moves(&vault.entries()) {
+                let Some(secret) = vault.secret(&from) else {
+                    continue;
+                };
+                match vault.secret(&to) {
+                    None => {
+                        if vault.remember(to, &secret).is_ok() {
+                            let _ = vault.forget(&from);
+                        }
+                    }
+                    Some(held) if held == secret => {
+                        let _ = vault.forget(&from);
+                    }
+                    Some(_) => {}
+                }
+            }
+        });
+    }
+
     fn reload(&mut self, cx: &mut Context<Self>) {
         let language = cx.global::<Preferences>().language;
         let rows = match self.kind {
             PanelKind::Vault => {
+                Self::move_to_identities(cx);
                 let entries = cx.global::<Secrets>().vault.with(|vault| vault.entries());
                 self.held = entries.len();
                 let servers = cx.global::<Servers>();

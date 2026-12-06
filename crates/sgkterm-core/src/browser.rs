@@ -1023,6 +1023,17 @@ impl Browser {
         self.scope
     }
 
+    /// Lists again what was listed, as when the page is shown anew; nothing
+    /// changes if that is gone.
+    pub fn restore_scope(&mut self, scope: Scope) {
+        if self.rows.iter().any(|row| row.scope == scope) {
+            self.scope = scope;
+            self.list();
+            self.deal();
+            self.offer();
+        }
+    }
+
     /// Lists a row of the tree.
     pub fn select_row(&mut self, rank: usize) {
         self.pointed = None;

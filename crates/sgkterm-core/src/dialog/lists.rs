@@ -291,6 +291,11 @@ impl Dialog {
     /// What there is to say of the password already kept.
     pub fn kept_note(&self, language: Language) -> Option<String> {
         self.kept_place.as_ref()?;
+        // An identity says it in its own field, once the vault is open.
+        if matches!(self.form, Some(super::forms::Form::Identity { .. })) {
+            return (self.kept.is_none() || self.vault_closed)
+                .then(|| language.text(Text::KeptUnknown).to_owned());
+        }
         if self.kept.is_none() {
             return Some(language.text(Text::KeptUnknown).to_owned());
         }

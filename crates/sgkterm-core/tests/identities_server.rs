@@ -241,3 +241,50 @@ fn a_renamed_identity_stays_the_default_of_what_reached_it() {
         .unwrap();
     assert_eq!(default(&organisation, own).as_deref(), Some("operator"));
 }
+
+#[test]
+fn a_password_kept_for_an_account_goes_to_the_identity_that_stands_for_it() {
+    use sgkterm_core::vault::SecretId;
+    let mut organisation = Organisation::default();
+    let folder = organisation.add_folder(FolderId::ROOT, "prod").unwrap();
+    organisation
+        .add_folder_identity(folder, account("ops", "lbo"))
+        .unwrap();
+    let web = server(&mut organisation, "web", folder);
+    organisation
+        .add_server_identity(&web, account("web admin", "admin"))
+        .unwrap();
+    let ServerId::Manual(number) = web.clone() else {
+        unreachable!()
+    };
+    let kept = |place: String, user: &str| SecretId::Inventory {
+        place,
+        account: user.to_owned(),
+    };
+    let entries = [
+        kept(format!("manual:{number}"), "admin"),
+        kept(format!("manual:{number}"), "someone-else"),
+        kept(format!("folder:{}", folder.0), "lbo"),
+        kept(format!("folder:{}", folder.0), "nobody"),
+        SecretId::Sudo("admin".to_owned()),
+    ];
+    let catalog = Catalog::new(&Inventory::default(), &organisation);
+    let moves = catalog.legacy_moves(&entries);
+    let server_id = organisation
+        .identity_id_in(&IdentityScope::Server(web), "web admin")
+        .unwrap();
+    let folder_id = organisation.identity_id(Some(folder), "ops").unwrap();
+    assert_eq!(
+        moves,
+        [
+            (
+                entries[0].clone(),
+                kept(format!("identity:{server_id}"), "")
+            ),
+            (
+                entries[2].clone(),
+                kept(format!("identity:{folder_id}"), "")
+            ),
+        ]
+    );
+}

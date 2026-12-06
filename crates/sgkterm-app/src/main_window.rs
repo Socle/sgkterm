@@ -770,12 +770,14 @@ impl MainWindow {
         }
     }
 
-    /// Shows the home page, as new.
+    /// Shows the home page anew, on the folder it showed.
     fn show_servers(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if matches!(self.overlay, Some(Overlay::Themes(_))) {
             return;
         }
-        let browser = servers::browser(cx);
+        let mut browser = servers::browser(cx);
+        // Coming back, the folder that was shown is shown still.
+        browser.restore_scope(self.home.read(cx).browser.scope());
         self.home.update(cx, |view, cx| {
             view.show(browser);
             cx.notify();

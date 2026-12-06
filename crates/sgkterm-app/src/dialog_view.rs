@@ -671,8 +671,13 @@ impl DialogView {
             .child(div().flex_1().min_w_0().child(hint(note)))
             .children(open)
             .into_any_element();
-        // After the password itself.
-        Some((Target::Field(secret), row(String::new(), control, None)))
+        // After the password itself; a form without pages has no columns.
+        let line = if self.dialog.page().is_some() {
+            row(String::new(), control, None)
+        } else {
+            control
+        };
+        Some((Target::Field(secret), line))
     }
 
     /// Scrolls to what has the keyboard, in a form longer than the window.
@@ -1739,8 +1744,10 @@ impl Render for DialogView {
         if let Some((after, note)) = kept
             && let Some(at) = self.dialog.widgets().iter().position(|&w| w == after)
         {
-            // The names of the pages are not among these.
-            widgets.insert((at).min(widgets.len()), (None, note));
+            // The names of the pages are not among these, so that in a form
+            // with pages the position already is the one after the password.
+            let after = at + usize::from(self.dialog.page().is_none());
+            widgets.insert(after.min(widgets.len()), (None, note));
         }
         // Just under the destination, which they complete.
         if let Some(completions) = completions {
