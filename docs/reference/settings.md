@@ -62,8 +62,8 @@ remote, changing no file and showing nothing of it.
   and `snippets.toml` likewise if it changes it.
 - `organisation.toml` stays readable by the previous version until a sensitive
   mark or agent forwarding is set, a filing rule names several groups, a tag
-  rule exists, variables or several commands are set, or a server you added waits
-  in *Unsorted*.
+  rule exists, variables or several commands are set, a server you added waits
+  in *Unsorted*, or an identity exists or is named.
 - The window reopens as it was; if its screen is gone or smaller, it is fitted and
   centred.
 - One instance at a time uses a folder: a second one says so and leaves.

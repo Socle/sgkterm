@@ -1682,9 +1682,9 @@ texts! {
     SharedPasswordLabel => ("Password", "Mot de passe", "Contraseña"),
     /// What keeping that password means.
     SharedPasswordHint => (
-        "Kept in the vault for the account of the Connection tab, and sent only when connecting as it. Empty changes nothing.",
-        "Gardé dans le coffre pour le compte de l’onglet Connexion, et envoyé seulement quand on se connecte avec lui. Vide : rien ne change.",
-        "Se guarda en el cofre para la cuenta de la pestaña Conexión y solo se envía al conectar con ella. Vacío: no cambia nada."
+        "Kept in the vault for the account above, and sent only when connecting as it. Empty changes nothing.",
+        "Gardé dans le coffre pour le compte ci-dessus, et envoyé seulement quand on se connecte avec lui. Vide : rien ne change.",
+        "Se guarda en el cofre para la cuenta de arriba y solo se envía al conectar con ella. Vacío: no cambia nada."
     ),
     /// Names the commands typed on opening.
     ScriptLabel => ("Commands on opening", "Commandes à l’ouverture", "Comandos al abrir"),
@@ -1773,6 +1773,70 @@ texts! {
         "A discovered server goes, on arrival, into the folder of the first rule that fits it. Saving a rule also files the unsorted servers it fits.",
         "À son arrivée, un serveur découvert va dans le dossier de la première règle qui lui convient. Enregistrer une règle range aussi les serveurs à classer qu’elle vise.",
         "Al llegar, un servidor descubierto va a la carpeta de la primera regla que le corresponda. Guardar una regla clasifica además los servidores pendientes a los que corresponda."
+    ),
+    /// The identities of the organisation, and their window.
+    IdentitiesButton => ("Identities", "Identités", "Identidades"),
+    /// What identities are.
+    IdentitiesExplanation => (
+        "An identity is a way of signing in: account, methods, key. A server opens with its default one, or with the one you choose. Passwords stay in the vault.",
+        "Une identité est une façon de se connecter : compte, méthodes, clé. Un serveur s’ouvre avec la sienne par défaut, ou celle que vous choisissez. Les mots de passe restent dans le coffre.",
+        "Una identidad es una forma de acceder: cuenta, métodos, clave. Un servidor se abre con la suya por defecto, o con la que elija. Las contraseñas siguen en la caja fuerte."
+    ),
+    /// Nothing defined yet.
+    NoIdentitiesYet => (
+        "No identity yet.",
+        "Aucune identité pour l’instant.",
+        "Todavía no hay identidades."
+    ),
+    /// Makes an identity.
+    AddIdentity => ("Add an identity", "Ajouter une identité", "Añadir una identidad"),
+    /// Makes an identity from the form of a server or of a folder.
+    NewIdentityButton => ("New identity…", "Nouvelle identité…", "Nueva identidad…"),
+    /// What keeping the password of an identity means.
+    IdentityPasswordHint => (
+        "Kept in the vault for the account above, and sent to every server opened with this identity. Empty changes nothing.",
+        "Gardé dans le coffre pour le compte ci-dessus, et envoyé à tout serveur ouvert avec cette identité. Vide : rien ne change.",
+        "Se guarda en el cofre para la cuenta de arriba y se envía a todo servidor abierto con esta identidad. Vacío: no cambia nada."
+    ),
+    /// Changes an identity.
+    EditIdentity => ("Edit the identity", "Modifier l’identité", "Editar la identidad"),
+    /// Asks before deleting identities.
+    DeleteIdentities => (
+        "Delete these identities? Servers that name them open with their usual settings.",
+        "Supprimer ces identités ? Les serveurs qui les nomment s’ouvrent avec leurs réglages habituels.",
+        "¿Eliminar estas identidades? Los servidores que las nombran se abren con sus ajustes habituales."
+    ),
+    /// Opens a server with an identity of its own choosing.
+    OpenAsButton => ("Connect with…", "Connecter avec…", "Conectar con…"),
+    /// The choice of opening with no identity: the settings as they are.
+    UsualSettings => ("Usual settings", "Réglages habituels", "Ajustes habituales"),
+    /// Said of the list of the identities seen from a server or a folder.
+    IdentitiesSeenHint => (
+        "Only what is available here. An identity is changed from the folder that defines it.",
+        "Seulement ce qui est disponible ici. Une identité se modifie depuis le dossier qui la définit.",
+        "Solo lo disponible aquí. Una identidad se cambia desde la carpeta que la define."
+    ),
+    /// An identity, to choose one.
+    IdentityLabel => ("Identity", "Identité", "Identidad"),
+    /// The identity a server opens with by default.
+    DefaultIdentityLabel => ("Default identity", "Identité par défaut", "Identidad por defecto"),
+    /// Said before the name of a server that keeps an identity for itself.
+    ServerScope => ("Server", "Serveur", "Servidor"),
+    /// Where an identity is defined.
+    DefinedForLabel => ("Defined for", "Définie pour", "Definida para"),
+    /// An identity for everything.
+    WholeOrganisation => (
+        "The whole organisation",
+        "Toute l’organisation",
+        "Toda la organización"
+    ),
+    /// An identity that is never the default.
+    SingleUseLabel => ("Single use", "Usage unique", "Un solo uso"),
+    /// What single use means.
+    SingleUseHint => (
+        "Never opened by default: only when you choose it.",
+        "Jamais ouverte par défaut : seulement quand vous la choisissez.",
+        "Nunca se abre por defecto: solo cuando la elige."
     ),
     /// The rules giving tags.
     TagRulesButton => ("Tag rules", "Règles de tags", "Reglas de etiquetas"),
@@ -2810,6 +2874,14 @@ impl Language {
                     format!("The SSH configuration no longer has the name of “{name}”."),
                     format!("La configuration SSH n’a plus le nom de « {name} »."),
                     format!("La configuración SSH ya no tiene el nombre de «{name}»."),
+                )
+            }
+            RouteError::UnknownIdentity(name) => {
+                let name = printable(name);
+                self.choose(
+                    format!("No identity named “{name}” is offered for this server."),
+                    format!("Aucune identité nommée « {name} » n’est proposée pour ce serveur."),
+                    format!("Ninguna identidad llamada «{name}» se ofrece para este servidor."),
                 )
             }
             RouteError::Unreadable(reason) => {
@@ -4362,6 +4434,9 @@ impl Language {
                 };
                 self.folder_origin(&name)
             }
+            SettingOrigin::Identity => self
+                .choose("the identity", "l’identité", "la identidad")
+                .to_owned(),
             SettingOrigin::SshConfig => "ssh_config".to_owned(),
             SettingOrigin::Application => self
                 .choose("usual value", "valeur usuelle", "valor habitual")
@@ -4461,9 +4536,21 @@ impl Language {
     /// What is written on a warning.
     pub fn alert_label(self, label: &AlertLabel) -> String {
         match label {
-            AlertLabel::Folder(name) | AlertLabel::Server(name) => printable(name),
+            AlertLabel::Folder(name) | AlertLabel::Server(name) | AlertLabel::Identity(name) => {
+                printable(name)
+            }
             AlertLabel::Unsorted => self.text(Text::Unsorted).to_owned(),
         }
+    }
+
+    /// Says that the identity a server opens with by default cannot serve.
+    pub fn identity_missing(self, name: &str) -> String {
+        let name = printable(name);
+        self.choose(
+            format!("The default identity “{name}” is gone or is single use: the usual settings apply."),
+            format!("L’identité par défaut « {name} » n’existe plus ou est à usage unique : les réglages habituels s’appliquent."),
+            format!("La identidad por defecto «{name}» ya no existe o es de un solo uso: se aplican los ajustes habituales."),
+        )
     }
 
     /// Says that the SSH configuration places a server.
@@ -5034,6 +5121,16 @@ impl Language {
                 "A rule needs a group or a pattern.",
                 "Une règle demande un groupe ou un motif.",
                 "Una regla necesita un grupo o un patrón.",
+            ),
+            OrganisationError::IdentityInUse => said(
+                "A setting uses this identity: it cannot be renamed.",
+                "Un réglage utilise cette identité : elle ne peut pas être renommée.",
+                "Un ajuste usa esta identidad: no se puede renombrar.",
+            ),
+            OrganisationError::NoSuchIdentity => said(
+                "This identity is gone.",
+                "Cette identité n’existe plus.",
+                "Esta identidad ya no existe.",
             ),
             OrganisationError::NoSuchRule => said(
                 "This rule is gone.",

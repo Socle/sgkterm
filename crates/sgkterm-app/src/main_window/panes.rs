@@ -24,7 +24,7 @@ use sgkterm_core::{
     recent::Destination,
     session::{LocalShell, spawn_local},
     sftp::Way,
-    ssh::{Opening, SshRequest, destination},
+    ssh::{Opening, SshRequest, destination_as},
     tabs,
     terminal::TerminalSize,
     theme::alert_colours,
@@ -290,8 +290,15 @@ impl MainWindow {
         typed: &Destination,
         cx: &App,
     ) -> Result<(SshRequest, Opening), String> {
-        let opening = servers::defaults(cx)
-            .and_then(|defaults| destination(&typed.server, &typed.jumps, &typed.key, &defaults));
+        let opening = servers::defaults(cx).and_then(|defaults| {
+            destination_as(
+                &typed.server,
+                &typed.jumps,
+                &typed.key,
+                typed.identity.as_deref(),
+                &defaults,
+            )
+        });
         let language = cx.global::<Preferences>().language;
         let (opening, known_hosts) = match (opening, preferences::known_hosts()) {
             (Ok(opening), Some(known_hosts)) => (opening, known_hosts),
@@ -334,13 +341,21 @@ impl MainWindow {
             record,
             proxy: _,
             env: _,
+            identity,
+            offered: _,
+            missing_identity,
         } = opening;
         let name = route
             .last()
             .map(|hop| hop.alias.clone().unwrap_or_else(|| hop.account()))
             .unwrap_or_else(|| typed.server.clone());
+        // Which identity a session was opened with is on its tab.
+        let name = match &identity {
+            Some(identity) => format!("{name} · {identity}"),
+            None => name,
+        };
         // What the configuration asks and SGKterm does not do is said.
-        let notes: Vec<String> = route
+        let mut notes: Vec<String> = route
             .iter()
             .filter(|hop| !hop.ignored.is_empty())
             .map(|hop| {
@@ -348,6 +363,10 @@ impl MainWindow {
                 language.ignored_options(&server, &hop.ignored)
             })
             .collect();
+        // A default identity that cannot serve is not hidden.
+        if let Some(missing) = &missing_identity {
+            notes.push(language.identity_missing(missing));
+        }
         let origin = Origin::Remote {
             typed: typed.clone(),
             server,

@@ -32,6 +32,8 @@ pub enum VaultGroup {
     Folders,
     /// Passwords of servers.
     Servers,
+    /// Passwords of identities.
+    Identities,
     /// Passwords of `sudo`, on any server.
     Sudo,
     /// Passphrases of private keys.
@@ -46,6 +48,7 @@ impl VaultGroup {
         match self {
             Self::Folders => Text::HomeFolders,
             Self::Servers => Text::HomeServers,
+            Self::Identities => Text::IdentitiesButton,
             Self::Sudo => Text::SudoKind,
             Self::Keys => Text::PassphraseKind,
             Self::Kerberos => Text::KerberosKind,
@@ -156,6 +159,8 @@ pub(crate) fn vault_row(entry: &SecretId, named: &impl Fn(&str) -> Option<String
         SecretId::Inventory { place, account } => {
             let group = if place.starts_with("folder:") {
                 VaultGroup::Folders
+            } else if place.starts_with("identity:") {
+                VaultGroup::Identities
             } else {
                 VaultGroup::Servers
             };

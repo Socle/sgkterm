@@ -16,7 +16,7 @@ use gpui::{
     px, rgba,
 };
 use sgkterm_core::{
-    dialog::{Choice, Dialog, Page, Role, RowList, TagOrigin, Target, TextField},
+    dialog::{Choice, Dialog, Role, RowList, TagOrigin, Target, TextField},
     geometry,
     i18n::Text,
     recent,
@@ -410,53 +410,59 @@ impl DialogView {
         let paper = appearance::colour(theme.background);
         let language = cx.global::<Preferences>().language;
         let active = focused && self.dialog.target() == Target::Pages;
-        let tabs = Page::ALL.into_iter().enumerate().map(|(rank, page)| {
-            let name = SharedString::from(language.text(page.text()));
-            let count = self.dialog.own_settings(page);
-            let pill = (count > 0).then(|| {
+        let tabs = self
+            .dialog
+            .pages()
+            .iter()
+            .copied()
+            .enumerate()
+            .map(|(rank, page)| {
+                let name = SharedString::from(language.text(page.text()));
+                let count = self.dialog.own_settings(page);
+                let pill = (count > 0).then(|| {
+                    div()
+                        .min_w(px(16.0))
+                        .px_1()
+                        .flex()
+                        .justify_center()
+                        .rounded_full()
+                        .bg(border)
+                        .text_size(px(11.0))
+                        .child(SharedString::from(count.to_string()))
+                });
                 div()
-                    .min_w(px(16.0))
-                    .px_1()
+                    .id(("page", rank))
                     .flex()
+                    .flex_1()
+                    .items_center()
+                    .gap_1p5()
                     .justify_center()
-                    .rounded_full()
-                    .bg(border)
-                    .text_size(px(11.0))
-                    .child(SharedString::from(count.to_string()))
+                    .px_3()
+                    .py_1()
+                    .rounded_md()
+                    .border_1()
+                    .border_color(if active && page == shown {
+                        ring
+                    } else {
+                        gpui::transparent_black()
+                    })
+                    .when(page == shown, |tab| tab.bg(selection))
+                    .when(page != shown, |tab| tab.hover(|style| style.bg(paper)))
+                    .child(name)
+                    .children(pill)
+                    .when(count > 0, |tab| {
+                        tab.tooltip(icons::tip(language.set_here(count)))
+                    })
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |view, _, window, cx| {
+                            view.dialog.show_page(page);
+                            view.body.set_offset(gpui::Point::default());
+                            window.focus(&view.focus, cx);
+                            cx.notify();
+                        }),
+                    )
             });
-            div()
-                .id(("page", rank))
-                .flex()
-                .flex_1()
-                .items_center()
-                .gap_1p5()
-                .justify_center()
-                .px_3()
-                .py_1()
-                .rounded_md()
-                .border_1()
-                .border_color(if active && page == shown {
-                    ring
-                } else {
-                    gpui::transparent_black()
-                })
-                .when(page == shown, |tab| tab.bg(selection))
-                .when(page != shown, |tab| tab.hover(|style| style.bg(paper)))
-                .child(name)
-                .children(pill)
-                .when(count > 0, |tab| {
-                    tab.tooltip(icons::tip(language.set_here(count)))
-                })
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(move |view, _, window, cx| {
-                        view.dialog.show_page(page);
-                        view.body.set_offset(gpui::Point::default());
-                        window.focus(&view.focus, cx);
-                        cx.notify();
-                    }),
-                )
-        });
         // A frame of their own shows what can be chosen before any click.
         let tabs = tabs.enumerate().map(|(rank, tab)| {
             // A line parts each name from the one before.

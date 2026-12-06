@@ -203,7 +203,20 @@ impl Bundle {
             held.servers.values_mut().for_each(|s| s.tags.clear());
             held.notes.values_mut().for_each(|n| n.tags.clear());
         }
+        // Identities are one's own: neither they nor the names of those a place
+        // opens with by default go into a file given to someone else.
+        held.identities.clear();
+        held.folders
+            .values_mut()
+            .for_each(|folder| folder.identities.clear());
+        held.servers
+            .values_mut()
+            .for_each(|server| server.identities.clear());
+        held.notes
+            .values_mut()
+            .for_each(|note| note.identities.clear());
         held.each_settings(|settings| {
+            settings.identity = None;
             if !chosen.settings {
                 *settings = ServerSettings::default();
                 return;
@@ -565,6 +578,7 @@ impl Bundle {
                         folder,
                         tags: note.tags.clone(),
                         settings: follow(&note.settings),
+                        identities: Vec::new(),
                     },
                 );
                 done.added += 1;

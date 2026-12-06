@@ -404,6 +404,7 @@ fn the_buttons_are_those_that_can_act() {
             Action::Connect,
             Action::Beside,
             Action::Diagnose,
+            Action::OpenAs,
             Action::EditServer,
             Action::Move,
             Action::Tags,
@@ -411,6 +412,7 @@ fn the_buttons_are_those_that_can_act() {
             Action::NewFolder,
             Action::Rules,
             Action::TagRules,
+            Action::Identities,
             Action::Import,
             Action::Refresh,
             Action::Directory
@@ -426,6 +428,7 @@ fn the_buttons_are_those_that_can_act() {
             Action::Connect,
             Action::Beside,
             Action::Diagnose,
+            Action::OpenAs,
             Action::EditServer,
             Action::Move,
             Action::Tags,
@@ -436,6 +439,7 @@ fn the_buttons_are_those_that_can_act() {
             Action::DeleteFolder,
             Action::Rules,
             Action::TagRules,
+            Action::Identities,
             Action::Import,
             Action::Refresh,
             Action::Directory
@@ -634,14 +638,12 @@ fn a_new_server_goes_into_the_folder_shown() {
     assert_eq!(chosen(&form, "Folder"), "Prod");
     fill(&mut form, "Name", " web ");
     fill(&mut form, "Address", "192.0.2.10");
-    fill(&mut form, "Account", "deploy");
     fill(&mut form, "Port", "2222");
     form.focus(Target::Tags);
     form.field_mut().unwrap().insert("web, front,");
     form.edited();
     choose(&mut form, "Colour", "Orange");
     choose(&mut form, "Ticket delegation", "Never");
-    choose(&mut form, "Sign-in order", "Keys → Password");
     assert!(world.apply(&mut form), "{:?}", form.error);
     let server = world.organisation.servers().next().unwrap();
     assert_eq!(server.name, "web");
@@ -650,11 +652,10 @@ fn a_new_server_goes_into_the_folder_shown() {
     assert_eq!(
         server.settings,
         ServerSettings {
-            user: Some("deploy".to_owned()),
             port: Some(2222),
             jumps: None,
             key_file: None,
-            methods: Some(vec![MethodGroup::Keys, MethodGroup::Password]),
+            methods: None,
             delegation: Some(TicketDelegation::Never),
             colour: Some(AlertColour::Orange),
             sensitive: None,
@@ -666,6 +667,7 @@ fn a_new_server_goes_into_the_folder_shown() {
             resume: None,
             record: None,
             proxy: None,
+            ..ServerSettings::default()
         }
     );
 }
@@ -700,6 +702,7 @@ fn a_form_left_as_it_is_changes_nothing() {
         resume: None,
         record: None,
         proxy: None,
+        ..ServerSettings::default()
     };
     world
         .organisation
@@ -718,7 +721,6 @@ fn a_form_left_as_it_is_changes_nothing() {
         value(&form, "Go through (jump hosts)"),
         "root@gate:22, other@host.test:2"
     );
-    assert_eq!(value(&form, "Key file"), "none");
     assert!(world.apply(&mut form), "{:?}", form.error);
     assert_eq!(world.organisation, before);
     search(&mut browser, "");
@@ -786,7 +788,6 @@ fn a_form_says_what_is_wrong_and_keeps_what_was_typed() {
         ("Address", "a b"),
         ("Port", "70000"),
         ("Port", "x"),
-        ("Account", "a b"),
         ("Go through (jump hosts)", "a b"),
     ] {
         for language in Language::ALL {
@@ -820,10 +821,10 @@ fn the_name_and_address_of_a_discovered_server_are_not_asked() {
     assert!(form.fields.iter().all(|field| field.label != "Name"));
     assert!(form.fields.iter().all(|field| field.label != "Address"));
     assert!(form.body.join(" ").contains("web.sgkterm.test"));
-    fill(&mut form, "Account", "operator");
+    fill(&mut form, "Port", "2200");
     assert!(world.apply(&mut form), "{:?}", form.error);
     let note = world.organisation.note("web.sgkterm.test").unwrap();
-    assert_eq!(note.settings.user.as_deref(), Some("operator"));
+    assert_eq!(note.settings.port, Some(2200));
 }
 
 #[test]
@@ -862,8 +863,6 @@ fn the_hints_say_what_applies_to_an_empty_field() {
     assert_eq!(value(&form, "Port"), "1");
     // What would apply without the value of the server.
     assert!(hint(&form, "Port").contains("2200") && hint(&form, "Port").contains("Prod"));
-    assert!(hint(&form, "Account").contains("configured"));
-    assert!(hint(&form, "Account").contains("ssh_config"));
     let colour = form.choices.iter().find(|c| c.label == "Colour").unwrap();
     let inherited = colour.hint.as_deref().unwrap();
     assert!(inherited.contains("Red") && inherited.contains("Prod"));
@@ -903,13 +902,13 @@ fn a_folder_is_made_renamed_moved_and_set() {
     browser.select_row(3);
     let mut form = world.form(&browser, BrowserAction::EditFolder);
     fill(&mut form, "Name", "front");
-    fill(&mut form, "Account", "www");
+    fill(&mut form, "Port", "2201");
     choose(&mut form, "Parent folder", "(top)");
     assert!(world.apply(&mut form), "{:?}", form.error);
     assert_eq!(world.organisation.path(web), "front");
     assert_eq!(
-        world.organisation.folder_settings(web).unwrap().user,
-        Some("www".to_owned())
+        world.organisation.folder_settings(web).unwrap().port,
+        Some(2201)
     );
     // A folder cannot go under itself: nothing changes.
     world.refresh(&mut browser);
@@ -1722,6 +1721,7 @@ fn a_right_click_offers_what_acts_on_the_servers() {
             Action::Connect,
             Action::Beside,
             Action::Diagnose,
+            Action::OpenAs,
             Action::EditServer,
             Action::Move,
             Action::Tags,
@@ -2021,17 +2021,15 @@ fn a_key_file_may_be_chosen_wherever_it_is_asked_for() {
     let browser = world.browser();
     let defaults = world.defaults();
     for action in [BrowserAction::NewServer, BrowserAction::NewFolder] {
-        let mut form = browser.form(action, Language::English, &defaults).unwrap();
+        let form = browser.form(action, Language::English, &defaults).unwrap();
         let picked: Vec<&str> = form
             .fields
             .iter()
             .filter(|field| field.picks_file)
             .map(|field| field.label.as_str())
             .collect();
-        assert_eq!(picked, ["Key file"]);
-        let rank = form.fields.iter().position(|field| field.picks_file);
-        form.folder_chosen(rank.unwrap(), "/home/alice/.ssh/id_test");
-        assert_eq!(value(&form, "Key file"), "/home/alice/.ssh/id_test");
+        // A key belongs to an identity, not to a server or a folder.
+        assert!(picked.is_empty(), "{picked:?}");
     }
     let quick = Dialog::quick_connect(Language::English);
     let picked: Vec<bool> = quick.fields.iter().map(|field| field.picks_file).collect();

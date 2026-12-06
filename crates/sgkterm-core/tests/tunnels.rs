@@ -25,7 +25,6 @@ use sgkterm_core::{
     },
 };
 use support::{Client, Rules, Server, no_question};
-use tokio::net::TcpSocket;
 
 const PATIENCE: Duration = Duration::from_secs(10);
 
@@ -64,12 +63,13 @@ fn flood() -> SocketAddr {
     address
 }
 
-/// A port nothing listens on, for as long as the socket given with it is kept:
-/// a port only let go may be handed to a test running beside this one.
-fn closed() -> (SocketAddr, TcpSocket) {
-    let socket = TcpSocket::new_v4().unwrap();
-    socket.bind((Ipv4Addr::LOCALHOST, 0).into()).unwrap();
-    (socket.local_addr().unwrap(), socket)
+/// A port that refuses connections at once, on every system. One merely bound
+/// is not refused everywhere: on macOS the connection hangs until a timeout,
+/// which the tests then raced; one only let go may be handed to a test running
+/// beside this one. The first port, which no program of a user listens on, is
+/// refused the same way.
+fn closed() -> SocketAddr {
+    (Ipv4Addr::LOCALHOST, 1).into()
 }
 
 fn connected(port: u16) -> TcpStream {
@@ -226,7 +226,7 @@ fn a_tunnel_opens_no_shell() {
 #[test]
 fn a_destination_that_cannot_be_reached_is_said_and_the_tunnel_stays() {
     let (server, home) = (server(), Home::new());
-    let (gone, _held) = closed();
+    let gone = closed();
     let (mut client, port) = home.listening(&server, to(gone));
     assert!(ends(&mut connected(port)));
     let said = client.until(no_question, |progress| match progress {
@@ -372,7 +372,7 @@ fn a_proxy_refuses_what_it_does_not_do() {
     assert_eq!(status, 1);
     assert!(ends(&mut stream));
     // A destination the server cannot reach.
-    let (gone, _held) = closed();
+    let gone = closed();
     let (mut stream, status) = ask(port, 1, 1, &[127, 0, 0, 1], gone.port());
     assert_eq!(status, 5);
     assert!(ends(&mut stream));

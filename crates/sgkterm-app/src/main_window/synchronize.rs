@@ -10,7 +10,7 @@ use sgkterm_core::{
     dialog::{Dialog, Role},
     i18n::Text,
     password_prompt::to_fill,
-    ssh::destination,
+    ssh::destination_as,
     sync::{Inclusion, Pane, Synchronized, Typed, mixed_prompts, propose},
 };
 
@@ -126,7 +126,10 @@ impl MainWindow {
             let Ok(Some(typed)) = typed else {
                 continue;
             };
-            if let Ok(opening) = destination(&typed.server, &typed.jumps, &typed.key, &defaults) {
+            let identity = typed.identity.as_deref();
+            if let Ok(opening) =
+                destination_as(&typed.server, &typed.jumps, &typed.key, identity, &defaults)
+            {
                 view.update(cx, |view, cx| {
                     view.sensitive = opening.sensitive;
                     // So that a setting changed applies without reconnecting.

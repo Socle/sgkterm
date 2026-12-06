@@ -188,9 +188,13 @@ fn each_setting_is_inherited_on_its_own_and_the_nearest_wins() {
     assert_eq!(world.target("db").account(), "top@db.example.test:3000");
 
     let catalog = world.defaults().catalog;
-    let effective = catalog.effective(catalog.entry(&web).unwrap());
+    // The account is an identity now: the one the server opens with.
+    let effective = catalog
+        .effective_as(catalog.entry(&web).unwrap(), None)
+        .unwrap()
+        .effective;
     let user = effective.user.unwrap();
-    assert_eq!((user.value.as_str(), user.from), ("own", Source::Server));
+    assert_eq!((user.value.as_str(), user.from), ("own", Source::Identity));
     let port = effective.port.unwrap();
     assert_eq!((port.value, port.from), (3000, Source::Folder(low)));
     assert!(effective.jumps.is_none());

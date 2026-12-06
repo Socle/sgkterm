@@ -34,6 +34,13 @@ pub enum Target {
     Command(Command),
     /// A server, by its designation, to open.
     Server(String),
+    /// A server, to open with an identity other than its default one.
+    ServerAs {
+        /// The server, by its designation.
+        server: String,
+        /// The identity.
+        identity: String,
+    },
     /// Every server of a folder or of a tag, to open together.
     Group(Group),
     /// A workspace, by its name, to open.
@@ -194,6 +201,35 @@ fn lines(language: Language, sources: &Sources) -> Vec<Line> {
         );
         Line::new(Target::Server(name.clone()), &name, of, of, &known)
     });
+    // Each identity a server may be opened with, but the one it opens with.
+    let servers_as = sources.catalog.entries().iter().flat_map(|entry| {
+        let catalog = sources.catalog;
+        let used = catalog
+            .effective_as(entry, None)
+            .ok()
+            .and_then(|applied| applied.identity)
+            .map(|known| known.identity.name);
+        let name = catalog.designation(entry);
+        catalog
+            .identities_for(entry)
+            .into_iter()
+            .map(|known| known.identity.name)
+            .filter(move |identity| used.as_ref() != Some(identity))
+            .map(move |identity| {
+                let of = kind(Text::PaletteServer);
+                let title = format!("{name} · {identity}");
+                Line::new(
+                    Target::ServerAs {
+                        server: name.clone(),
+                        identity: identity.clone(),
+                    },
+                    &title,
+                    of,
+                    of,
+                    &identity,
+                )
+            })
+    });
     let workspaces = sources
         .workspaces
         .iter()
@@ -238,6 +274,7 @@ fn lines(language: Language, sources: &Sources) -> Vec<Line> {
     commands
         .chain(groups)
         .chain(servers)
+        .chain(servers_as)
         .chain(workspaces)
         .chain(snippets)
         .chain(tunnels)

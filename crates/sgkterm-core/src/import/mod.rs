@@ -249,6 +249,8 @@ fn configuration(file: &Path, home: &Path) -> Result<Found, ImportError> {
                     resume: None,
                     record: None,
                     proxy: None,
+                    identity: None,
+                    ..ServerSettings::default()
                 },
                 ..NewServer::default()
             }

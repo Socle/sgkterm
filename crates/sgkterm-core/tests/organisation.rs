@@ -117,10 +117,15 @@ fn the_folder_to_file_into_is_fixed() {
     organisation
         .set_folder_settings(FolderId::UNSORTED, settings.clone())
         .unwrap();
+    // The account becomes an identity, the one the folder opens with.
     assert_eq!(
         organisation.folder_settings(FolderId::UNSORTED),
-        Some(&settings)
+        Some(&ServerSettings {
+            identity: Some("admin".to_owned()),
+            ..ServerSettings::default()
+        })
     );
+    assert_eq!(organisation.identities()[0].user.as_deref(), Some("admin"));
     assert_eq!(
         organisation.set_folder_settings(FolderId::ROOT, settings),
         Err(OrganisationError::FixedFolder)
@@ -495,6 +500,7 @@ fn full() -> Organisation {
         resume: None,
         record: None,
         proxy: None,
+        ..ServerSettings::default()
     };
     organisation
         .set_folder_settings(production, settings.clone())
@@ -579,7 +585,7 @@ fn a_file_that_cannot_be_trusted_is_said_so() {
             "{content:?}"
         );
     }
-    fs::write(&file, "version = 13\nsurprise = true\n").unwrap();
+    fs::write(&file, "version = 14\nsurprise = true\n").unwrap();
     assert_eq!(Organisation::load(&file), Err(LoadError::Newer));
     assert!(matches!(
         Organisation::load(folder.path()),

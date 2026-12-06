@@ -44,7 +44,6 @@ fn world() -> World {
         .add_server(server("gate", other, ServerSettings::default()))
         .unwrap();
     let settings = ServerSettings {
-        user: Some("alice".to_owned()),
         port: Some(2222),
         script: Some("cd /srv".to_owned()),
         jumps: Some(vec![Jump::Server {
@@ -173,7 +172,6 @@ fn what_runs_or_redirects_is_imported_only_when_said() {
         .unwrap();
     assert_eq!(done.changed, 0);
     let alpha = organisation.servers().next().unwrap();
-    assert_eq!(alpha.settings.user.as_deref(), Some("alice"));
     assert_eq!(alpha.settings.script, None);
     assert_eq!(alpha.settings.jumps, None);
     assert_eq!(organisation.path(alpha.folder), "lab/web");

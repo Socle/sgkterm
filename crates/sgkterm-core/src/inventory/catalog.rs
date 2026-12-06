@@ -8,8 +8,9 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use super::{
-    AlertColour, FilingRule, Folder, FolderId, Inventory, Jump, MethodGroup, Organisation,
-    ServerId, ServerSettings, SmartView, TagRule, organisation,
+    AlertColour, Applied, FilingRule, Folder, FolderId, Identity, IdentityError, IdentityScope,
+    Inventory, Jump, Known, MethodGroup, Organisation, ServerId, ServerSettings, SmartView,
+    TagRule, organisation,
 };
 use crate::{discovery::Access, recording::Record, settings::TicketDelegation};
 
@@ -40,6 +41,8 @@ pub struct Entry {
     pub access: Option<Access>,
     /// Its own settings.
     pub settings: ServerSettings,
+    /// The identities it defines for itself alone.
+    pub identities: Vec<Identity>,
 }
 
 /// Where an applied setting comes from.
@@ -49,6 +52,8 @@ pub enum Source {
     Server,
     /// A folder above it.
     Folder(FolderId),
+    /// The identity a session is opened with.
+    Identity,
 }
 
 /// A setting of the inventory that applies to a server.
@@ -129,6 +134,8 @@ pub struct Effective {
     pub scripts: Vec<Inherited<String>>,
     /// The lines of variables, the top folder's first.
     pub env: Vec<Inherited<String>>,
+    /// The name of the identity opened by default.
+    pub identity: Option<Inherited<String>>,
 }
 
 /// What a warning colour is shown with.
@@ -140,6 +147,8 @@ pub enum AlertLabel {
     Unsorted,
     /// The server, when it is in no folder.
     Server(String),
+    /// The identity the session was opened with.
+    Identity(String),
 }
 
 /// The warning of a session.
@@ -175,6 +184,7 @@ pub struct Catalog {
     views: Vec<SmartView>,
     rules: Vec<FilingRule>,
     tag_rules: Vec<TagRule>,
+    identities: Vec<Identity>,
     entries: Vec<Entry>,
     ids: BTreeMap<ServerId, usize>,
     /// The discovered servers, by full name.
@@ -225,6 +235,7 @@ impl Catalog {
                 aliases: note.map_or_else(Vec::new, |note| note.aliases.clone()),
                 access: Some(server.access),
                 settings: note.map_or_else(Default::default, |note| note.settings.clone()),
+                identities: note.map_or_else(Vec::new, |note| note.identities.clone()),
             }
         });
         let manual = organisation.servers().map(|server| Entry {
@@ -240,6 +251,7 @@ impl Catalog {
             aliases: Vec::new(),
             access: None,
             settings: server.settings.clone(),
+            identities: server.identities.clone(),
         });
         let mut entries: Vec<Entry> = discovered.chain(manual).collect();
         entries.sort_by_cached_key(|entry| (key(&entry.name), entry.id.clone()));
@@ -266,6 +278,7 @@ impl Catalog {
         }
         catalog.rules = organisation.rules().to_vec();
         catalog.tag_rules = organisation.tag_rules().to_vec();
+        catalog.identities = organisation.identities().to_vec();
         catalog.views = organisation.views().cloned().collect();
         catalog
             .views
@@ -593,6 +606,7 @@ impl Catalog {
             take(&mut effective.resume, &settings.resume, from);
             take(&mut effective.record, &settings.record, from);
             take(&mut effective.proxy, &settings.proxy, from);
+            take(&mut effective.identity, &settings.identity, from);
         };
         // From the server up; an empty line stops what is above it.
         let mut cut = false;
@@ -625,6 +639,209 @@ impl Catalog {
         effective.scripts = scripts;
         effective.env = self.gathered(entry, |settings| settings.env.as_deref());
         effective
+    }
+
+    /// The folders above a server, the nearest first, as far as they are known.
+    fn chain(&self, folder: FolderId) -> Vec<FolderId> {
+        let mut chain = Vec::new();
+        let mut next = folder;
+        while let Some(found) = self.folders.get(&next) {
+            chain.push(next);
+            next = found.parent;
+        }
+        chain
+    }
+
+    /// The identities that apply to a server, whatever is offered, by name: the
+    /// global ones, each hidden by one of the same name defined in a folder
+    /// above the server, the nearest folder first.
+    fn visible(&self, entry: &Entry) -> BTreeMap<String, Known> {
+        let mut seen = self.visible_in(entry.folder);
+        // What the server defines for itself is the nearest of all.
+        for identity in &entry.identities {
+            let known = Known {
+                identity: identity.clone(),
+                scope: IdentityScope::Server(entry.id.clone()),
+            };
+            seen.insert(key(&identity.name), known);
+        }
+        seen
+    }
+
+    /// The same for what a folder holds.
+    fn visible_in(&self, folder: FolderId) -> BTreeMap<String, Known> {
+        let mut seen: BTreeMap<String, Known> = self
+            .identities
+            .iter()
+            .map(|identity| {
+                let known = Known {
+                    identity: identity.clone(),
+                    scope: IdentityScope::Global,
+                };
+                (key(&identity.name), known)
+            })
+            .collect();
+        // From the top: what is nearer comes last and takes the name.
+        for folder in self.chain(folder).into_iter().rev() {
+            for identity in &self.folders[&folder].identities {
+                let known = Known {
+                    identity: identity.clone(),
+                    scope: IdentityScope::Folder(folder),
+                };
+                seen.insert(key(&identity.name), known);
+            }
+        }
+        seen
+    }
+
+    /// Every identity of the organisation: the global ones by name, then those
+    /// of the folders, by path and name.
+    pub fn all_identities(&self) -> Vec<Known> {
+        let mut known: Vec<Known> = self
+            .identities
+            .iter()
+            .map(|identity| Known {
+                identity: identity.clone(),
+                scope: IdentityScope::Global,
+            })
+            .collect();
+        known.sort_by_cached_key(|known| key(&known.identity.name));
+        let mut folders: Vec<(String, FolderId)> = self
+            .folders
+            .keys()
+            .map(|&folder| (key(&self.path(folder)), folder))
+            .collect();
+        folders.sort();
+        for (_, folder) in folders {
+            let mut held: Vec<Known> = self.folders[&folder]
+                .identities
+                .iter()
+                .map(|identity| Known {
+                    identity: identity.clone(),
+                    scope: IdentityScope::Folder(folder),
+                })
+                .collect();
+            held.sort_by_cached_key(|known| key(&known.identity.name));
+            known.extend(held);
+        }
+        let mut servers: Vec<&Entry> = self
+            .entries
+            .iter()
+            .filter(|entry| !entry.identities.is_empty())
+            .collect();
+        servers.sort_by_cached_key(|entry| (key(&entry.name), entry.id.clone()));
+        for entry in servers {
+            let mut held: Vec<Known> = entry
+                .identities
+                .iter()
+                .map(|identity| Known {
+                    identity: identity.clone(),
+                    scope: IdentityScope::Server(entry.id.clone()),
+                })
+                .collect();
+            held.sort_by_cached_key(|known| key(&known.identity.name));
+            known.extend(held);
+        }
+        known
+    }
+
+    /// The names of every identity defined anywhere, once each, sorted.
+    pub fn identity_names(&self) -> Vec<String> {
+        let mut seen = BTreeSet::new();
+        let mut names: Vec<String> = self
+            .all_identities()
+            .into_iter()
+            .map(|known| known.identity.name)
+            .filter(|name| seen.insert(key(name)))
+            .collect();
+        names.sort_by_cached_key(|name| key(name));
+        names
+    }
+
+    /// The identities a folder makes available to what it holds, the nearest
+    /// first, those of the whole organisation last.
+    pub fn identities_in(&self, folder: FolderId) -> Vec<Known> {
+        self.nearest_first(folder, self.visible_in(folder))
+    }
+
+    /// The identities a server may be opened with: its own, then those visible
+    /// from its folder, the nearest first.
+    pub fn identities_for(&self, entry: &Entry) -> Vec<Known> {
+        self.nearest_first(entry.folder, self.visible(entry))
+    }
+
+    fn nearest_first(&self, folder: FolderId, seen: BTreeMap<String, Known>) -> Vec<Known> {
+        let depth = |known: &Known| match &known.scope {
+            IdentityScope::Server(_) => 0,
+            IdentityScope::Folder(held) => self
+                .chain(folder)
+                .iter()
+                .position(|above| above == held)
+                .map_or(usize::MAX - 1, |at| at + 1),
+            IdentityScope::Global => usize::MAX,
+        };
+        let mut known: Vec<Known> = seen.into_values().collect();
+        known.sort_by_cached_key(|known| (depth(known), key(&known.identity.name)));
+        known
+    }
+
+    /// What the inventory sets for a server opened with an identity: the
+    /// `choice` if there is one, else the default of the server or of its
+    /// folders, else none, and the settings are then those of `effective`.
+    /// What the identity sets replaces what the server and its folders say.
+    /// A default that is gone or single use does not serve and is reported.
+    pub fn effective_as(
+        &self,
+        entry: &Entry,
+        choice: Option<&str>,
+    ) -> Result<Applied, IdentityError> {
+        let mut effective = self.effective(entry);
+        let mut missing = None;
+        let known = match choice {
+            // Chosen apart from every identity: the settings as they are.
+            Some(name) if name.trim().is_empty() => None,
+            Some(name) => {
+                let wanted = key(name.trim());
+                let offered = self.identities_for(entry);
+                let found = offered
+                    .into_iter()
+                    .find(|known| key(&known.identity.name) == wanted);
+                Some(found.ok_or_else(|| IdentityError::Unknown(name.to_owned()))?)
+            }
+            None => match effective.identity.as_ref().map(|name| name.value.clone()) {
+                None => None,
+                Some(name) => {
+                    let found = self
+                        .visible(entry)
+                        .remove(&key(name.trim()))
+                        .filter(|known| !known.identity.single_use);
+                    if found.is_none() {
+                        missing = Some(name);
+                    }
+                    found
+                }
+            },
+        };
+        if let Some(known) = &known {
+            let identity = &known.identity;
+            let from = Source::Identity;
+            fn set<T: Clone>(slot: &mut Option<Inherited<T>>, value: &Option<T>, from: Source) {
+                if let Some(value) = value {
+                    *slot = Some(Inherited {
+                        value: value.clone(),
+                        from,
+                    });
+                }
+            }
+            set(&mut effective.user, &identity.user, from);
+            set(&mut effective.methods, &identity.methods, from);
+            set(&mut effective.key_file, &identity.key_file, from);
+        }
+        Ok(Applied {
+            effective,
+            identity: known,
+            missing,
+        })
     }
 
     /// The lines a server and its folders add one to another, the top folder's
@@ -679,6 +896,13 @@ impl Catalog {
     /// The name of the folder or server a password is kept for, while it is
     /// there.
     pub fn place_name(&self, place: &str) -> Option<String> {
+        if place.starts_with("identity:") {
+            return self
+                .all_identities()
+                .into_iter()
+                .find(|known| identity_place(known.identity.id) == place)
+                .map(|known| known.identity.name);
+        }
         if let Some(folder) = self.entries.iter().find_map(|entry| {
             self.places(entry)
                 .into_iter()
@@ -728,6 +952,13 @@ pub(crate) fn server_place(id: &ServerId) -> String {
 }
 
 /// How a folder is designated by the passwords kept for it.
+/// Where the password of an identity is kept in the vault, under no account:
+/// the one the identity names is checked when it is offered. It is the number
+/// of the identity, which neither a new name nor a new account changes.
+pub(crate) fn identity_place(id: u64) -> String {
+    format!("identity:{id}")
+}
+
 pub(crate) fn folder_place(folder: FolderId) -> String {
     format!("folder:{}", folder.0)
 }
