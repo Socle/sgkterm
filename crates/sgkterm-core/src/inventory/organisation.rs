@@ -521,6 +521,11 @@ fn identity_base(user: Option<&str>) -> String {
 }
 
 /// An identity as it will be kept: its name trimmed, what it sets checked.
+/// The identity as it would be kept, or why it cannot be.
+pub fn check_identity(identity: &Identity) -> Result<Identity, OrganisationError> {
+    checked_identity(identity.clone())
+}
+
 fn checked_identity(mut identity: Identity) -> Result<Identity, OrganisationError> {
     if !is_identity_name(&identity.name) {
         return Err(OrganisationError::BadName(identity.name));

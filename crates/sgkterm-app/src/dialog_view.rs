@@ -1204,6 +1204,8 @@ impl Render for DialogView {
             self.measured = true;
             cx.on_next_frame(window, |_, _, cx| cx.notify());
         }
+        settle(&self.body, window, cx);
+        settle(&self.scroll, window, cx);
         let theme = appearance::interface(window.appearance(), cx);
         let text = appearance::colour(theme.foreground);
         let paper = appearance::colour(theme.background);
@@ -1927,10 +1929,24 @@ fn more_below(scroll: &ScrollHandle) -> Option<gpui::Div> {
             .flex_none()
             .flex()
             .justify_center()
-            .text_size(px(11.0))
-            .opacity(0.6)
+            .text_size(px(15.0))
+            .line_height(px(12.0))
+            .opacity(0.8)
             .child("▾")
     })
+}
+
+/// What is cut off is known once drawn, and what is drawn changes (a page, a
+/// line added): draws again, once, when the extent seen now is not the one the
+/// hint was told from.
+fn settle(scroll: &ScrollHandle, window: &mut Window, cx: &mut Context<DialogView>) {
+    let told = scroll.max_offset().y;
+    let scroll = scroll.clone();
+    cx.on_next_frame(window, move |_, _, cx| {
+        if scroll.max_offset().y != told {
+            cx.notify();
+        }
+    });
 }
 
 text_input!(DialogView);

@@ -1826,6 +1826,10 @@ texts! {
     DefaultIdentityLabel => ("Default identity", "Identité par défaut", "Identidad por defecto"),
     /// Said before the name of a server that keeps an identity for itself.
     ServerScope => ("Server", "Serveur", "Servidor"),
+    /// The server being made, in the places an identity can be defined for.
+    NewServerScope => ("This new server", "Ce nouveau serveur", "Este servidor nuevo"),
+    /// The folder being made, in the places an identity can be defined for.
+    NewFolderScope => ("This new folder", "Ce nouveau dossier", "Esta carpeta nueva"),
     /// Where an identity is defined.
     DefinedForLabel => ("Defined for", "Définie pour", "Definida para"),
     /// An identity for everything.

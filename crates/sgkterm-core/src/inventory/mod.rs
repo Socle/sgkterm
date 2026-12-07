@@ -24,7 +24,7 @@ pub use organisation::exchange::{Bundle, DirectoryServers, Import, Imported, Sel
 pub(crate) use organisation::is_tag;
 pub use organisation::{
     Criterion, Duplicate, FilingRule, Folder, LoadError, ManualServer, NewServer, Note,
-    Organisation, OrganisationError, SmartView, TagRule,
+    Organisation, OrganisationError, SmartView, TagRule, check_identity,
 };
 pub use query::Query;
 pub(crate) use query::{folder_term, searched};

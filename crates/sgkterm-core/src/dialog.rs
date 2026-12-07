@@ -466,6 +466,8 @@ pub struct Dialog {
     page: Option<Page>,
     /// Where an identity made from the list is defined, unless chosen otherwise.
     identities_seen: Option<forms::Seen>,
+    /// The identities made from the form of a server not saved yet.
+    pending: Vec<forms::Pending>,
     /// The vault, in a question about a secret.
     vault: Option<VaultState>,
     /// The page of what the last attempt refused.
@@ -522,6 +524,7 @@ impl Dialog {
             vault: None,
             refused: std::cell::Cell::new(None),
             identities_seen: None,
+            pending: Vec::new(),
             form: None,
             above: [None, None],
             kept_place: None,
