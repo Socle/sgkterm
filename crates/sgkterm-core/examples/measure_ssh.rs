@@ -106,6 +106,7 @@ fn main() {
         kept_passwords: Default::default(),
         summary: false,
         script: Vec::new(),
+        tmux_session: None,
         signal_commands: false,
         proxy: None,
     };

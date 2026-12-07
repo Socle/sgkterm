@@ -187,6 +187,9 @@ pub struct SshRequest {
     pub summary: bool,
     /// Lines typed in the shell as soon as it is open, in order.
     pub script: Vec<String>,
+    /// The name of the server whose `tmux` session the script resumes in: the
+    /// clients attached to it are looked at before the script runs.
+    pub tmux_session: Option<String>,
     /// The variables the server is asked to set for the shell. It takes those
     /// it accepts and says nothing of the others.
     pub env: Vec<(String, String)>,
@@ -210,6 +213,7 @@ impl SshRequest {
             kept_passwords: PasswordTurns::default(),
             summary: false,
             script: Vec::new(),
+            tmux_session: None,
             env: Vec::new(),
             signal_commands: false,
             proxy: None,

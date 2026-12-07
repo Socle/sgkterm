@@ -442,6 +442,7 @@ impl Activity {
                 };
             }
             SessionEvent::Progress(_)
+            | SessionEvent::TmuxShared
             | SessionEvent::Output(_)
             | SessionEvent::Summary { .. }
             | SessionEvent::Folder { .. }

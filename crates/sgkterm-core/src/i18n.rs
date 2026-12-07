@@ -1468,6 +1468,12 @@ texts! {
         "Reprendre dans tmux sur le serveur",
         "Retomar en tmux en el servidor"
     ),
+    /// Said over a session joining a tmux session another client is attached to.
+    TmuxShared => (
+        "Another client is attached to this tmux session: what is typed and shown is shared, and the screen takes the size of the smallest.",
+        "Un autre client est attaché à cette session tmux : ce qui est tapé et affiché est partagé, et l’écran prend la taille du plus petit.",
+        "Otro cliente está conectado a esta sesión de tmux: lo que se escribe y se muestra se comparte, y la pantalla toma el tamaño del menor."
+    ),
     /// What a session records of its output, in a file.
     RecordLabel => (
         "Record the session in a file",

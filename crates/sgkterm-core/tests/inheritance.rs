@@ -613,6 +613,13 @@ fn resuming_with_tmux_is_off_unless_a_server_or_folder_asks_and_comes_last() {
     assert!(lines("plain").is_empty());
     assert_eq!(lines("own"), [tmux_for("own")]);
     assert!(lines("alice@elsewhere.example.test").is_empty());
+    // The server whose session is looked at for other clients: only when resuming.
+    let session = |name: &str| destination(name, "", "", &defaults).unwrap().tmux_session;
+    assert_eq!(session("web").as_deref(), Some("web"));
+    assert_eq!(session("own").as_deref(), Some("own"));
+    assert_eq!(session("quiet"), None);
+    assert_eq!(session("plain"), None);
+    assert_eq!(session("alice@elsewhere.example.test"), None);
 }
 
 #[test]
