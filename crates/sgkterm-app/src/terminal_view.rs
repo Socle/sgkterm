@@ -443,6 +443,23 @@ impl TerminalView {
         self.menu = None;
     }
 
+    /// Whether the session runs in a `tmux` session kept on the server.
+    pub fn resumes_tmux(&self) -> bool {
+        self.session.is_some()
+            && self
+                .kept
+                .as_ref()
+                .is_some_and(|request| request.tmux_session.is_some())
+    }
+
+    /// Has the `tmux` session of the server ended when this one is closed, if
+    /// no other client uses it.
+    pub fn end_tmux_on_close(&self) {
+        if let Some(session) = &self.session {
+            session.end_tmux_on_close();
+        }
+    }
+
     /// Whether a program runs, or is about to.
     pub fn is_live(&self) -> bool {
         self.session.is_some() || self.pending.is_some()

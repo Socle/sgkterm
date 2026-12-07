@@ -42,3 +42,16 @@ pub fn clients_command(server: &str) -> String {
 pub fn is_attached(answer: &str) -> bool {
     answer.lines().any(|line| !line.trim().is_empty())
 }
+
+/// The command ending the session of a server when no client but the one that
+/// runs it is attached, so that what another tab, window or computer is using
+/// stays. It is run by `sh`, whatever the shell of the account is; the name
+/// needs no quote.
+pub fn end_command(server: &str) -> String {
+    let name = session_name(server);
+    format!(
+        "sh -c 'command -v tmux >/dev/null 2>&1 && \
+         [ \"$(tmux list-clients -t {name} 2>/dev/null | wc -l)\" -le 1 ] && \
+         tmux kill-session -t {name}'"
+    )
+}

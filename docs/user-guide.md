@@ -124,7 +124,7 @@ All are off until you set them.
 | Commands on opening | Types your commands when the session opens |
 | Variables | Asks the server to set them; it only sets those it allows. Not for secrets |
 | Offer the kept password at sudo and su | Proposes it; you confirm with ⌘↩ / Ctrl+↩. If the vault is locked, the same key offers to open it. If it holds none, a banner under the terminal says so. With synchronized panes, one ⌘↩ fills each with its own |
-| Resume in tmux on the server | Brings your session back when you reconnect. It stays on the server until you end it; a second tab on the same server shares it, and says so |
+| Resume in tmux on the server | Brings your session back when you reconnect. It stays on the server until you end it; a second tab on the same server shares it, and says so. Closing the tab or pane asks whether to end it (*Keep it* is the default); it is never ended when the connection is cut, nor while another client uses it |
 | Record the session in a file | Saves the output. It may contain secrets |
 | Proxy | Connects through a SOCKS 5 or HTTP proxy |
 

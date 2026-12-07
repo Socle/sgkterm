@@ -1218,6 +1218,16 @@ texts! {
         "Fermer",
         "Cerrar"
     ),
+    /// Asks what to do with the `tmux` session of a server being left.
+    EndTmuxTitle => (
+        "End the tmux session?",
+        "Terminer la session tmux ?",
+        "¿Terminar la sesión tmux?"
+    ),
+    /// Ends the `tmux` session on the server.
+    EndTmuxEnd => ("End it", "La terminer", "Terminarla"),
+    /// Leaves the `tmux` session on the server, to resume it later.
+    EndTmuxKeep => ("Keep it", "La garder", "Mantenerla"),
     /// Asks a server for its files.
     FilesBrowse => ("Show the files", "Voir les fichiers", "Ver los archivos"),
     /// Said by the panel of files when no server is in front of it.
@@ -5678,6 +5688,21 @@ impl Language {
             format!("{file} cannot be read and is left as it is: {reason}."),
             format!("{file} est illisible et laissé tel quel : {reason}."),
             format!("No se puede leer {file} y se deja como está: {reason}."),
+        )
+    }
+
+    /// What leaving `count` sessions that resume in `tmux` leaves on the servers.
+    pub fn tmux_left(self, count: usize) -> String {
+        self.choose(
+            format!(
+                "{count} tmux session(s) are kept on the servers. End them, or keep them to resume later? A session still used from another place is never ended."
+            ),
+            format!(
+                "{count} session(s) tmux sont gardées sur les serveurs. Les terminer, ou les garder pour les reprendre plus tard ? Une session encore utilisée ailleurs n’est jamais terminée."
+            ),
+            format!(
+                "{count} sesión(es) tmux se conservan en los servidores. ¿Terminarlas o mantenerlas para retomarlas después? Una sesión que se usa en otro lugar nunca se termina."
+            ),
         )
     }
 

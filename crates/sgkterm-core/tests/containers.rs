@@ -1373,6 +1373,56 @@ fn a_session_resuming_in_tmux_alone_says_nothing() {
     only.end(no_question);
 }
 
+/// The names of the `tmux` sessions of the account, asked on another session.
+fn tmux_sessions(realm: &Realm) -> String {
+    let mut asking = scripted(realm, keyed(port("BASTION_PORT", 18022), realm), Vec::new());
+    // The answer is told from the line typed by the numbers the shell computes.
+    asking.type_line("echo L$((6 * 7))=$(tmux list-sessions -F '#{session_name}' 2>/dev/null | tr '\\n' ' ')=E$((6 * 8))");
+    asking.expect("=E48", no_question);
+    let text = asking.text();
+    let (_, after) = text.split_once("L42=").expect("an answer");
+    after.split_once("=E48").expect("an end").0.to_owned()
+}
+
+#[test]
+#[ignore = "needs the test servers"]
+fn leaving_a_session_alone_in_tmux_ends_its_session_on_the_server() {
+    let realm = Realm::new();
+    let mut leaving = resuming(&realm, "farewell");
+    leaving.type_line("echo here-$((20 + 4))");
+    leaving.expect("here-24", no_question);
+    assert!(tmux_sessions(&realm).contains("sgkterm-farewell"));
+    leaving.session.end_tmux_on_close();
+    drop(leaving);
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    while tmux_sessions(&realm).contains("sgkterm-farewell") {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the session is still there"
+        );
+        std::thread::sleep(Duration::from_millis(300));
+    }
+}
+
+#[test]
+#[ignore = "needs the test servers"]
+fn leaving_a_session_shared_in_tmux_keeps_the_session_for_the_other_client() {
+    let realm = Realm::new();
+    let mut first = resuming(&realm, "kept");
+    first.type_line("echo one-$((20 + 5))");
+    first.expect("one-25", no_question);
+    let mut second = resuming(&realm, "kept");
+    second.type_line("echo two-$((20 + 6))");
+    second.expect("two-26", no_question);
+    second.session.end_tmux_on_close();
+    drop(second);
+    std::thread::sleep(Duration::from_secs(3));
+    first.type_line("echo still-$((20 + 7))");
+    first.expect("still-27", no_question);
+    first.type_line("tmux kill-session");
+    first.end(no_question);
+}
+
 /// The line the cursor is on, as a terminal draws it.
 fn cursor_line(output: &[u8]) -> String {
     let mut terminal = Terminal::new(TerminalSize::new(80, 24), 100, Theme::dark());

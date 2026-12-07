@@ -159,6 +159,8 @@ pub(crate) trait Control: Send + Sync {
     /// Only a server takes or gives files.
     fn transfer(&self, _order: Order, _mark: Marker) {}
     fn stop_transfer(&self, _id: u64) {}
+    /// Only a server resumed in `tmux` has a session to end.
+    fn end_tmux_on_close(&self) {}
     /// Only connections ask questions.
     fn answer(&self, _id: u64, _answer: Answer) {}
     fn close(&self);
@@ -176,6 +178,13 @@ impl Session {
         control: Box<dyn Control>,
     ) -> Self {
         Self { events, control }
+    }
+
+    /// Has the `tmux` session of the server ended when this one is closed, if no
+    /// other client is attached to it. Without a word of this, closing leaves
+    /// it running on the server.
+    pub fn end_tmux_on_close(&self) {
+        self.control.end_tmux_on_close();
     }
 
     /// Answers a question of the session.
