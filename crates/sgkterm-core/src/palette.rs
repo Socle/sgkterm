@@ -133,6 +133,7 @@ fn applies(command: Command, sources: &Sources) -> bool {
         Command::Copy => place.selection,
         Command::PaneToTab | Command::BalancePanes => place.shared,
         Command::TogglePane => place.synchronized.is_some(),
+        Command::Reconnect => place.ended,
         Command::Diagnose => place.remote,
         Command::Summary => place.remote && place.ready,
         Command::ShowFiles => !place.shared,

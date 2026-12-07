@@ -79,6 +79,8 @@ pub enum TerminalViewEvent {
     Focused,
     /// Something was typed in it that other panes may receive too.
     Typed(Typed),
+    /// A key was pressed in a session that ended: the user wants it back.
+    Reconnect,
     /// The user validated the offer of a password in a synchronized terminal:
     /// every participant proposing one is to fill its own.
     FillEach,
@@ -110,6 +112,8 @@ pub struct TerminalView {
     session: Option<Session>,
     /// A connection waiting for its turn to open.
     pending: Option<Box<SshRequest>>,
+    /// What the session was opened with, to open it again once it ended.
+    kept: Option<Box<SshRequest>>,
     /// Where the session comes from, to open it again.
     pub origin: Origin,
     /// Whether its server asks to be confirmed before synchronized input.
@@ -270,6 +274,7 @@ impl TerminalView {
             terminal,
             session,
             pending: None,
+            kept: None,
             origin,
             sensitive: false,
             synchronized: false,
@@ -347,7 +352,37 @@ impl TerminalView {
     /// Keeps a connection until its turn to open.
     pub fn connect_later(&mut self, request: SshRequest) {
         self.hop = request.route.last().cloned();
+        self.kept = Some(Box::new(request.clone()));
         self.pending = Some(Box::new(request));
+    }
+
+    /// Whether the session of a server is over and can be opened again.
+    pub fn has_ended(&self) -> bool {
+        self.kept.is_some() && self.session.is_none() && self.pending.is_none()
+    }
+
+    /// Prepares the session that ended to be opened again, and says whether
+    /// it is: the window then has it start in its turn, as it does a new one.
+    pub fn reconnect(&mut self, cx: &mut Context<Self>) -> bool {
+        if !self.has_ended() {
+            return false;
+        }
+        self.pending = self.kept.clone();
+        self.connected = false;
+        self.typed = false;
+        self.files = None;
+        self.summary = None;
+        self.offer = None;
+        // What the old session left on: a program over the whole screen, the
+        // mouse, the keys it took, a hidden cursor.
+        self.terminal.advance(
+            b"\x1b[?1049l\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?2004l\x1b[?1l\x1b[0m\x1b[?25h",
+        );
+        let language = cx.global::<Preferences>().language;
+        self.note(language.text(Text::Reconnecting), cx);
+        cx.emit(TerminalViewEvent::Changed);
+        cx.notify();
+        true
     }
 
     /// Opens the connection kept, if there is one.
@@ -380,6 +415,7 @@ impl TerminalView {
             remote: matches!(self.origin, Origin::Remote { .. }),
             ready: self.is_ready(),
             synchronized: self.tab_synchronized.then_some(self.synchronized),
+            ended: self.has_ended(),
         }
     }
 
@@ -692,6 +728,9 @@ impl TerminalView {
                         self.announce(&language.session_ended(&end), cx);
                         if failed && self.origin != Origin::Local {
                             self.note(language.text(Text::DiagnosisOffered), cx);
+                        }
+                        if self.has_ended() {
+                            self.note(language.text(Text::PressToReconnect), cx);
                         }
                         // Nothing will be typed any more.
                         self.terminal.advance(b"\x1b[?25l");
@@ -1033,6 +1072,12 @@ impl TerminalView {
     /// Takes what the user typed or pasted, to this terminal alone unless it is
     /// synchronized with others.
     fn input(&mut self, typed: Typed, cx: &mut Context<Self>) {
+        // Nothing runs to take it: a key, or a text, opens the session again.
+        // What is pasted is not lost to a key it was not.
+        if self.has_ended() && !matches!(typed, Typed::Paste(_)) {
+            cx.emit(TerminalViewEvent::Reconnect);
+            return;
+        }
         if self.synchronized || self.runs_unread(&typed).is_some() {
             self.menu = None;
             cx.emit(TerminalViewEvent::Typed(typed));
@@ -1510,6 +1555,11 @@ impl TerminalView {
         // Whether a key types anything does not depend on the mode.
         let typed = Typed::Key(press);
         if typed.bytes(&self.terminal.mode(), option_as_meta).is_some() {
+            // A shortcut is no key to open a session again with.
+            let modifiers = event.keystroke.modifiers;
+            if self.has_ended() && (modifiers.platform || modifiers.control) {
+                return;
+            }
             self.input(typed, cx);
             cx.stop_propagation();
         }

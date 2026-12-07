@@ -37,10 +37,10 @@ use crate::{
     actions::{
         About, BalancePanes, ChangeMasterPassword, ChooseTheme, ClosePane, CloseTab, CopyData,
         Diagnose, Keys, LockVault, MachineSummary, Minimize, NewTab, NextTab, PaneDown, PaneLeft,
-        PaneRight, PaneToTab, PaneUp, PreviousTab, QuickConnect, ReplaceVault, SaveWorkspace,
-        ShowFiles, ShowKerberos, ShowKeys, ShowPalette, ShowServers, ShowSettings, ShowShortcuts,
-        ShowSnippets, ShowTicket, ShowTunnels, ShowVault, ShowWorkspaces, SplitColumns, SplitRows,
-        Synchronise, TogglePane, ToggleSync, Zoom,
+        PaneRight, PaneToTab, PaneUp, PreviousTab, QuickConnect, Reconnect, ReplaceVault,
+        SaveWorkspace, ShowFiles, ShowKerberos, ShowKeys, ShowPalette, ShowServers, ShowSettings,
+        ShowShortcuts, ShowSnippets, ShowTicket, ShowTunnels, ShowVault, ShowWorkspaces,
+        SplitColumns, SplitRows, Synchronise, TogglePane, ToggleSync, Zoom,
     },
     appearance,
     diagnosis_view::{DiagnosisEvent, DiagnosisView},
@@ -1789,6 +1789,11 @@ impl Render for MainWindow {
                     main.summarize_focused(cx);
                 }))
             })
+            .on_action(cx.listener(|main, _: &Reconnect, window, cx| {
+                if let Some(view) = main.active_view() {
+                    main.reconnect(&view, window, cx);
+                }
+            }))
             .when(diagnosable, |content| {
                 content.on_action(cx.listener(|main, _: &Diagnose, window, cx| {
                     main.diagnose_focused(window, cx);

@@ -52,6 +52,8 @@ pub enum Command {
     ShowWorkspaces,
     /// Show the snippets.
     ShowSnippets,
+    /// Open the session of the pane again, once it ended.
+    Reconnect,
     /// Follow the connection of the pane step by step.
     Diagnose,
     /// Read the summary of the machine of the pane.
@@ -118,7 +120,7 @@ pub enum Command {
 
 impl Command {
     /// Every command, in the order they are listed to the user.
-    pub const ALL: [Self; 51] = [
+    pub const ALL: [Self; 52] = [
         Self::NewTab,
         Self::QuickConnect,
         Self::CloseTab,
@@ -140,6 +142,7 @@ impl Command {
         Self::ShowServers,
         Self::ShowWorkspaces,
         Self::ShowSnippets,
+        Self::Reconnect,
         Self::Diagnose,
         Self::Summary,
         Self::ShowTunnels,
@@ -195,6 +198,7 @@ impl Command {
             Self::ShowServers => "show-servers",
             Self::ShowWorkspaces => "show-workspaces",
             Self::ShowSnippets => "show-snippets",
+            Self::Reconnect => "reconnect",
             Self::Diagnose => "diagnose",
             Self::Summary => "machine-summary",
             Self::ShowTunnels => "show-tunnels",
@@ -252,6 +256,7 @@ impl Command {
             Self::ShowServers => Text::ShowServers,
             Self::ShowWorkspaces => Text::ShowWorkspaces,
             Self::ShowSnippets => Text::ShowSnippets,
+            Self::Reconnect => Text::Reconnect,
             Self::Diagnose => Text::Diagnose,
             Self::Summary => Text::MachineSummary,
             Self::ShowTunnels => Text::ShowTunnels,
@@ -348,7 +353,7 @@ pub const SECTIONS: [(Text, Groups); 7] = {
                     C::ShowTunnels,
                     C::ShowFiles,
                 ],
-                &[C::Diagnose, C::Summary, C::ShowLogs],
+                &[C::Reconnect, C::Diagnose, C::Summary, C::ShowLogs],
             ],
         ),
         (Text::WindowMenu, &[&[C::Minimize, C::Zoom]]),
@@ -381,6 +386,7 @@ fn acts(command: Command, place: TerminalPlace) -> bool {
         C::SplitColumns | C::SplitRows | C::ClosePane => place.there,
         C::ToggleSync => place.shared || place.synchronized.is_some(),
         C::TogglePane => place.synchronized.is_some(),
+        C::Reconnect => place.ended,
         C::Diagnose => place.remote,
         C::Summary => place.remote && place.ready,
         C::ShowFiles => !place.shared,
@@ -498,6 +504,8 @@ pub struct TerminalPlace {
     pub synchronized: Option<bool>,
     /// Whether the vault is open: not of the terminal, but asked with it.
     pub vault_open: bool,
+    /// Whether its session of a server is over, and can be opened again.
+    pub ended: bool,
 }
 
 /// What starting or stopping synchronized input is called.
@@ -525,6 +533,7 @@ pub fn terminal_menu(language: Language, place: TerminalPlace) -> Vec<Entry> {
         item(Command::Copy, Text::Copy, place.selection),
         item(Command::Paste, Text::Paste, true),
         item(Command::Find, Text::Find, true),
+        item(Command::Reconnect, Text::Reconnect, place.ended),
         item(Command::Diagnose, Text::Diagnose, place.remote),
         item(
             Command::Summary,
@@ -559,6 +568,8 @@ pub fn terminal_menu(language: Language, place: TerminalPlace) -> Vec<Entry> {
     entries.retain(|entry| match entry {
         Entry::Item { command, .. } => match command {
             Command::Diagnose | Command::Summary | Command::ShowFiles => place.remote,
+            // A session that goes on has nothing to reconnect.
+            Command::Reconnect => place.ended,
             Command::BalancePanes | Command::PaneToTab => place.shared,
             Command::ToggleSync => place.shared || on,
             Command::TogglePane => on,

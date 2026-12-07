@@ -191,6 +191,7 @@ fn every_command_that_applies_is_offered() {
         remote: true,
         ready: true,
         synchronized: Some(true),
+        ended: true,
         ..TerminalPlace::default()
     };
     let all: Vec<Command> = Command::ALL
@@ -211,6 +212,7 @@ fn every_command_that_applies_is_offered() {
     let without = [
         Command::Copy,
         Command::PaneToTab,
+        Command::Reconnect,
         Command::Diagnose,
         Command::Summary,
         Command::BalancePanes,
