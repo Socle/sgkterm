@@ -2,9 +2,11 @@
 # The first start installs the server, which takes several minutes.
 name: sgkterm-freeipa
 
+# The image is pinned by its version tag, not by the moving `almalinux-10` tag:
+# quay.io deletes the manifest a moving tag left, so its digest stops resolving.
 services:
   ipa:
-    image: quay.io/freeipa/freeipa-server:almalinux-10@sha256:cb2e8dd85a670cf1bbc6301ea783f994a7f7c0bb9734d96eaf610d17be4d5a54
+    image: quay.io/freeipa/freeipa-server:almalinux-10-4.13.4@sha256:f82267b0fea2b7034c7f7dd044b979507f1f87e7ae1a0b0668d36d1950cdcec5
     hostname: ipa.ipa.sgkterm.test
     command: [ipa-server-install, -U, -r, IPA.SGKTERM.TEST, --no-ntp]
     # systemd needs a writable cgroup, not a privileged container.
