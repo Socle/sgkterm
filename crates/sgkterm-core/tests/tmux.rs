@@ -7,7 +7,7 @@
 
 use sgkterm_core::{
     i18n::{Language, Text},
-    tmux::{clients_command, is_attached, resume_line, session_name},
+    tmux::{clients_command, end_command, is_attached, resume_line, session_name},
 };
 
 #[test]
@@ -55,5 +55,34 @@ fn the_warning_is_said_in_every_language_and_says_tmux() {
     for language in [Language::English, Language::French, Language::Spanish] {
         let said = language.text(Text::TmuxShared);
         assert!(said.contains("tmux"), "{said}");
+    }
+}
+
+#[test]
+fn the_session_is_ended_only_when_no_client_but_this_one_is_attached() {
+    // Run by `sh`, whatever the shell of the account is; the name needs no quote.
+    assert_eq!(
+        end_command("web"),
+        "sh -c 'command -v tmux >/dev/null 2>&1 && \
+         [ \"$(tmux list-clients -t sgkterm-web 2>/dev/null | wc -l)\" -le 1 ] && \
+         tmux kill-session -t sgkterm-web'"
+    );
+    let hostile = end_command("x'; rm -rf ~; '");
+    assert!(!hostile.contains("rm -rf ~"), "{hostile}");
+    assert_eq!(hostile.matches('\'').count(), 2, "{hostile}");
+}
+
+#[test]
+fn leaving_a_session_asks_what_to_do_with_the_tmux_session() {
+    use sgkterm_core::dialog::{Dialog, Role};
+    let dialog = Dialog::end_tmux(Language::English, 2);
+    let roles: Vec<_> = dialog.buttons.iter().map(|button| button.role).collect();
+    assert_eq!(roles, [Role::Accept, Role::Apart, Role::Cancel]);
+    assert!(dialog.body.iter().any(|line| line.contains("2")));
+    // A stray Return ends nothing: it keeps.
+    assert_eq!(dialog.target(), sgkterm_core::dialog::Target::Button(1));
+    for language in [Language::English, Language::French, Language::Spanish] {
+        let dialog = Dialog::end_tmux(language, 1);
+        assert!(dialog.body.iter().any(|line| line.contains("tmux")));
     }
 }

@@ -66,6 +66,8 @@ struct Remote {
     size: watch::Sender<TerminalSize>,
     answers: mpsc::UnboundedSender<(u64, Answer)>,
     closing: watch::Sender<bool>,
+    /// Whether the `tmux` session is to be ended on closing.
+    farewell: watch::Sender<bool>,
 }
 
 impl Control for Remote {
@@ -107,6 +109,10 @@ impl Control for Remote {
 
     fn answer(&self, id: u64, answer: Answer) {
         let _ = self.answers.send((id, answer));
+    }
+
+    fn end_tmux_on_close(&self) {
+        self.farewell.send_replace(true);
     }
 
     fn close(&self) {
@@ -237,6 +243,10 @@ pub(super) struct Driven {
     folders: mpsc::UnboundedReceiver<Vec<u8>>,
     /// The transfers to carry.
     transfers: transfer::Asked,
+    /// Told when the `tmux` session is to be ended on closing.
+    farewell: watch::Receiver<bool>,
+    /// Told once that is done, or given up.
+    said: watch::Sender<bool>,
 }
 
 /// A session carried by what `run` makes of the questions to ask and of what it
@@ -255,6 +265,8 @@ where
     let (size, sizes) = watch::channel(size);
     let (answers, answered) = mpsc::unbounded_channel();
     let (closing, mut closed) = watch::channel(false);
+    let (farewell, farewell_asked) = watch::channel(false);
+    let (said, goodbye) = watch::channel(false);
 
     let asker = Asker {
         events: events.clone(),
@@ -271,13 +283,31 @@ where
             orders: ordered,
             stopped: stops,
         },
+        farewell: farewell_asked.clone(),
+        said,
     };
     let work = run(asker, driven);
     runtime().spawn(async move {
+        tokio::pin!(work);
+        let mut goodbye = goodbye;
         let end = tokio::select! {
             // Fails only if the session is gone, which closes it as well.
-            _ = closed.wait_for(|closing| *closing) => Err(SshError::Cancelled),
-            end = work => end,
+            () = async { let _ = closed.wait_for(|closing| *closing).await; } => {
+                // The connection stays a moment when the `tmux` session of the
+                // server is to be ended: that is done on it.
+                let asked = { *farewell_asked.borrow() };
+                if asked {
+                    let _ = timeout(FAREWELL, async {
+                        tokio::select! {
+                            _ = &mut work => {}
+                            _ = goodbye.wait_for(|said| *said) => {}
+                        }
+                    })
+                    .await;
+                }
+                Err(SshError::Cancelled)
+            }
+            end = &mut work => end,
         };
         let end = end.map_or_else(SessionEnd::Failed, SessionEnd::Exited);
         let _ = events.send(SessionEvent::Closed(end)).await;
@@ -294,6 +324,7 @@ where
             size,
             answers,
             closing,
+            farewell,
         }),
     )
 }
@@ -928,6 +959,9 @@ async fn through_proxy(
 /// The longest the summary of a machine, or the opening of its files, is waited
 /// for.
 const APART_DELAY: Duration = Duration::from_secs(10);
+/// How long a connection stays open, once closed, to end a `tmux` session.
+const FAREWELL: Duration = Duration::from_secs(5);
+
 /// How long the closing of a channel opened apart is waited for.
 const CLOSING: Duration = Duration::from_secs(1);
 
@@ -1006,6 +1040,26 @@ async fn tmux_shared(handle: &Handle<Verifier>, server: &str, delay: Duration) -
     })
     .await;
     matches!(heard, Ok(Some(()))) && tmux::is_attached(&String::from_utf8_lossy(&answer))
+}
+
+/// Ends the `tmux` session of a server if no other client is attached to it, on
+/// a channel of its own within `delay`. Nothing is said of how it went.
+async fn tmux_end(handle: &Handle<Verifier>, server: &str, delay: Duration) {
+    let _ = timeout(delay, async {
+        let mut channel = handle.channel_open_session().await.ok()?;
+        channel.exec(true, tmux::end_command(server)).await.ok()?;
+        while let Some(message) = channel.wait().await {
+            if matches!(
+                message,
+                ChannelMsg::Eof | ChannelMsg::Close | ChannelMsg::ExitStatus { .. }
+            ) {
+                break;
+            }
+        }
+        let _ = timeout(CLOSING, channel.close()).await;
+        Some(())
+    })
+    .await;
 }
 
 /// Whether the account of the server has a shell to type the signals into, asked
@@ -1114,6 +1168,8 @@ async fn shell(
         mut summaries,
         mut folders,
         transfers,
+        mut farewell,
+        said,
     } = driven;
     let server = hop.address.to_string();
     let lost = |_| SshError::ConnectionLost {
@@ -1281,11 +1337,23 @@ async fn shell(
         transfer::carry(handle, transfers, asker, apart.delay).await;
         std::future::pending::<()>().await;
     };
+    // Asked when the session is closed on purpose, then ends the `tmux` session
+    // before the connection goes.
+    let goodbye = async {
+        if farewell.wait_for(|asked| *asked).await.is_ok()
+            && let Some(server) = &apart.tmux_session
+        {
+            tmux_end(handle, server, apart.delay).await;
+        }
+        let _ = said.send(true);
+        std::future::pending::<()>().await;
+    };
     tokio::select! {
         end = read => end,
         () = write => Ok(None),
         () = summaries => Ok(None),
         () = files => Ok(None),
         () = transfers => Ok(None),
+        () = goodbye => Ok(None),
     }
 }

@@ -344,6 +344,7 @@ enum Kind {
     Import,
     QuickConnect,
     CloseTab,
+    EndTmux,
     EditWay,
     OpenGroup,
     About,
@@ -1132,6 +1133,22 @@ impl Dialog {
         );
         dialog.body.push(language.running_sessions(sessions));
         // A stray Return closes nothing.
+        dialog.focus(Target::Button(1));
+        dialog
+    }
+
+    /// Asks what to do with the `tmux` session of the servers being left:
+    /// ended on the server, or kept to resume later. Keeping is the default.
+    pub fn end_tmux(language: Language, sessions: usize) -> Self {
+        let mut dialog = Self::new(Kind::EndTmux, language.text(Text::EndTmuxTitle)).buttons(
+            language,
+            &[
+                (Text::EndTmuxEnd, Role::Accept),
+                (Text::EndTmuxKeep, Role::Apart),
+                (Text::Cancel, Role::Cancel),
+            ],
+        );
+        dialog.body.push(language.tmux_left(sessions));
         dialog.focus(Target::Button(1));
         dialog
     }

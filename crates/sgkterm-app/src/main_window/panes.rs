@@ -987,7 +987,10 @@ impl MainWindow {
             return;
         };
         if !view.read(cx).is_transferring() {
-            self.close_view(&view, window, cx);
+            let views = vec![view.clone()];
+            self.close_asking_tmux(views, window, cx, move |main, window, cx| {
+                main.close_view(&view, window, cx);
+            });
             return;
         }
         let language = cx.global::<Preferences>().language;
@@ -1084,7 +1087,7 @@ impl MainWindow {
         let live = views.iter().filter(|view| view.read(cx).is_live()).count();
         let cuts = views.iter().any(|view| view.read(cx).is_transferring());
         if !cuts && (views.len() < 2 || live < 2) {
-            self.close_tab(rank, window, cx);
+            self.close_tab_asking_tmux(views, window, cx);
             return;
         }
         let language = cx.global::<Preferences>().language;
@@ -1097,18 +1100,72 @@ impl MainWindow {
         cx.subscribe_in(&dialog, window, move |main, _, event, window, cx| {
             let DialogEvent::Chosen(role) = event;
             if *role == Role::Accept {
-                // The tab may have moved or gone meanwhile.
-                let rank = main
-                    .tabs
-                    .iter()
-                    .position(|tab| tab.views().iter().any(|view| views.contains(view)));
                 main.overlay = None;
-                if let Some(rank) = rank {
-                    main.close_tab(rank, window, cx);
-                    return;
-                }
+                main.close_tab_asking_tmux(views.clone(), window, cx);
+                return;
             }
             main.dismiss(window, cx);
+        })
+        .detach();
+        self.show(Overlay::CloseTab(dialog), window, cx);
+    }
+
+    /// Closes the tab that holds `views`, after asking what to do with the
+    /// `tmux` sessions they keep on their servers. The tab may have moved or
+    /// gone meanwhile.
+    fn close_tab_asking_tmux(
+        &mut self,
+        views: Vec<Entity<TerminalView>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let held = views.clone();
+        self.close_asking_tmux(views, window, cx, move |main, window, cx| {
+            let rank = main
+                .tabs
+                .iter()
+                .position(|tab| tab.views().iter().any(|view| held.contains(view)));
+            if let Some(rank) = rank {
+                main.close_tab(rank, window, cx);
+            }
+        });
+    }
+
+    /// Does `then` once the user said what to do with the `tmux` sessions that
+    /// `views` keep on their servers, when there are any: end them, keep them
+    /// (the default), or give up, which does nothing.
+    fn close_asking_tmux(
+        &mut self,
+        views: Vec<Entity<TerminalView>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        then: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+    ) {
+        let resuming: Vec<_> = views
+            .into_iter()
+            .filter(|view| view.read(cx).resumes_tmux())
+            .collect();
+        if resuming.is_empty() {
+            then(self, window, cx);
+            return;
+        }
+        let language = cx.global::<Preferences>().language;
+        let dialog = cx.new(|cx| DialogView::new(Dialog::end_tmux(language, resuming.len()), cx));
+        let mut then = Some(then);
+        cx.subscribe_in(&dialog, window, move |main, _, event, window, cx| {
+            let DialogEvent::Chosen(role) = event;
+            main.dismiss(window, cx);
+            if !matches!(role, Role::Accept | Role::Apart) {
+                return;
+            }
+            if *role == Role::Accept {
+                for view in &resuming {
+                    view.read(cx).end_tmux_on_close();
+                }
+            }
+            if let Some(then) = then.take() {
+                then(main, window, cx);
+            }
         })
         .detach();
         self.show(Overlay::CloseTab(dialog), window, cx);
