@@ -5726,7 +5726,7 @@ dependencies = [
 
 [[package]]
 name = "sgkterm-app"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "async-channel",
  "gpui",
@@ -5739,7 +5739,7 @@ dependencies = [
 
 [[package]]
 name = "sgkterm-core"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "alacritty_terminal",
  "argon2",
@@ -5773,11 +5773,11 @@ dependencies = [
 
 [[package]]
 name = "sgkterm-dns"
-version = "0.5.0"
+version = "0.5.1"
 
 [[package]]
 name = "sgkterm-krb5"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "bindgen 0.73.2",
  "zeroize",
@@ -5785,7 +5785,7 @@ dependencies = [
 
 [[package]]
 name = "sgkterm-macos"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "zbus 6.6.0",
  "zeroize",
