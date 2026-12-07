@@ -24,7 +24,7 @@ use crate::{
     inventory::{
         AlertColour, Catalog, Criterion, Duplicate, Entry, FilingRule, FolderId, Identity,
         IdentityScope, Inventory, JumpError, Known, MethodGroup, NewServer, Organisation,
-        OrganisationError, ServerId, ServerSettings, TagRule,
+        OrganisationError, ServerId, ServerSettings, TagRule, check_identity,
     },
     recording::Record,
     settings::TicketDelegation,
@@ -308,9 +308,22 @@ fn inherits(language: Language, applied: &Applied, catalog: &Catalog) -> Vec<(Ke
     ]
 }
 
+/// An identity made from the form of a server not saved yet: it waits there,
+/// and is defined for the server once it is saved.
+#[derive(Debug, Clone)]
+pub(crate) struct Pending {
+    identity: Identity,
+    password: Option<SecretString>,
+}
+
 /// What applying a form did beyond what it asked.
 #[derive(Debug, Clone, Default)]
 pub(super) struct Outcome {
+    /// The identities made for a server not saved yet.
+    pending: Vec<Pending>,
+    /// The passwords of the identities just defined for a new server, by the
+    /// number of the identity.
+    identity_secrets: Vec<(u64, SecretString)>,
     /// What there is to say of it.
     said: Option<String>,
     /// Where the password typed is to be kept, and for which account.
@@ -348,8 +361,32 @@ pub(crate) struct OpenAsChoices {
 pub(crate) enum Seen {
     /// A server of the inventory.
     Server(ServerId),
-    /// A folder, or where a new server or folder will be.
+    /// A folder, or where a new folder will be.
     Folder(FolderId),
+    /// A server not saved yet, with the folder it will be in.
+    NewServer(FolderId),
+    /// A folder not saved yet, with the folder it will be in.
+    NewFolder(FolderId),
+}
+
+/// What an identity waits for, when it is made from a form not saved yet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Waiting {
+    /// A server.
+    Server,
+    /// A folder.
+    Folder,
+}
+
+impl Seen {
+    /// What the form this is seen from makes, if it is not saved yet.
+    fn waiting(&self) -> Option<Waiting> {
+        match self {
+            Self::NewServer(_) => Some(Waiting::Server),
+            Self::NewFolder(_) => Some(Waiting::Folder),
+            Self::Server(_) | Self::Folder(_) => None,
+        }
+    }
 }
 
 impl Seen {
@@ -361,7 +398,7 @@ impl Seen {
                 catalog.entry(id)?;
                 return Some(IdentityScope::Server(id.clone()));
             }
-            Self::Folder(folder) => *folder,
+            Self::Folder(folder) | Self::NewServer(folder) | Self::NewFolder(folder) => *folder,
         };
         (folder != FolderId::ROOT && folder != FolderId::UNSORTED)
             .then_some(IdentityScope::Folder(folder))
@@ -426,6 +463,9 @@ pub(super) enum Form {
         editing: Option<(IdentityScope, String)>,
         /// Where it can be defined: the whole organisation, then the folders.
         scopes: Vec<IdentityScope>,
+        /// Whether the first place is the server or the folder being made,
+        /// which is not saved yet: the identity waits for it.
+        fresh: Option<Waiting>,
     },
     DeleteIdentities {
         which: Vec<(IdentityScope, String)>,
@@ -565,6 +605,30 @@ impl Dialog {
                     | Form::DeleteServers { .. }
             )
         )
+    }
+
+    /// Whether an identity made for the server being saved holds a password,
+    /// which the vault must then take.
+    pub fn holds_pending_password(&self) -> bool {
+        self.pending.iter().any(|held| held.password.is_some())
+    }
+
+    /// The passwords of the identities just defined for the server saved, to
+    /// keep.
+    pub fn identity_passwords_to_keep(&mut self) -> Vec<(SecretId, SecretString)> {
+        std::mem::take(&mut self.outcome.identity_secrets)
+            .into_iter()
+            .map(|(id, password)| {
+                let place = identity_place(id);
+                (
+                    SecretId::Inventory {
+                        place,
+                        account: String::new(),
+                    },
+                    password,
+                )
+            })
+            .collect()
     }
 
     /// The passwords to erase once the form was applied.
@@ -1436,7 +1500,7 @@ impl Dialog {
                 return None;
             }
             let place = Some(IdentityScope::Server(first.id.clone()));
-            return Some(Self::identity_form(language, catalog, None, place));
+            return Some(Self::identity_form(language, catalog, None, place, None));
         }
         let mut offered = vec![choices.usual.clone()];
         offered.extend(choices.identities.iter().cloned());
@@ -1539,7 +1603,7 @@ impl Dialog {
     /// The identities, to be selected and changed. Each row stands for the
     /// identity of that rank in [`Catalog::all_identities`], counted from one.
     pub(crate) fn identities_form(language: Language, catalog: &Catalog) -> Self {
-        Self::identities_seen_form(language, catalog, None)
+        Self::identities_seen_form(language, catalog, None, &[])
     }
 
     /// The identities as seen from a server or a folder: what is available
@@ -1548,6 +1612,7 @@ impl Dialog {
         language: Language,
         catalog: &Catalog,
         seen: Option<Seen>,
+        pending: &[Pending],
     ) -> Self {
         let shown: Vec<(Known, bool)> = match &seen {
             None => catalog
@@ -1566,14 +1631,16 @@ impl Dialog {
                     })
                     .collect()
             }),
-            Some(Seen::Folder(folder)) => catalog
-                .identities_in(*folder)
-                .into_iter()
-                .map(|known| {
-                    let own = known.scope == IdentityScope::Folder(*folder);
-                    (known, own)
-                })
-                .collect(),
+            Some(Seen::Folder(folder) | Seen::NewServer(folder) | Seen::NewFolder(folder)) => {
+                catalog
+                    .identities_in(*folder)
+                    .into_iter()
+                    .map(|known| {
+                        let own = known.scope == IdentityScope::Folder(*folder);
+                        (known, own)
+                    })
+                    .collect()
+            }
         };
         let mut dialog = Self::form(
             language.text(Text::IdentitiesButton),
@@ -1582,6 +1649,7 @@ impl Dialog {
             },
         );
         dialog.identities_seen = seen.clone();
+        dialog.pending = pending.to_vec();
         dialog
             .body
             .push(language.text(Text::IdentitiesExplanation).to_owned());
@@ -1591,7 +1659,7 @@ impl Dialog {
                 .push(language.text(Text::IdentitiesSeenHint).to_owned());
         }
         let known: Vec<Known> = shown.into_iter().map(|(known, _)| known).collect();
-        if known.is_empty() {
+        if known.is_empty() && pending.is_empty() {
             dialog
                 .body
                 .push(language.text(Text::NoIdentitiesYet).to_owned());
@@ -1612,23 +1680,34 @@ impl Dialog {
         ]
         .map(|heading| language.text(heading).to_owned())
         .to_vec();
+        // Those made for the server not saved yet come last, and are not
+        // changed from here.
+        let waiting = match seen.as_ref().and_then(Seen::waiting) {
+            Some(Waiting::Folder) => language.text(Text::NewFolderScope),
+            _ => language.text(Text::NewServerScope),
+        }
+        .to_owned();
         let rows = known
             .iter()
-            .zip(1u64..)
-            .map(|(known, id)| {
+            .map(|known| {
                 let place = match &known.scope {
                     IdentityScope::Global => language.text(Text::WholeOrganisation).to_owned(),
                     IdentityScope::Folder(folder) => crate::ssh::printable(&catalog.path(*folder)),
                     IdentityScope::Server(id) => server_scope(language, catalog, id),
                 };
-                let single = if known.identity.single_use {
+                (&known.identity, place)
+            })
+            .chain(pending.iter().map(|held| (&held.identity, waiting.clone())))
+            .zip(1u64..)
+            .map(|((identity, place), id)| {
+                let single = if identity.single_use {
                     language.yes_or_no(true).to_owned()
                 } else {
                     String::new()
                 };
                 let cells = vec![
-                    crate::ssh::printable(&known.identity.name),
-                    crate::ssh::printable(known.identity.user.as_deref().unwrap_or_default()),
+                    crate::ssh::printable(&identity.name),
+                    crate::ssh::printable(identity.user.as_deref().unwrap_or_default()),
                     place,
                     single,
                 ];
@@ -1646,7 +1725,9 @@ impl Dialog {
         catalog: &Catalog,
         editing: Option<&Known>,
         suggested: Option<IdentityScope>,
+        fresh: Option<Waiting>,
     ) -> Self {
+        let fresh = fresh.filter(|_| editing.is_none());
         let (mut ids, mut names) = folders(language, catalog, false, None);
         // The top is the whole organisation, which comes first and by itself.
         ids.remove(0);
@@ -1661,9 +1742,19 @@ impl Dialog {
             scopes.insert(0, IdentityScope::Server(id.clone()));
             places.insert(0, server_scope(language, catalog, id));
         }
-        let scope = wanted
+        let mut scope = wanted
             .and_then(|wanted| scopes.iter().position(|held| *held == wanted))
             .unwrap_or(0);
+        // The server being made comes first, and is where it goes by default:
+        // the form says so, instead of the folder taking it unseen.
+        if let Some(waiting) = fresh {
+            let text = match waiting {
+                Waiting::Server => Text::NewServerScope,
+                Waiting::Folder => Text::NewFolderScope,
+            };
+            places.insert(0, language.text(text).to_owned());
+            scope = 0;
+        }
         let own = editing.map(|known| &known.identity);
         let inherit = language.text(Text::Inherited).to_owned();
         let options = |texts: Vec<String>| {
@@ -1684,6 +1775,7 @@ impl Dialog {
         let form = Form::Identity {
             editing: editing.map(|known| (known.scope.clone(), known.identity.name.clone())),
             scopes,
+            fresh,
         };
         let title = match editing {
             Some(_) => Text::EditIdentity,
@@ -1919,11 +2011,12 @@ impl Dialog {
     /// Draws the list of rules anew, keeping what is selected.
     pub fn refresh_rules(&mut self, language: Language, catalog: &Catalog) {
         let seen = self.identities_seen.clone();
+        let pending = self.pending.clone();
         let draw: Redraw = match self.form {
             Some(Form::Rules) => Box::new(Self::rules_form),
             Some(Form::TagRules) => Box::new(Self::tag_rules_form),
             Some(Form::Identities { .. }) => Box::new(move |language, catalog| {
-                Self::identities_seen_form(language, catalog, seen.clone())
+                Self::identities_seen_form(language, catalog, seen.clone(), &pending)
             }),
             _ => return,
         };
@@ -1947,6 +2040,11 @@ impl Dialog {
     /// says what that one did.
     pub fn resume(&mut self, closed: &Self, language: Language, catalog: &Catalog) {
         if matches!(self.form, Some(Form::Server { .. } | Form::Folder { .. })) {
+            // What the list of the identities held for the server not saved
+            // yet is what it has made.
+            if matches!(closed.form, Some(Form::Identities { .. })) {
+                self.pending.clone_from(&closed.pending);
+            }
             self.renew_identities(language, catalog, &closed.outcome.renamed);
             return;
         }
@@ -1958,6 +2056,7 @@ impl Dialog {
             // list being drawn anew.
             let mut renamed = std::mem::take(&mut self.outcome.renamed);
             renamed.extend(closed.outcome.renamed.iter().cloned());
+            self.pending.extend(closed.outcome.pending.iter().cloned());
             self.refresh_rules(language, catalog);
             self.outcome.renamed = renamed;
             self.preview.clone_from(&closed.outcome.said);
@@ -1977,13 +2076,19 @@ impl Dialog {
             Some(Seen::Server(id)) => catalog
                 .entry(&id)
                 .map_or_else(Vec::new, |entry| catalog.identities_for(entry)),
-            Some(Seen::Folder(folder)) => catalog.identities_in(folder),
+            Some(Seen::Folder(folder) | Seen::NewServer(folder) | Seen::NewFolder(folder)) => {
+                catalog.identities_in(folder)
+            }
             None => catalog.identities_in(FolderId::ROOT),
         };
         let mut names: Vec<String> = available
             .into_iter()
             .map(|known| known.identity.name)
+            // The server not saved yet has those it made, hiding the same names.
+            .chain(self.pending.iter().map(|held| held.identity.name.clone()))
             .collect();
+        names.sort_by_cached_key(|name| name.to_lowercase());
+        names.dedup_by_key(|name| name.to_lowercase());
         names.sort_by_cached_key(|name| name.to_lowercase());
         let mut options = vec![language.text(Text::Inherited).to_owned()];
         options.extend(names.iter().cloned());
@@ -2019,12 +2124,12 @@ impl Dialog {
         };
         match self.form.as_ref()? {
             Form::Server { id: Some(id), .. } => Some(Seen::Server(id.clone())),
-            Form::Server { folders, .. } => chosen(folders).map(Seen::Folder),
+            Form::Server { folders, .. } => chosen(folders).map(Seen::NewServer),
             Form::Folder {
                 id: Some(id),
                 folders: _,
             } if *id != FolderId::UNSORTED => Some(Seen::Folder(*id)),
-            Form::Folder { folders, .. } => chosen(folders).map(Seen::Folder),
+            Form::Folder { folders, .. } => chosen(folders).map(Seen::NewFolder),
             _ => None,
         }
     }
@@ -2108,12 +2213,19 @@ impl Dialog {
                 .identities_seen
                 .as_ref()
                 .and_then(|seen| seen.scope(catalog));
-            return opens_identity(role, &selected, shown, suggested, language, catalog);
+            let fresh = self.identities_seen.as_ref().and_then(Seen::waiting);
+            // What already waits is known to the form of the identity, which
+            // does not take a name twice.
+            return opens_identity(role, &selected, shown, suggested, fresh, language, catalog)
+                .map(|mut opened| {
+                    opened.pending.clone_from(&self.pending);
+                    opened
+                });
         }
         if matches!(self.form, Some(Form::Server { .. } | Form::Folder { .. })) {
             return (role == Role::ManageIdentities).then(|| {
                 let seen = self.identities_seen_from();
-                Self::identities_seen_form(language, catalog, seen)
+                Self::identities_seen_form(language, catalog, seen, &self.pending)
             });
         }
         if matches!(self.form, Some(Form::TagRules)) {
@@ -2604,6 +2716,20 @@ impl Dialog {
                             let place = server_place(&ServerId::Manual(id));
                             outcome.keeps = Some((place, self.secret_account(language)?));
                         }
+                        // The identities made for it while it was not saved.
+                        let server = ServerId::Manual(id);
+                        for held in &self.pending {
+                            let name = held.identity.name.clone();
+                            organisation
+                                .add_server_identity(&server, held.identity.clone())
+                                .map_err(wrong)?;
+                            let made = organisation
+                                .identity_id_in(&IdentityScope::Server(server.clone()), &name)
+                                .ok_or_else(|| wrong(OrganisationError::NoSuchIdentity))?;
+                            if let Some(password) = &held.password {
+                                outcome.identity_secrets.push((made, password.clone()));
+                            }
+                        }
                         Ok(())
                     }
                     Some(ServerId::Manual(id)) => {
@@ -2641,6 +2767,7 @@ impl Dialog {
                 let tags: Vec<String> = self.chips()?.into_iter().map(|chip| chip.name).collect();
                 let name = self.typed(Key::Name).unwrap_or_default();
                 let parent = folder(folders).unwrap_or_default();
+                let created = id.is_none();
                 let id = match id {
                     Some(FolderId::UNSORTED) => FolderId::UNSORTED,
                     Some(id) => {
@@ -2651,6 +2778,21 @@ impl Dialog {
                     }
                     None => organisation.add_folder(parent, name).map_err(wrong)?,
                 };
+                // The identities made for it while it was not saved.
+                if created {
+                    for held in &self.pending {
+                        let name = held.identity.name.clone();
+                        organisation
+                            .add_folder_identity(id, held.identity.clone())
+                            .map_err(wrong)?;
+                        let made = organisation
+                            .identity_id_in(&IdentityScope::Folder(id), &name)
+                            .ok_or_else(|| wrong(OrganisationError::NoSuchIdentity))?;
+                        if let Some(password) = &held.password {
+                            outcome.identity_secrets.push((made, password.clone()));
+                        }
+                    }
+                }
                 if self.holds_password() {
                     outcome.keeps = Some((folder_place(id), self.secret_account(language)?));
                 }
@@ -2704,7 +2846,11 @@ impl Dialog {
             Form::DeleteView { id } => organisation.remove_view(*id).map_err(wrong),
             // Closing the rules changes nothing.
             Form::Rules | Form::TagRules | Form::Identities { .. } | Form::OpenAs { .. } => Ok(()),
-            Form::Identity { editing, scopes } => {
+            Form::Identity {
+                editing,
+                scopes,
+                fresh,
+            } => {
                 let typed = |key| self.typed(key).filter(|text| !text.is_empty());
                 let at = |key| self.chosen(key).and_then(|rank| rank.checked_sub(1));
                 let key_file = match typed(Key::File) {
@@ -2725,11 +2871,39 @@ impl Dialog {
                     single_use: self.chosen(Key::SingleUse) == Some(1),
                     ..Identity::default()
                 };
+                // For the server not saved yet, it waits in the form of that
+                // server: nothing is written of it before.
+                let waits =
+                    editing.is_none() && fresh.is_some() && self.chosen(Key::Folder) == Some(0);
+                if waits {
+                    let identity = check_identity(&identity).map_err(wrong)?;
+                    // Its name is its own among those made for the server.
+                    if self
+                        .pending
+                        .iter()
+                        .any(|held| held.identity.name.eq_ignore_ascii_case(&identity.name))
+                    {
+                        return Err(wrong(OrganisationError::NameTaken(identity.name)));
+                    }
+                    let password = self
+                        .holds_password()
+                        .then(|| {
+                            self.fields
+                                .iter()
+                                .find(|field| field.key == Some(Key::Secret))
+                                .map(|field| SecretString::from(field.input.text().to_owned()))
+                        })
+                        .flatten();
+                    outcome.pending.push(Pending { identity, password });
+                    outcome.identity_added = Some(identity_name);
+                    return Ok(());
+                }
                 // Where it was made, once and for all.
                 let scope = match editing {
                     Some((from, _)) => from.clone(),
                     None => self
                         .chosen(Key::Folder)
+                        .and_then(|rank| rank.checked_sub(usize::from(fresh.is_some())))
                         .and_then(|rank| scopes.get(rank).cloned())
                         .unwrap_or(IdentityScope::Global),
                 };
@@ -2931,6 +3105,7 @@ fn opens_identity(
     selected: &[u64],
     shown: &[(Known, bool)],
     suggested: Option<IdentityScope>,
+    fresh: Option<Waiting>,
     language: Language,
     catalog: &Catalog,
 ) -> Option<Dialog> {
@@ -2943,10 +3118,18 @@ fn opens_identity(
             .map(|(known, _)| known)
     };
     match (role, selected) {
-        (Role::AddRule, _) => Some(Dialog::identity_form(language, catalog, None, suggested)),
+        (Role::AddRule, _) => Some(Dialog::identity_form(
+            language, catalog, None, suggested, fresh,
+        )),
         (Role::EditRule, [only]) => {
             let one = held(only)?;
-            Some(Dialog::identity_form(language, catalog, Some(one), None))
+            Some(Dialog::identity_form(
+                language,
+                catalog,
+                Some(one),
+                None,
+                None,
+            ))
         }
         (Role::RemoveRule, [_, ..]) => {
             let chosen: Vec<&Known> = selected.iter().filter_map(held).collect();

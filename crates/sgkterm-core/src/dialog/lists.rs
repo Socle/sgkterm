@@ -280,7 +280,7 @@ impl Dialog {
 
     /// Whether saving writes into the vault, which must then be open.
     pub fn writes_vault(&self) -> bool {
-        self.holds_password() || !self.erasing.is_empty()
+        self.holds_password() || self.holds_pending_password() || !self.erasing.is_empty()
     }
 
     /// Whether the form has a password: typed here, or kept and staying.

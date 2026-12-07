@@ -1074,9 +1074,13 @@ impl MainWindow {
                         main.open_with_identity(&inventory, servers, &identity, window, cx);
                         return;
                     }
-                    let (erased, kept) = dialog.update(cx, |view, _| {
+                    let (erased, kept, identities_kept) = dialog.update(cx, |view, _| {
                         let erased = view.dialog.passwords_to_erase();
-                        (erased, view.dialog.password_to_keep())
+                        (
+                            erased,
+                            view.dialog.password_to_keep(),
+                            view.dialog.identity_passwords_to_keep(),
+                        )
                     });
                     let vault = cx.global::<Secrets>().vault.clone();
                     // Erased first: what was typed anew for the same stays.
@@ -1088,8 +1092,11 @@ impl MainWindow {
                                 failed = failed.or(vault.forget(id).err());
                             }
                         }
-                        let kept = kept.and_then(|(id, secret)| vault.remember(id, &secret).err());
-                        failed.or(kept)
+                        // Every one is tried; the first failure is told.
+                        for (id, secret) in kept.into_iter().chain(identities_kept) {
+                            failed = failed.or(vault.remember(id, &secret).err());
+                        }
+                        failed
                     });
                     inventory.update(cx, |view, cx| {
                         view.browser.applied(&dialog.read(cx).dialog);

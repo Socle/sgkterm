@@ -114,8 +114,11 @@ identity it opens with. Make them in *Identities…* on the home page, or from t
 form of a server or of a folder with its *Identities…* button, where *Add*,
 *Edit* and *Delete* work on what is available. One made from a server is defined
 for that server alone, unless you choose its folder or the whole organisation in
-*Defined for*; one made from a folder is defined for that folder. Choose it as the
-default afterwards.
+*Defined for*; one made from a folder is defined for that folder. From the form
+of a server or of a folder that is not saved yet, *This new server* (or *This
+new folder*) comes first and is chosen: the identity waits in the form, and is
+written, with its password, only when you save; cancelling the form drops it.
+Choose it as the default afterwards.
 
 The window of an identity is one page: its name, where it is defined, the
 account, the password, the key file, the sign-in order, the warning colour and

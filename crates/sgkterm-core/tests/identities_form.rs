@@ -626,3 +626,190 @@ fn the_form_underneath_follows_an_identity_renamed_from_it() {
         Some("bob")
     );
 }
+
+#[test]
+fn an_identity_made_from_a_new_server_waits_for_it_and_belongs_to_it_alone() {
+    use sgkterm_core::vault::SecretId;
+
+    let mut world = World::new();
+    let folder = world
+        .organisation
+        .add_folder(FolderId::ROOT, "prod")
+        .unwrap();
+    let language = Language::English;
+    let browser = world.browser();
+    let mut parent = world.form(&browser, BrowserAction::NewServer);
+    choose(&mut parent, "Folder", "prod");
+    fill(&mut parent, "Name", "web");
+    fill(&mut parent, "Address", "web.example.test");
+    let list = parent
+        .opens(Role::ManageIdentities, language, &world.catalog())
+        .expect("the list of the identities");
+    let mut child = list
+        .opens(Role::AddRule, language, &world.catalog())
+        .expect("the identity form");
+    // The server being made is where it goes, and the form says so.
+    let place = child
+        .choices
+        .iter()
+        .find(|choice| choice.label == "Defined for")
+        .unwrap();
+    assert_eq!(place.chosen_text(), "This new server");
+    fill(&mut child, "Name", "alice");
+    fill(&mut child, "Account", "alice");
+    fill(&mut child, "Password", "not-a-real-password");
+    assert!(world.apply(&mut child), "{:?}", child.error);
+    // Nothing is written yet: neither the folder nor anything else has it.
+    assert!(world.organisation.identity_id(None, "alice").is_none());
+    assert!(
+        world
+            .organisation
+            .folder_identities(folder)
+            .unwrap()
+            .is_empty()
+    );
+    let mut list = list;
+    list.resume(&child, language, &world.catalog());
+    // The list shows it, as made for the server to come.
+    assert!(
+        list.table_rows()
+            .iter()
+            .any(|row| row.cells.iter().any(|cell| cell == "This new server"))
+    );
+    parent.resume(&list, language, &world.catalog());
+    choose(&mut parent, "Default identity", "alice");
+    assert!(world.apply(&mut parent), "{:?}", parent.error);
+    let created = world
+        .organisation
+        .servers()
+        .find(|server| server.name == "web")
+        .map(|server| server.id)
+        .expect("the server");
+    let id = ServerId::Manual(created);
+    let held = world.organisation.server_identities(&id).unwrap();
+    assert_eq!(held.len(), 1);
+    assert_eq!(held[0].name, "alice");
+    assert!(
+        world
+            .organisation
+            .folder_identities(folder)
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        world
+            .organisation
+            .server(created)
+            .unwrap()
+            .settings
+            .identity
+            .as_deref(),
+        Some("alice")
+    );
+    // Its password is kept under its number, once the server exists.
+    let kept = parent.identity_passwords_to_keep();
+    assert_eq!(kept.len(), 1);
+    assert_eq!(
+        kept[0].0,
+        SecretId::Inventory {
+            place: format!("identity:{}", held[0].id),
+            account: String::new(),
+        }
+    );
+}
+
+#[test]
+fn a_new_server_left_unsaved_leaves_nothing_of_its_identities() {
+    let mut world = World::new();
+    let language = Language::English;
+    let browser = world.browser();
+    let parent = world.form(&browser, BrowserAction::NewServer);
+    let list = parent
+        .opens(Role::ManageIdentities, language, &world.catalog())
+        .unwrap();
+    let mut child = list
+        .opens(Role::AddRule, language, &world.catalog())
+        .unwrap();
+    fill(&mut child, "Name", "alice");
+    assert!(world.apply(&mut child), "{:?}", child.error);
+    // Cancelled: the organisation was never touched.
+    assert!(world.organisation.identity_ids().is_empty());
+    // The same name is refused twice for the same server.
+    let mut list = list;
+    list.resume(&child, language, &world.catalog());
+    let mut again = list
+        .opens(Role::AddRule, language, &world.catalog())
+        .unwrap();
+    fill(&mut again, "Name", "Alice");
+    assert!(!world.apply(&mut again));
+    assert!(again.error.is_some());
+}
+
+#[test]
+fn an_identity_made_from_a_new_folder_waits_for_it_and_belongs_to_it_alone() {
+    use sgkterm_core::vault::SecretId;
+
+    let mut world = World::new();
+    let parent_folder = world
+        .organisation
+        .add_folder(FolderId::ROOT, "prod")
+        .unwrap();
+    let language = Language::English;
+    let browser = world.browser();
+    let mut parent = world.form(&browser, BrowserAction::NewFolder);
+    choose(&mut parent, "Parent folder", "prod");
+    fill(&mut parent, "Name", "db");
+    let list = parent
+        .opens(Role::ManageIdentities, language, &world.catalog())
+        .expect("the list of the identities");
+    let mut child = list
+        .opens(Role::AddRule, language, &world.catalog())
+        .expect("the identity form");
+    let place = child
+        .choices
+        .iter()
+        .find(|choice| choice.label == "Defined for")
+        .unwrap();
+    assert_eq!(place.chosen_text(), "This new folder");
+    fill(&mut child, "Name", "alice");
+    fill(&mut child, "Account", "alice");
+    fill(&mut child, "Password", "not-a-real-password");
+    assert!(world.apply(&mut child), "{:?}", child.error);
+    // Not the folder above it, which is where it used to go.
+    assert!(
+        world
+            .organisation
+            .folder_identities(parent_folder)
+            .unwrap()
+            .is_empty()
+    );
+    let mut list = list;
+    list.resume(&child, language, &world.catalog());
+    parent.resume(&list, language, &world.catalog());
+    assert!(world.apply(&mut parent), "{:?}", parent.error);
+    let created = world
+        .organisation
+        .folders()
+        .find(|folder| folder.name == "db")
+        .map(|folder| folder.id)
+        .expect("the folder");
+    let held = world.organisation.folder_identities(created).unwrap();
+    assert_eq!(held.len(), 1);
+    assert_eq!(held[0].name, "alice");
+    assert!(
+        world
+            .organisation
+            .folder_identities(parent_folder)
+            .unwrap()
+            .is_empty()
+    );
+    let kept = parent.identity_passwords_to_keep();
+    assert_eq!(kept.len(), 1);
+    assert_eq!(
+        kept[0].0,
+        SecretId::Inventory {
+            place: format!("identity:{}", held[0].id),
+            account: String::new(),
+        }
+    );
+}
