@@ -74,6 +74,17 @@ pub enum Scope {
     View(u64),
 }
 
+/// What a row of the tree can do about the folders it holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Fold {
+    /// It holds no folder: nothing to show or hide.
+    Leaf,
+    /// The folders it holds are shown below it.
+    Open,
+    /// The folders it holds are hidden.
+    Closed,
+}
+
 /// A row of the tree.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Row {
@@ -85,6 +96,8 @@ pub struct Row {
     pub depth: usize,
     /// How many servers it lists.
     pub count: usize,
+    /// Whether the folders it holds are shown.
+    pub fold: Fold,
 }
 
 /// A listed server.
@@ -347,7 +360,12 @@ pub struct Browser {
     pub buttons: Vec<BrowserButton>,
     language: Language,
     defaults: Defaults,
+    /// The folders shown, from the top.
     rows: Vec<Row>,
+    /// Every folder, shown or not: the cards are made from them.
+    all_rows: Vec<Row>,
+    /// The folders whose own folders are hidden.
+    collapsed: BTreeSet<FolderId>,
     scope: Scope,
     /// What a search looks into, for each server of the catalog.
     texts: Vec<String>,
@@ -387,6 +405,8 @@ impl Browser {
             language,
             defaults: state.defaults.clone(),
             rows: Vec::new(),
+            all_rows: Vec::new(),
+            collapsed: BTreeSet::new(),
             scope: Scope::All,
             texts: Vec::new(),
             matching: Vec::new(),
@@ -441,8 +461,11 @@ impl Browser {
         }
         let catalog = &self.defaults.catalog;
         self.texts = catalog.entries().iter().map(searched).collect();
-        self.rows = tree(language, catalog, &self.texts);
-        if !self.rows.iter().any(|row| row.scope == self.scope) {
+        self.all_rows = tree(language, catalog, &self.texts);
+        self.collapsed
+            .retain(|folder| catalog.folder(*folder).is_some());
+        self.show_rows();
+        if !self.reveal(self.scope) {
             self.scope = Scope::All;
         }
         self.list();
@@ -484,7 +507,7 @@ impl Browser {
             Scope::Folder(folder) => Some(folder),
             Scope::View(_) => None,
         };
-        let folders = self.rows.iter().filter_map(|row| {
+        let folders = self.all_rows.iter().filter_map(|row| {
             let Scope::Folder(id) = row.scope else {
                 return None;
             };
@@ -599,6 +622,8 @@ impl Browser {
         let kind = self.tiles().get(rank)?.kind.clone();
         self.tile = rank;
         if let TileKind::Folder(folder) = kind {
+            // A folder shown by its card is shown in the tree too.
+            self.reveal(Scope::Folder(folder));
             let row = self
                 .rows
                 .iter()
@@ -1026,12 +1051,126 @@ impl Browser {
     /// Lists again what was listed, as when the page is shown anew; nothing
     /// changes if that is gone.
     pub fn restore_scope(&mut self, scope: Scope) {
-        if self.rows.iter().any(|row| row.scope == scope) {
+        if self.reveal(scope) {
             self.scope = scope;
             self.list();
             self.deal();
             self.offer();
         }
+    }
+
+    /// Hides the folders of a folder of the tree. Nothing changes, and false
+    /// is said, for a row that holds none or whose folders are already hidden.
+    /// What was shown stays so unless it is among them: the folder is shown
+    /// instead.
+    pub fn collapse_row(&mut self, rank: usize) -> bool {
+        self.fold_row(rank, Fold::Open)
+    }
+
+    /// Shows the folders of a folder of the tree again.
+    pub fn expand_row(&mut self, rank: usize) -> bool {
+        self.fold_row(rank, Fold::Closed)
+    }
+
+    /// Hides the folders of the folder shown.
+    pub fn collapse_shown(&mut self) -> bool {
+        self.shown_rank()
+            .is_some_and(|rank| self.collapse_row(rank))
+    }
+
+    /// Shows the folders of the folder shown.
+    pub fn expand_shown(&mut self) -> bool {
+        self.shown_rank().is_some_and(|rank| self.expand_row(rank))
+    }
+
+    /// The rank of the row of what is shown.
+    fn shown_rank(&self) -> Option<usize> {
+        self.rows.iter().position(|row| row.scope == self.scope)
+    }
+
+    /// Hides or shows the folders of a folder of the tree, whichever it is
+    /// not doing.
+    pub fn toggle_row(&mut self, rank: usize) -> bool {
+        match self.rows.get(rank).map(|row| row.fold) {
+            Some(Fold::Open) => self.collapse_row(rank),
+            Some(Fold::Closed) => self.expand_row(rank),
+            Some(Fold::Leaf) | None => false,
+        }
+    }
+
+    /// Changes a row that is `from` into the other state; whether it was.
+    fn fold_row(&mut self, rank: usize, from: Fold) -> bool {
+        let Some(Row {
+            scope: Scope::Folder(folder),
+            fold,
+            ..
+        }) = self.rows.get(rank)
+        else {
+            return false;
+        };
+        if *fold != from {
+            return false;
+        }
+        let folder = *folder;
+        if from == Fold::Open {
+            self.collapsed.insert(folder);
+        } else {
+            self.collapsed.remove(&folder);
+        }
+        self.show_rows();
+        // What a folder hid is not shown any more: its folder is.
+        if !self.rows.iter().any(|row| row.scope == self.scope) {
+            self.scope = Scope::Folder(folder);
+            self.list();
+            self.deal();
+            self.offer();
+        }
+        true
+    }
+
+    /// Makes the rows shown from all of them, leaving out the folders of
+    /// those collapsed.
+    fn show_rows(&mut self) {
+        let mut hidden_below: Option<usize> = None;
+        let mut rows = Vec::with_capacity(self.all_rows.len());
+        for row in &self.all_rows {
+            if hidden_below.is_some_and(|depth| row.depth > depth)
+                && matches!(row.scope, Scope::Folder(_))
+            {
+                continue;
+            }
+            hidden_below = None;
+            let mut row = row.clone();
+            if let Scope::Folder(folder) = row.scope
+                && row.fold != Fold::Leaf
+                && self.collapsed.contains(&folder)
+            {
+                row.fold = Fold::Closed;
+                hidden_below = Some(row.depth);
+            }
+            rows.push(row);
+        }
+        self.rows = rows;
+    }
+
+    /// Shows the row of a scope, opening the folders that hide it; whether
+    /// there is such a row.
+    fn reveal(&mut self, scope: Scope) -> bool {
+        if !self.all_rows.iter().any(|row| row.scope == scope) {
+            return false;
+        }
+        if let Scope::Folder(mut folder) = scope {
+            let catalog = &self.defaults.catalog;
+            let mut opened = false;
+            while let Some(found) = catalog.folder(folder) {
+                folder = found.parent;
+                opened |= self.collapsed.remove(&folder);
+            }
+            if opened {
+                self.show_rows();
+            }
+        }
+        true
     }
 
     /// Lists a row of the tree.
@@ -1501,12 +1640,14 @@ fn tree(language: Language, catalog: &Catalog, texts: &[String]) -> Vec<Row> {
             label: language.text(Text::AllServers).to_owned(),
             depth: 0,
             count: catalog.entries().len(),
+            fold: Fold::Leaf,
         },
         Row {
             scope: Scope::Folder(FolderId::UNSORTED),
             label: language.text(Text::Unsorted).to_owned(),
             depth: 0,
             count: count(FolderId::UNSORTED),
+            fold: Fold::Leaf,
         },
     ];
     // What waits to be shown, the next one last.
@@ -1523,8 +1664,15 @@ fn tree(language: Language, catalog: &Catalog, texts: &[String]) -> Vec<Row> {
             label,
             depth,
             count: count(id),
+            fold: Fold::Leaf,
         });
         under(id, depth + 1, &mut waiting);
+    }
+    // A folder holds folders when the row after it is deeper.
+    for rank in 0..rows.len().saturating_sub(1) {
+        if matches!(rows[rank].scope, Scope::Folder(_)) && rows[rank + 1].depth > rows[rank].depth {
+            rows[rank].fold = Fold::Open;
+        }
     }
     for view in catalog.views() {
         let query = Query::new(&view.query, catalog);
@@ -1536,6 +1684,7 @@ fn tree(language: Language, catalog: &Catalog, texts: &[String]) -> Vec<Row> {
             count: entries
                 .filter(|(entry, text)| query.matches_text(entry, text))
                 .count(),
+            fold: Fold::Leaf,
         });
     }
     rows

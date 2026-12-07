@@ -13,7 +13,7 @@ use std::{
 
 use sgkterm_core::{
     arrangement::Shape,
-    browser::{Browser, BrowserAction, BrowserState, Scope, TileKind, Zone},
+    browser::{Browser, BrowserAction, BrowserState, Fold, Scope, TileKind, Zone},
     dialog::{Dialog, Role, Target},
     discovery::{Access, DiscoveredServer, Discovery, Gap},
     i18n::{Language, Text},
@@ -2064,4 +2064,191 @@ fn a_page_shown_anew_can_list_what_it_listed_before() {
     let mut gone = world.browser();
     gone.restore_scope(Scope::Folder(FolderId(999)));
     assert_eq!(gone.scope(), Scope::All);
+}
+
+fn labels(browser: &Browser) -> Vec<&str> {
+    browser
+        .rows()
+        .iter()
+        .map(|row| row.label.as_str())
+        .collect()
+}
+
+/// Apps holds web and db, web holds blue; zoo holds nothing.
+fn nested() -> (World, FolderId, FolderId, FolderId) {
+    let mut world = World::discovered(&["a"]);
+    let apps = world.folder(FolderId::ROOT, "Apps");
+    let web = world.folder(apps, "web");
+    let _db = world.folder(apps, "db");
+    let blue = world.folder(web, "blue");
+    world.folder(FolderId::ROOT, "zoo");
+    world.server("one", blue);
+    world.server("two", apps);
+    (world, apps, web, blue)
+}
+
+#[test]
+fn a_folder_says_whether_it_holds_folders_and_whether_they_are_shown() {
+    let (world, _, _, _) = nested();
+    let browser = world.browser();
+    let folds: Vec<_> = browser
+        .rows()
+        .iter()
+        .map(|row| (row.label.as_str(), row.fold))
+        .collect();
+    assert_eq!(
+        folds,
+        [
+            ("All servers", Fold::Leaf),
+            ("Unsorted", Fold::Leaf),
+            ("Apps", Fold::Open),
+            ("db", Fold::Leaf),
+            ("web", Fold::Open),
+            ("blue", Fold::Leaf),
+            ("zoo", Fold::Leaf),
+        ]
+    );
+}
+
+#[test]
+fn collapsing_a_folder_hides_what_it_holds_at_any_depth() {
+    let (world, _, _, _) = nested();
+    let mut browser = world.browser();
+    assert!(browser.collapse_row(2));
+    assert_eq!(labels(&browser), ["All servers", "Unsorted", "Apps", "zoo"]);
+    assert_eq!(browser.rows()[2].fold, Fold::Closed);
+    // Its count still says what it holds.
+    assert_eq!(browser.rows()[2].count, 2);
+    assert!(browser.expand_row(2));
+    assert_eq!(
+        labels(&browser),
+        [
+            "All servers",
+            "Unsorted",
+            "Apps",
+            "db",
+            "web",
+            "blue",
+            "zoo"
+        ]
+    );
+}
+
+#[test]
+fn a_folder_collapsed_inside_another_stays_so_when_the_other_opens() {
+    let (world, _, _, _) = nested();
+    let mut browser = world.browser();
+    assert!(browser.collapse_row(4));
+    assert!(browser.collapse_row(2));
+    assert!(browser.expand_row(2));
+    assert_eq!(
+        labels(&browser),
+        ["All servers", "Unsorted", "Apps", "db", "web", "zoo"]
+    );
+    assert_eq!(browser.rows()[4].fold, Fold::Closed);
+}
+
+#[test]
+fn toggling_does_the_other_thing_and_a_row_without_folders_does_nothing() {
+    let (world, _, _, _) = nested();
+    let mut browser = world.browser();
+    assert!(browser.toggle_row(2));
+    assert_eq!(browser.rows()[2].fold, Fold::Closed);
+    assert!(browser.toggle_row(2));
+    assert_eq!(browser.rows()[2].fold, Fold::Open);
+    // A folder holding none, a view, every server.
+    for rank in [0, 1, 3, 5, 6] {
+        assert!(!browser.toggle_row(rank));
+        assert!(!browser.collapse_row(rank));
+        assert!(!browser.expand_row(rank));
+    }
+    assert!(!browser.expand_row(2));
+    assert!(!browser.expand_row(99));
+}
+
+#[test]
+fn collapsing_the_folder_around_the_one_shown_shows_it_instead() {
+    let (world, apps, _, _) = nested();
+    let mut browser = world.browser();
+    browser.select_row(5);
+    assert_eq!(names(&browser), ["one"]);
+    assert!(browser.collapse_row(2));
+    assert_eq!(browser.scope(), Scope::Folder(apps));
+    assert_eq!(names(&browser), ["one", "two"]);
+}
+
+#[test]
+fn collapsing_a_folder_keeps_what_is_shown_while_it_stays_in_view() {
+    let (world, apps, web, _) = nested();
+    let mut browser = world.browser();
+    browser.select_row(4);
+    assert!(browser.collapse_row(4));
+    assert_eq!(browser.scope(), Scope::Folder(web));
+    // The one shown goes to the folder that now hides it.
+    assert!(browser.collapse_row(2));
+    assert_eq!(browser.scope(), Scope::Folder(apps));
+}
+
+#[test]
+fn what_is_collapsed_stays_so_when_the_inventory_is_read_again() {
+    let (mut world, _, _, _) = nested();
+    let mut browser = world.browser();
+    browser.collapse_row(2);
+    world.server("three", FolderId::ROOT);
+    world.refresh(&mut browser);
+    assert_eq!(labels(&browser), ["All servers", "Unsorted", "Apps", "zoo"]);
+}
+
+#[test]
+fn the_cards_of_a_collapsed_folder_still_offer_its_folders() {
+    let (world, apps, web, _) = nested();
+    let mut browser = world.browser();
+    browser.select_row(2);
+    browser.collapse_row(2);
+    let titles: Vec<_> = browser
+        .tiles()
+        .iter()
+        .map(|tile| tile.title.as_str())
+        .collect();
+    assert_eq!(titles, ["db", "web"]);
+    // Choosing one shows it, which opens what hid it.
+    let rank = browser
+        .tiles()
+        .iter()
+        .position(|tile| tile.kind == TileKind::Folder(web))
+        .unwrap();
+    browser.click_tile(rank);
+    assert_eq!(browser.scope(), Scope::Folder(web));
+    assert_eq!(browser.rows()[2].fold, Fold::Open);
+    assert!(
+        browser
+            .rows()
+            .iter()
+            .any(|row| row.scope == Scope::Folder(web))
+    );
+    let _ = apps;
+}
+
+#[test]
+fn restoring_a_folder_hidden_by_another_opens_the_other() {
+    let (world, _, _, blue) = nested();
+    let mut browser = world.browser();
+    browser.collapse_row(2);
+    browser.restore_scope(Scope::Folder(blue));
+    assert_eq!(browser.scope(), Scope::Folder(blue));
+    assert_eq!(browser.rows()[2].fold, Fold::Open);
+}
+
+#[test]
+fn the_keyboard_walks_the_folders_shown_only() {
+    let (world, apps, _, _) = nested();
+    let mut browser = world.browser();
+    browser.collapse_row(2);
+    browser.select_row(2);
+    browser.focus(Zone::Tree);
+    browser.down();
+    assert_eq!(labels(&browser)[3], "zoo");
+    assert!(matches!(browser.scope(), Scope::Folder(id) if id != apps));
+    browser.up();
+    assert_eq!(browser.scope(), Scope::Folder(apps));
 }

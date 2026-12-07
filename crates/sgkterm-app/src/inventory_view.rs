@@ -241,6 +241,14 @@ impl InventoryView {
             }
             "up" => self.browser.up(),
             "down" => self.browser.down(),
+            // In the folders, as in a file manager: left hides the folders
+            // of the one shown, right shows them.
+            "left" if self.browser.zone() == Zone::Tree => {
+                self.browser.collapse_shown();
+            }
+            "right" if self.browser.zone() == Zone::Tree => {
+                self.browser.expand_shown();
+            }
             "left" if on_button => self.browser.previous(),
             "right" if on_button => self.browser.next(),
             "left" if on_card => self.browser.up(),

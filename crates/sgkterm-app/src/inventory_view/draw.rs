@@ -10,7 +10,7 @@ use gpui::{
     Pixels, Point, SharedString, Stateful, Window, anchored, canvas, deferred, div, prelude::*, px,
 };
 use sgkterm_core::{
-    browser::{BrowserAction, Line, Scope, Sheet, Tile, TileKind, Zone},
+    browser::{BrowserAction, Fold, Line, Scope, Sheet, Tile, TileKind, Zone},
     i18n::{Language, Text},
     inventory::{Alert, AlertColour, Group},
     theme::{Rgb, Theme, alert_colours, tag_colour},
@@ -354,6 +354,45 @@ impl InventoryView {
                         |line| line.border_color(appearance::colour(theme.focus_ring())),
                     )
                     .hover(|style| style.bg(appearance::colour(theme.chrome)))
+                    // The mark that shows or hides the folders of a folder
+                    // takes the room of a folder that has none, so that the
+                    // names line up.
+                    .children(matches!(row.scope, Scope::Folder(_)).then(|| {
+                        let slot = div()
+                            .id(("fold", rank))
+                            .flex()
+                            .flex_none()
+                            .items_center()
+                            .justify_center()
+                            .w(px(14.0))
+                            .h(px(14.0))
+                            .ml(px(-4.0));
+                        match row.fold {
+                            Fold::Leaf => slot,
+                            Fold::Open | Fold::Closed => slot
+                                .rounded_sm()
+                                .hover(|style| style.bg(appearance::colour(theme.selection)))
+                                .child(icons::icon(
+                                    if row.fold == Fold::Open {
+                                        Icon::Down
+                                    } else {
+                                        Icon::Next
+                                    },
+                                    12.0,
+                                    theme.muted(),
+                                ))
+                                // Only this changes: the row is not chosen.
+                                .on_mouse_down(
+                                    MouseButton::Left,
+                                    cx.listener(move |view, _, window, cx| {
+                                        view.browser.toggle_row(rank);
+                                        window.focus(&view.focus, cx);
+                                        cx.stop_propagation();
+                                        cx.notify();
+                                    }),
+                                ),
+                        }
+                    }))
                     .children(
                         matches!(row.scope, Scope::Folder(_))
                             .then(|| icons::icon(Icon::Folder, 14.0, theme.muted())),
