@@ -86,6 +86,13 @@
       "groupName": "GPUI"
     },
     {
+      "description": "The FreeIPA test image is pinned by version tag: the moving tag loses its digest when it moves",
+      "matchDepNames": [
+        "quay.io/freeipa/freeipa-server"
+      ],
+      "versioning": "regex:^almalinux-10-(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)$"
+    },
+    {
       "description": "Images built from tests/containers and tools, published nowhere",
       "matchPackageNames": [
         "sgkterm-dev",

@@ -8,11 +8,16 @@ domain=ipa.sgkterm.test
 
 echo "$PASSWORD" | kinit admin >/dev/null
 
+# A password set by an administrator is born expired; the date given instead
+# must stay inside the maximum life of the password policy, so it is drawn
+# from today rather than written down.
+not_expired=$(date -u -d '+30 days' +%Y%m%d%H%M%SZ)
+
 # omar signs in with a password followed by a one-time code.
 if ! ipa user-show omar >/dev/null 2>&1; then
     ipa user-add omar --first=Omar --last=Test --user-auth-type=otp >/dev/null
     printf '%s\n%s\n' "$OMAR_PASSWORD" "$OMAR_PASSWORD" | ipa passwd omar >/dev/null
-    ipa user-mod omar --setattr=krbPasswordExpiration=20370101000000Z >/dev/null
+    ipa user-mod omar --setattr=krbPasswordExpiration=$not_expired >/dev/null
     # The token secret is only shown once, inside the address of its QR code.
     (
         umask 077
@@ -28,8 +33,7 @@ ipa hbacrule-show webadmins_ssh >/dev/null 2>&1 && exit 0
 ipa user-add carol --first=Carol --last=Test >/dev/null
 ipa user-add dave --first=Dave --last=Test >/dev/null
 printf '%s\n%s\n' "$CAROL_PASSWORD" "$CAROL_PASSWORD" | ipa passwd carol >/dev/null
-# A password set by an administrator is born expired.
-ipa user-mod carol --setattr=krbPasswordExpiration=20370101000000Z >/dev/null
+ipa user-mod carol --setattr=krbPasswordExpiration=$not_expired >/dev/null
 ipa group-add webadmins >/dev/null
 ipa group-add-member webadmins --users=carol >/dev/null
 
