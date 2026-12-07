@@ -41,6 +41,8 @@ pub enum SessionEvent {
         /// Whether the user asked for it, rather than a setting.
         asked: bool,
     },
+    /// Another client is attached to the `tmux` session this one resumes in.
+    TmuxShared,
     /// A folder of the server was listed, on a channel of its own.
     Folder {
         /// The folder asked for.

@@ -139,6 +139,9 @@ pub struct Opening {
     pub summary: bool,
     /// The lines its session types once the shell is open, in order.
     pub script: Vec<String>,
+    /// The name of the server whose `tmux` session its own resumes in, so that
+    /// the clients already attached to it are looked at.
+    pub tmux_session: Option<String>,
     /// The variables its session asks the server to set.
     pub env: Vec<(String, String)>,
     /// Whether its session offers the kept password at the prompts of `sudo`
@@ -251,6 +254,7 @@ pub fn destination_as(
         route,
         summary: target.summary,
         script: target.script,
+        tmux_session: target.tmux_session,
         env: target.env,
         fill_passwords: target.fill_passwords,
         record: target.record,
@@ -274,26 +278,6 @@ fn merged(lines: &[Inherited<String>]) -> Vec<(String, String)> {
         }
     }
     held
-}
-
-/// The line that joins the `tmux` session of a server, or makes it, replacing
-/// the shell. A server without `tmux` says so and keeps its shell. The name of
-/// the session keeps only what `tmux` and a shell take without a second look.
-fn resume_line(server: &str) -> String {
-    let name: String = server
-        .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || c == '_' {
-                c
-            } else {
-                '-'
-            }
-        })
-        .collect();
-    format!(
-        "command -v tmux >/dev/null 2>&1 && exec tmux new-session -A -s 'sgkterm-{name}' \
-         || echo 'SGKterm: tmux is not installed on this server.'"
-    )
 }
 
 /// Jump hosts written one after the other, separated by commas.
@@ -582,6 +566,7 @@ struct Resolved {
     fill_passwords: bool,
     record: Option<Kind>,
     proxy: Option<ProxySpec>,
+    tmux_session: Option<String>,
     alert: Option<Alert>,
     /// The server of the inventory named.
     server: Option<ServerId>,
@@ -952,6 +937,7 @@ impl Resolver<'_> {
             hop.methods = ordered(&methods.value);
             allowed(&mut hop.methods, &settings);
         }
+        let mut tmux_session = None;
         let mut script: Vec<String> = effective
             .scripts
             .iter()
@@ -961,7 +947,8 @@ impl Resolver<'_> {
         if let Some(entry) = entry
             && effective.resume.is_some_and(|resume| resume.value)
         {
-            script.push(resume_line(&entry.name));
+            script.push(crate::tmux::resume_line(&entry.name));
+            tmux_session = Some(entry.name.clone());
         }
         let pending = match entry.zip(effective.jumps) {
             Some((entry, jumps)) => match self.applicable(entry, jumps.value, jumps.from) {
@@ -991,6 +978,7 @@ impl Resolver<'_> {
                 .unwrap_or(false),
             summary: effective.summary.is_some_and(|summary| summary.value),
             script,
+            tmux_session,
             fill_passwords: effective.fill_passwords.map_or_else(
                 || self.defaults.catalog.fills_everywhere(),
                 |fill| fill.value,

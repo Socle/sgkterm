@@ -35,6 +35,7 @@ use crate::{
     shell_marks::{self, Due, Opening},
     summary::{self, Summary},
     terminal::TerminalSize,
+    tmux,
     transfers::{Marker, Order},
     vault::SecretId,
 };
@@ -705,6 +706,7 @@ async fn run(
     let apart = Apart {
         summary: request.summary,
         script: request.script.clone(),
+        tmux_session: request.tmux_session.clone(),
         env: request.env.clone(),
         signals: request.signal_commands,
         delay: delay(&request, hop).min(APART_DELAY),
@@ -935,6 +937,8 @@ struct Apart {
     summary: bool,
     /// The lines typed in the shell once it is open.
     script: Vec<String>,
+    /// The server whose `tmux` session the script resumes in.
+    tmux_session: Option<String>,
     /// The variables asked of the server for the shell.
     env: Vec<(String, String)>,
     /// Whether the shell is made to signal its commands.
@@ -975,6 +979,33 @@ async fn summarize(handle: &Handle<Verifier>, delay: Duration) -> Option<Summary
         return None;
     }
     summary::read(&answer)
+}
+
+/// Whether another client is attached to the `tmux` session of a server, asked
+/// on a channel of its own within `delay`. Anything unexpected is a no.
+async fn tmux_shared(handle: &Handle<Verifier>, server: &str, delay: Duration) -> bool {
+    let mut answer = Vec::new();
+    let heard = timeout(delay, async {
+        let mut channel = handle.channel_open_session().await.ok()?;
+        channel
+            .exec(true, tmux::clients_command(server))
+            .await
+            .ok()?;
+        while let Some(message) = channel.wait().await {
+            match message {
+                ChannelMsg::Data { data } if answer.len() < 4096 => {
+                    answer.extend_from_slice(&data);
+                }
+                ChannelMsg::Failure => return None,
+                ChannelMsg::Eof | ChannelMsg::Close => break,
+                _ => {}
+            }
+        }
+        let _ = timeout(CLOSING, channel.close()).await;
+        Some(())
+    })
+    .await;
+    matches!(heard, Ok(Some(()))) && tmux::is_attached(&String::from_utf8_lossy(&answer))
 }
 
 /// Whether the account of the server has a shell to type the signals into, asked
@@ -1125,6 +1156,13 @@ async fn shell(
     let write = async {
         // Never sent to: its sender is dropped once the opening is over.
         let _ = opened.await;
+        // Before the script attaches this session to that of `tmux`, so that
+        // it does not count itself.
+        if let Some(server) = &apart.tmux_session
+            && tmux_shared(handle, server, apart.delay).await
+        {
+            let _ = asker.tell(SessionEvent::TmuxShared).await;
+        }
         // The lines the user wrote for the opening, before anything typed. A
         // line carries no control character: the inventory refuses it.
         for line in &apart.script {

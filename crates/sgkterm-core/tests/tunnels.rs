@@ -141,6 +141,7 @@ impl Home {
             kept_passwords: PasswordTurns::default(),
             summary: false,
             script: Vec::new(),
+            tmux_session: None,
             proxy: None,
             // No test may look at the tickets of whoever runs it.
             ticket_cache: Some(format!(

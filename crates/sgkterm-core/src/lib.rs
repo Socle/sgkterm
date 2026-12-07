@@ -68,6 +68,7 @@ pub mod text_edit;
 pub mod theme;
 pub mod themes;
 pub mod ticket;
+pub mod tmux;
 pub mod transfers;
 pub mod tunnel_list;
 pub mod tunnels;

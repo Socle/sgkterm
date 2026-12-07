@@ -1116,7 +1116,8 @@ impl Client {
                     }
                 }
                 SessionEvent::Closed(end) => panic!("closed while waiting: {end:?}"),
-                SessionEvent::Output(_)
+                SessionEvent::TmuxShared
+                | SessionEvent::Output(_)
                 | SessionEvent::Summary { .. }
                 | SessionEvent::Folder { .. }
                 | SessionEvent::Transfer { .. } => {}

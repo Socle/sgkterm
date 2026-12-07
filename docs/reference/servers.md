@@ -201,7 +201,7 @@ All are off unless set.
 | Commands on opening | Typed in the shell when it opens, one command a line (*+ Add a command*, *✕* to take one off), from the top folder down to the server. *No commands, not even those from above* cuts them all |
 | Offer the kept password to `sudo` and `su` | Offered in a banner under the terminal at their prompt and no other; sent only on ⌘↩ (Ctrl+↩) or a click. The vault panel can turn it on everywhere; a folder or server set to *No* stays off |
 | Variables | A name and a value a line, asked of the server with SSH `env` requests. The server sets only those its `AcceptEnv` allows and says nothing of the others. Added from the top folder down, a nearer value replacing the same name; *No variables, not even those from above* takes none. A value cannot hold a semicolon. Not for secrets: they are stored as written |
-| Resume in `tmux` | Reopening the server joins its `tmux` session again |
+| Resume in `tmux` | Reopening the server joins its `tmux` session again, and so does *Reconnect* after a cut. Off unless asked, for servers of the inventory. The session is named `sgkterm-<server>` and is kept by `tmux` on the server, with no time limit, until its last shell exits or the server stops it (`tmux kill-session -t sgkterm-<server>`). Two tabs on the same server join the same session and share its screen: a line above the terminal says so when another client is already attached |
 | Record the session | Output only, as text or as a replayable asciicast, in files only you can read. It may hold secrets |
 | Proxy | `socks5://` or `http://`; its password is kept in the vault, never in the address |
 

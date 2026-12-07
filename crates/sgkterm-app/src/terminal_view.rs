@@ -173,6 +173,8 @@ pub struct TerminalView {
     flushing: Option<Task<()>>,
     /// What the machine said of itself, shown above the terminal.
     summary: Option<Vec<String>>,
+    /// Said with it: another client is attached to the `tmux` session.
+    tmux_shared: bool,
     /// The files of the server, once the user asked for them.
     files: Option<FileList>,
     /// The files fetched from the server and sent to it.
@@ -307,6 +309,7 @@ impl TerminalView {
             reading,
             flushing: None,
             summary: None,
+            tmux_shared: false,
             files: None,
             transfers: Transfers::default(),
             edits: Edits::default(),
@@ -372,6 +375,7 @@ impl TerminalView {
         self.typed = false;
         self.files = None;
         self.summary = None;
+        self.tmux_shared = false;
         self.offer = None;
         // What the old session left on: a program over the whole screen, the
         // mouse, the keys it took, a hidden cursor.
@@ -690,6 +694,7 @@ impl TerminalView {
                         self.summary = Some(said);
                     }
                 }
+                SessionEvent::TmuxShared => self.tmux_shared = true,
                 SessionEvent::Folder { folder, found } => {
                     if let Some(files) = &mut self.files {
                         files.told(&folder, found);
@@ -1434,12 +1439,18 @@ impl TerminalView {
 
     /// The line above the terminal saying what the machine is, until closed.
     fn summary_line(&self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let parts = self.summary.as_ref()?;
         let theme = appearance::interface(window.appearance(), cx);
         let language = cx.global::<Preferences>().language;
-        let parts: Vec<_> = parts
-            .iter()
-            .map(|part| div().child(SharedString::from(part.clone())))
+        let mut said = self.summary.clone().unwrap_or_default();
+        if self.tmux_shared {
+            said.push(language.text(Text::TmuxShared).to_owned());
+        }
+        if said.is_empty() {
+            return None;
+        }
+        let parts: Vec<_> = said
+            .into_iter()
+            .map(|part| div().child(SharedString::from(part)))
             .collect();
         let close = side_view::button(
             "close-summary",
@@ -1450,6 +1461,7 @@ impl TerminalView {
         )
         .on_click(cx.listener(|view, _, _, cx| {
             view.summary = None;
+            view.tmux_shared = false;
             cx.notify();
         }));
         Some(

@@ -86,6 +86,7 @@ impl Realm {
             kept_passwords: Default::default(),
             summary: false,
             script: Vec::new(),
+            tmux_session: None,
             signal_commands: false,
             proxy: None,
         }
@@ -1326,6 +1327,50 @@ fn tmux_brings_the_session_back_after_a_cut() {
     second.expect("still-42", no_question);
     second.type_line("tmux kill-session");
     second.end(no_question);
+}
+
+/// A session that resumes in the `tmux` session of a server of this name.
+fn resuming(realm: &Realm, name: &str) -> Client {
+    let mut request = realm.request(vec![keyed(port("BASTION_PORT", 18022), realm)]);
+    request.script = vec![tmux_line(name)];
+    request.tmux_session = Some(name.to_owned());
+    Client::new(connect(request, TerminalSize::new(80, 24)))
+}
+
+#[test]
+#[ignore = "needs the test servers"]
+fn a_session_resuming_in_tmux_says_when_another_client_is_attached() {
+    let realm = Realm::new();
+    let mut first = resuming(&realm, "watched");
+    first.type_line("echo first-$((20 + 1))");
+    first.expect("first-21", no_question);
+    let mut second = resuming(&realm, "watched");
+    second.type_line("echo second-$((20 + 2))");
+    second.expect("second-22", no_question);
+    assert!(
+        second.events.contains(&SessionEvent::TmuxShared),
+        "{:?}",
+        second.events
+    );
+    second.type_line("tmux kill-session");
+    second.end(no_question);
+    drop(first);
+}
+
+#[test]
+#[ignore = "needs the test servers"]
+fn a_session_resuming_in_tmux_alone_says_nothing() {
+    let realm = Realm::new();
+    let mut only = resuming(&realm, "alone");
+    only.type_line("echo only-$((20 + 3))");
+    only.expect("only-23", no_question);
+    assert!(
+        !only.events.contains(&SessionEvent::TmuxShared),
+        "{:?}",
+        only.events
+    );
+    only.type_line("tmux kill-session");
+    only.end(no_question);
 }
 
 /// The line the cursor is on, as a terminal draws it.

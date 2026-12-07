@@ -347,6 +347,7 @@ impl MainWindow {
                 self.drop_question(key, window, cx);
             }
             SessionEvent::Progress(_)
+            | SessionEvent::TmuxShared
             | SessionEvent::Output(_)
             | SessionEvent::Summary { .. }
             | SessionEvent::Folder { .. }

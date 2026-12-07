@@ -313,6 +313,7 @@ impl MainWindow {
         let mut request = SshRequest::new(opening.route.clone(), known_hosts);
         request.summary = opening.summary;
         request.script.clone_from(&opening.script);
+        request.tmux_session.clone_from(&opening.tmux_session);
         request.env.clone_from(&opening.env);
         request.proxy.clone_from(&opening.proxy);
         request.vault = Some(cx.global::<Secrets>().vault.clone());
@@ -338,6 +339,7 @@ impl MainWindow {
             sensitive,
             summary: _,
             script: _,
+            tmux_session: _,
             fill_passwords,
             record,
             proxy: _,
