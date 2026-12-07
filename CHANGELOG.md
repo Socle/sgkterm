@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.6.0](https://github.com/Socle/sgkterm/compare/v0.5.1...v0.6.0) (2026-12-07)
+
+
+### Features
+
+* a session joining a tmux session says when another client is already attached ([#41](https://github.com/Socle/sgkterm/issues/41)) ([766d312](https://github.com/Socle/sgkterm/commit/766d312e7b70baf8c43070bfb8ba80b37ea4dd4a))
+* a session that ended can be opened again ([#39](https://github.com/Socle/sgkterm/issues/39)) ([93124a0](https://github.com/Socle/sgkterm/commit/93124a0df5d6f649fa76ada2d6dde0e5f3ef1b49))
+* closing a tab or pane asks whether to end its tmux session on the server ([#42](https://github.com/Socle/sgkterm/issues/42)) ([61d3866](https://github.com/Socle/sgkterm/commit/61d386647727ce5db50ce012f5970ffc7d1e3c3d))
+* the folders of the left panel can be collapsed ([#38](https://github.com/Socle/sgkterm/issues/38)) ([7140569](https://github.com/Socle/sgkterm/commit/7140569ec2a53b387519c18ae36d5dded7ae4eea))
+
+
+### Bug Fixes
+
+* the FreeIPA test image is pinned by version tag so its digest keeps resolving ([#43](https://github.com/Socle/sgkterm/issues/43)) ([1970c7d](https://github.com/Socle/sgkterm/commit/1970c7d7eb023b85b4c91672cfa24df344b9bc18))
+* the mark that a form goes on below no longer changes the size of the window ([#37](https://github.com/Socle/sgkterm/issues/37)) ([dc0bd84](https://github.com/Socle/sgkterm/commit/dc0bd84c2cab9b30a3c23a711b385665af229470))
+
 ## [0.5.1](https://github.com/Socle/sgkterm/compare/v0.5.0...v0.5.1) (2026-12-07)
 
 
