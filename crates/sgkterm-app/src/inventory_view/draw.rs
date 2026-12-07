@@ -706,6 +706,7 @@ impl InventoryView {
             BrowserAction::Beside,
             BrowserAction::Diagnose,
             BrowserAction::EditServer,
+            BrowserAction::OpenAs,
         ]
         .into_iter()
         .filter_map(|action| drawn(action, Style::Plain).map(|button| button.flex_1()))
