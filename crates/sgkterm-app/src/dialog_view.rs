@@ -1619,11 +1619,12 @@ impl Render for DialogView {
                 .on_scroll(cx.listener(|_, _, _, cx| cx.notify()))
                 .children(rows);
             div()
+                .relative()
                 .flex()
                 .flex_col()
                 .flex_none()
                 .child(list)
-                .children(more_below(&self.scroll))
+                .children(more_below(&self.scroll, paper))
                 .into_any_element()
         });
 
@@ -1862,29 +1863,34 @@ impl Render for DialogView {
             )
             .children(pages)
             .child(
+                // The mark that it goes on floats over its foot.
                 div()
-                    .id("body")
+                    .relative()
                     .flex()
                     .flex_col()
-                    .gap_3()
                     .min_h_0()
-                    // The names of the pages stay in place from one to the
-                    // next.
-                    .when(paged, |body| body.h(px(360.0)))
-                    .overflow_y_scroll()
-                    .track_scroll(&self.body)
-                    .children(
-                        self.dialog
-                            .body
-                            .iter()
-                            .map(|line| div().flex_none().child(SharedString::from(line.clone()))),
+                    .child(
+                        div()
+                            .id("body")
+                            .flex()
+                            .flex_col()
+                            .gap_3()
+                            .min_h_0()
+                            // The names of the pages stay in place from one to the
+                            // next.
+                            .when(paged, |body| body.h(px(360.0)))
+                            .overflow_y_scroll()
+                            .track_scroll(&self.body)
+                            .children(self.dialog.body.iter().map(|line| {
+                                div().flex_none().child(SharedString::from(line.clone()))
+                            }))
+                            .children(widgets.into_iter().map(|(_, element)| element))
+                            .children(preview)
+                            // So that the hint follows what is scrolled.
+                            .on_scroll(cx.listener(|_, _, _, cx| cx.notify())),
                     )
-                    .children(widgets.into_iter().map(|(_, element)| element))
-                    .children(preview)
-                    // So that the hint follows what is scrolled.
-                    .on_scroll(cx.listener(|_, _, _, cx| cx.notify())),
+                    .children(more_below(&self.body, paper)),
             )
-            .children(more_below(&self.body))
             .child(
                 div()
                     .flex()
@@ -1921,18 +1927,29 @@ impl Render for DialogView {
     }
 }
 
-/// Says that a list goes on under what is seen of it.
-fn more_below(scroll: &ScrollHandle) -> Option<gpui::Div> {
+/// Says that a list goes on under what is seen of it. It floats over the foot
+/// of the list, in a container of its own that is `relative`: it takes no room,
+/// so that the window does not change size when it appears or goes.
+fn more_below(scroll: &ScrollHandle, paper: gpui::Hsla) -> Option<gpui::Div> {
     let below = geometry::more_below(scroll.max_offset().y.into(), scroll.offset().y.into());
     below.then(|| {
         div()
-            .flex_none()
+            .absolute()
+            .bottom_0()
+            .left_0()
+            .right_0()
             .flex()
             .justify_center()
-            .text_size(px(15.0))
-            .line_height(px(12.0))
-            .opacity(0.8)
-            .child("▾")
+            .child(
+                div()
+                    .px_2()
+                    .rounded_full()
+                    .bg(paper)
+                    .text_size(px(15.0))
+                    .line_height(px(14.0))
+                    .opacity(0.9)
+                    .child("▾"),
+            )
     })
 }
 
