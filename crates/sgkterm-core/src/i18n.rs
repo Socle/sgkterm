@@ -218,6 +218,16 @@ texts! {
     WindowMenu => ("Window", "Fenêtre", "Ventana"),
     /// The services macOS offers every application.
     ServicesMenu => ("Services", "Services", "Servicios"),
+    /// Command opening the session of a pane again, once it ended.
+    Reconnect => ("Reconnect", "Reconnecter", "Reconectar"),
+    /// Said under a session that ended, which a key then opens again.
+    PressToReconnect => (
+        "Press any key to reconnect, or right-click, then “Reconnect”.",
+        "Appuyez sur une touche pour vous reconnecter, ou clic droit, puis « Reconnecter ».",
+        "Pulse una tecla para volver a conectarse, o clic derecho y «Reconectar»."
+    ),
+    /// Said when a session ended is being opened again.
+    Reconnecting => ("Reconnecting…", "Reconnexion…", "Reconectando…"),
     /// Command following the connection of a pane step by step.
     Diagnose => ("Diagnose connection…", "Diagnostiquer la connexion…", "Diagnosticar la conexión…"),
     /// The button diagnosing the server chosen.

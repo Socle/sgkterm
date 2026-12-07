@@ -217,6 +217,7 @@ impl MainWindow {
             TerminalViewEvent::Typed(typed) => {
                 main.typed(view, typed.clone(), window, cx);
             }
+            TerminalViewEvent::Reconnect => main.reconnect(view, window, cx),
             TerminalViewEvent::FillEach => main.fill_each(view, cx),
             TerminalViewEvent::Focused => {
                 for tab in main.tabs.iter_mut() {
@@ -385,6 +386,18 @@ impl MainWindow {
         });
         self.watch(&view, window, cx);
         Ok(view)
+    }
+
+    /// Opens again the session of a pane that ended, in its turn.
+    pub(super) fn reconnect(
+        &mut self,
+        view: &Entity<TerminalView>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if view.update(cx, |view, cx| view.reconnect(cx)) {
+            self.queue(std::slice::from_ref(view), window, cx);
+        }
     }
 
     /// Has the connections of new panes open in turn.
