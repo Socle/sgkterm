@@ -23,6 +23,7 @@ fn at(selection: bool, shared: bool, remote: bool) -> TerminalPlace {
         ready: remote,
         synchronized: None,
         vault_open: false,
+        ended: false,
     }
 }
 
@@ -276,6 +277,7 @@ fn a_section_shows_its_groups_with_their_keys_and_what_applies() {
         ready: true,
         synchronized: Some(true),
         vault_open: true,
+        ended: false,
     };
     let busy = all(busy);
     for command in [
@@ -386,4 +388,77 @@ fn a_local_terminal_alone_is_not_offered_what_it_never_will_be() {
             "{command:?}"
         );
     }
+}
+
+#[test]
+fn a_session_that_ended_can_be_reconnected_from_its_menu() {
+    let live = commands(&terminal_menu(Language::English, at(false, false, true)));
+    assert!(!live.contains(&Some((Command::Reconnect, true))));
+    let over = TerminalPlace {
+        ready: false,
+        ended: true,
+        ..at(false, false, true)
+    };
+    let entries = terminal_menu(Language::English, over);
+    assert!(commands(&entries).contains(&Some((Command::Reconnect, true))));
+    let label = entries.iter().find_map(|entry| match entry {
+        Entry::Item {
+            command: Command::Reconnect,
+            label,
+            ..
+        } => Some(*label),
+        _ => None,
+    });
+    assert_eq!(label, Some("Reconnect"));
+    let label = |language| {
+        terminal_menu(language, over)
+            .iter()
+            .find_map(|entry| match entry {
+                Entry::Item {
+                    command: Command::Reconnect,
+                    label,
+                    ..
+                } => Some(*label),
+                _ => None,
+            })
+    };
+    assert_eq!(label(Language::French), Some("Reconnecter"));
+    assert_eq!(label(Language::Spanish), Some("Reconectar"));
+}
+
+#[test]
+fn a_terminal_of_this_computer_has_nothing_to_reconnect() {
+    let local = TerminalPlace {
+        ended: false,
+        ..at(false, false, false)
+    };
+    assert!(
+        !commands(&terminal_menu(Language::English, local))
+            .contains(&Some((Command::Reconnect, true)))
+    );
+}
+
+#[test]
+fn the_menu_bar_reconnects_only_a_session_that_ended() {
+    let shortcuts = Shortcuts::new(System::Mac);
+    let enabled = |place| {
+        SECTIONS
+            .iter()
+            .flat_map(|(_, groups)| section_lines(Language::English, groups, place, &shortcuts))
+            .find_map(|(entry, _)| match entry {
+                Entry::Item {
+                    command: Command::Reconnect,
+                    enabled,
+                    ..
+                } => Some(enabled),
+                _ => None,
+            })
+    };
+    assert_eq!(enabled(at(false, false, true)), Some(false));
+    let over = TerminalPlace {
+        ready: false,
+        ended: true,
+        ..at(false, false, true)
+    };
+    assert_eq!(enabled(over), Some(true));
 }

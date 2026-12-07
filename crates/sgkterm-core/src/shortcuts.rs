@@ -255,7 +255,9 @@ fn defaults(command: Command, system: System) -> &'static [&'static str] {
         C::Hide => (&["cmd-h"], &[]),
         C::HideOthers => (&["alt-cmd-h"], &[]),
         C::Minimize => (&["cmd-m"], &[]),
-        C::About | C::ShowAll | C::Zoom | C::ShowLogs | C::Diagnose | C::Summary => (&[], &[]),
+        C::About | C::ShowAll | C::Zoom | C::ShowLogs | C::Diagnose | C::Summary | C::Reconnect => {
+            (&[], &[])
+        }
         C::CheckForUpdates | C::AutomaticUpdates => (&[], &[]),
         C::ShowTicket => (&["shift-cmd-k"], &["ctrl-shift-k"]),
         C::Shortcuts => (&["alt-cmd-,"], &["ctrl-alt-shift-k"]),
