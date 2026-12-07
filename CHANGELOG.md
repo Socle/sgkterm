@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.5.1](https://github.com/Socle/sgkterm/compare/v0.5.0...v0.5.1) (2026-12-07)
+
+
+### Bug Fixes
+
+* an identity made from a server or folder not saved yet waits for it ([#31](https://github.com/Socle/sgkterm/issues/31)) ([d219d40](https://github.com/Socle/sgkterm/commit/d219d4019136f4e5395273e861927ccb4f63f785))
+* Connect with… is offered in the side panel of a server too ([#32](https://github.com/Socle/sgkterm/issues/32)) ([7f5bff7](https://github.com/Socle/sgkterm/commit/7f5bff7324dacb6ff7d94b158ecb36db013e6bdf))
+
 ## [0.5.0](https://github.com/Socle/sgkterm/compare/v0.4.0...v0.5.0) (2026-12-06)
 
 
