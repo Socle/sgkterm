@@ -348,6 +348,8 @@ impl Render for FontView {
             );
 
         let card = div()
+            // A click on the card is not one beside it.
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .flex()
             .flex_col()
             .gap_3()
@@ -399,7 +401,14 @@ impl Render for FontView {
             .track_focus(&self.focus)
             .key_context("Fonts")
             .occlude()
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            // A click beside the card leaves the list, as Cancel does.
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|view, _, _, cx| {
+                    cx.stop_propagation();
+                    view.close(cx);
+                }),
+            )
             .on_scroll(|_, _, cx| cx.stop_propagation())
             .on_key_down(cx.listener(Self::key_down))
             .on_action(cx.listener(Self::paste_clipboard))

@@ -898,6 +898,12 @@ texts! {
     ),
     /// Said of a font whose letters differ in width.
     FontNotFixed => ("not fixed-width", "chasse variable", "ancho variable"),
+    /// Said when a form is left by a click beside it while it holds changes.
+    UnsavedChanges => (
+        "Unsaved changes. Click outside again to discard them, or save them first.",
+        "Modifications non enregistrées. Cliquez à nouveau à l'extérieur pour les abandonner, ou enregistrez-les d'abord.",
+        "Cambios sin guardar. Haga clic de nuevo fuera para descartarlos, o guárdelos antes."
+    ),
     /// No font holds what was typed.
     FontsNone => ("No font matches.", "Aucune fonte ne correspond.", "Ninguna fuente coincide."),
     /// Said of the font shipped with the application.

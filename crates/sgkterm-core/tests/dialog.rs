@@ -1729,3 +1729,41 @@ fn customising_a_shipped_theme_says_it_makes_a_new_one() {
     );
     assert_eq!(form.fields[0].input.text(), "SGKterm Dark");
 }
+
+#[test]
+fn a_form_knows_whether_it_was_changed_since_it_was_shown() {
+    use sgkterm_core::settings::Settings;
+
+    let mut form = Dialog::settings_window(Language::English, &Settings::default());
+    let shown = form.state();
+    assert_eq!(form.state(), shown);
+    // Typing in a field changes it, and typing it back does not.
+    form.focus(Target::Field(0));
+    let before = form.field_mut().unwrap().text().to_owned();
+    form.field_mut().unwrap().insert("9");
+    assert_ne!(form.state(), shown);
+    form.field_mut().unwrap().select_all();
+    form.field_mut().unwrap().insert(&before);
+    assert_eq!(form.state(), shown);
+    // A choice changes it too.
+    form.choices[0].chosen = 1;
+    assert_ne!(form.state(), shown);
+    form.choices[0].chosen = 0;
+    assert_eq!(form.state(), shown);
+}
+
+#[test]
+fn a_dialog_is_closed_from_outside_only_where_it_can_be_cancelled() {
+    use sgkterm_core::{settings::Settings, theme::Theme};
+
+    // A form with a Cancel button.
+    assert!(Dialog::settings_window(Language::English, &Settings::default()).can_be_dismissed());
+    assert!(
+        Dialog::theme_form(Language::English, "Night", &Theme::dark(), false).can_be_dismissed()
+    );
+    // What only informs, or whose Cancel button quits, is not: a click beside
+    // it must not do that.
+    let about = Dialog::about(Language::English, "1.0", Edition::Trial, false);
+    assert!(!about.can_be_dismissed());
+    assert!(!Dialog::already_open(Language::English, Edition::Trial).can_be_dismissed());
+}

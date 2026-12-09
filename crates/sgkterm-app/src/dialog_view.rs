@@ -113,6 +113,11 @@ pub struct DialogView {
     watching: Vec<Subscription>,
     /// The colours of the form of a theme as last read, for the sample.
     sampled: Option<Theme>,
+    /// What the dialog held when it was shown, to tell whether it was changed.
+    shown: String,
+    /// Whether a click beside the form has been warned about: the next one
+    /// discards what was typed.
+    warned: bool,
     /// The hue, saturation and value being chosen, and for which field: a grey
     /// keeps the hue it had.
     hsv: Option<(usize, (f64, f64, f64))>,
@@ -148,6 +153,8 @@ impl DialogView {
         Self {
             // Asked now: where the keyboard goes next says nothing of it.
             main: dialog.main_role(),
+            shown: dialog.state(),
+            warned: false,
             dialog,
             focus: cx.focus_handle(),
             composing: String::new(),
@@ -166,6 +173,26 @@ impl DialogView {
             square: Rc::default(),
             slider: Rc::default(),
         }
+    }
+
+    /// A click beside the dialog: it closes a form that was not changed. One that
+    /// was is warned about first, then closed by the next click.
+    fn outside_click(&mut self, cx: &mut Context<Self>) {
+        if !self.dialog.can_be_dismissed() {
+            return;
+        }
+        if self.dialog.state() == self.shown || self.warned {
+            self.choose(Role::Cancel, cx);
+            return;
+        }
+        self.warned = true;
+        let language = cx.global::<Preferences>().language;
+        let said = language.text(Text::UnsavedChanges).to_owned();
+        self.dialog.notice = Some(match self.dialog.notice.take() {
+            Some(before) => format!("{said} {before}"),
+            None => said,
+        });
+        cx.notify();
     }
 
     /// The hue, saturation and value of the colour of a field: those chosen when
@@ -2180,6 +2207,8 @@ impl Render for DialogView {
         let sample = sample.flatten();
         let card = div()
             .relative()
+            // A click on the card is not one beside it.
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .flex()
             .flex_col()
             .gap_3()
@@ -2295,7 +2324,14 @@ impl Render for DialogView {
             .key_context("Dialog")
             // What happens here is not for the terminal underneath.
             .occlude()
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            // A click beside the card, since the card keeps its own.
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|view, _, _, cx| {
+                    cx.stop_propagation();
+                    view.outside_click(cx);
+                }),
+            )
             .on_mouse_move(cx.listener(|view, event: &MouseMoveEvent, _, cx| {
                 match (view.picking, event.pressed_button) {
                     (Some(picked), Some(MouseButton::Left)) => {

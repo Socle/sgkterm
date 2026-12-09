@@ -900,6 +900,63 @@ impl Dialog {
         self.kind == Kind::ThemeForm && rank == OPACITY_FIELD
     }
 
+    /// What the user could have changed: the fields, the boxes, the choices, the
+    /// tags and the text. The same twice says nothing was touched.
+    pub fn state(&self) -> String {
+        let mut state = String::new();
+        let mut put = |part: &str| {
+            state.push_str(part);
+            state.push('\u{1f}');
+        };
+        for field in &self.fields {
+            put(field.input.text());
+        }
+        for toggle in &self.toggles {
+            put(if toggle.on { "1" } else { "0" });
+        }
+        for choice in &self.choices {
+            put(&choice.chosen.to_string());
+            for rank in 0..choice.options.len() {
+                put(if choice.ticked(rank) { "1" } else { "0" });
+            }
+        }
+        if let Some(tags) = &self.tags {
+            for chip in &tags.chips {
+                put(&chip.name);
+            }
+        }
+        if let Some(area) = &self.area {
+            put(area.text());
+        }
+        state
+    }
+
+    /// Whether a click beside the dialog may close it: a form that has a Cancel
+    /// button, and no answer under way. Others stay, as a message does, or
+    /// would do what their Cancel button says, which may be to quit.
+    pub fn can_be_dismissed(&self) -> bool {
+        let form = matches!(
+            self.kind,
+            Kind::Form
+                | Kind::Settings
+                | Kind::DirectorySettings
+                | Kind::HighlightForm
+                | Kind::ThemeForm
+                | Kind::WorkspaceName
+                | Kind::FileName
+                | Kind::SnippetForm
+                | Kind::TunnelForm
+                | Kind::CertificateForm
+                | Kind::QuickConnect
+                | Kind::NewKey
+        );
+        form && !self.awaiting
+            && self
+                .buttons
+                .iter()
+                .any(|button| button.role == Role::Cancel && !button.disabled)
+    }
+
     /// The name and the colours a theme form holds, or the colour that is none.
     pub fn theme_values(&self, _language: Language) -> Result<(String, Theme), ThemeError> {
         let typed = |rank: usize| self.fields.get(rank).map_or("", |f| f.input.text());
