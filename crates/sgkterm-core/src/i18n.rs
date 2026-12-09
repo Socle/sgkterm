@@ -850,6 +850,14 @@ texts! {
     LockField => ("Lock the vault after (minutes)", "Verrouiller le coffre après (minutes)", "Bloquear la caja fuerte tras (minutos)"),
     /// What that field needs.
     LockHint => ("Empty: never by itself (it still locks before the computer sleeps).", "Vide : jamais de lui-même (il se verrouille quand même avant la veille).", "Vacío: nunca por sí mismo (se bloquea igualmente antes de suspender)."),
+    /// The SSH agent of the application.
+    AgentField => ("SSH agent (socket)", "Agent SSH (socket)", "Agente SSH (socket)"),
+    /// What the SSH agent field takes.
+    AgentHint => (
+        "Absolute path, ~/ then a path, or none. Empty: the agent the application inherited (SSH_AUTH_SOCK).",
+        "Chemin absolu, ~/ puis un chemin, ou none. Vide : l’agent hérité par l’application (SSH_AUTH_SOCK).",
+        "Ruta absoluta, ~/ y una ruta, o none. Vacío: el agente heredado por la aplicación (SSH_AUTH_SOCK)."
+    ),
     /// The authority of the Kerberos realm.
     AuthorityField => ("Kerberos realm authority (file)", "Autorité du royaume Kerberos (fichier)", "Autoridad del reino Kerberos (archivo)"),
     /// The language of the interface.
@@ -955,6 +963,14 @@ texts! {
     /// Left to the folders above.
     Inherited => ("Inherited", "Hérité", "Heredado"),
     /// Label of the setting lending the SSH agent to a server.
+    AgentDetail => ("SSH agent", "Agent SSH", "Agente SSH"),
+    /// Asks for the SSH agent of a server or folder.
+    AgentLabel => (
+        "SSH agent (socket path, ~/…, or \"none\")",
+        "Agent SSH (chemin du socket, ~/…, ou « none »)",
+        "Agente SSH (ruta del socket, ~/…, o \"none\")"
+    ),
+    /// Lends the agent.
     AgentForwardingLabel => ("Agent forwarding", "Transfert d’agent", "Reenvío del agente"),
     /// What marking a server sensitive does.
     SensitiveNote => (
@@ -4355,6 +4371,35 @@ impl Language {
                     format!("Probando: {method}."),
                 )
             }
+            Step::Agent { socket: None, .. } => self
+                .choose(
+                    "No SSH agent is asked.",
+                    "Aucun agent SSH n’est interrogé.",
+                    "No se consulta ningún agente SSH.",
+                )
+                .to_owned(),
+            Step::Agent {
+                socket: Some(socket),
+                keys,
+            } => {
+                let socket = printable(&socket.display().to_string());
+                match keys {
+                    Some(count) => self.choose(
+                        format!("SSH agent {socket}: {count} key(s)."),
+                        format!("Agent SSH {socket} : {count} clé(s)."),
+                        format!("Agente SSH {socket}: {count} clave(s)."),
+                    ),
+                    None => self.choose(
+                        format!("SSH agent {socket}: no answer; the key files are used."),
+                        format!(
+                            "Agent SSH {socket} : pas de réponse ; les fichiers de clés servent."
+                        ),
+                        format!(
+                            "Agente SSH {socket}: sin respuesta; se usan los archivos de clave."
+                        ),
+                    ),
+                }
+            }
             Step::Key {
                 algorithm,
                 fingerprint,
@@ -5093,6 +5138,12 @@ impl Language {
                 "This jump host cannot be read",
                 "Rebond illisible",
                 "No se puede leer este salto",
+            ),
+            OrganisationError::BadAgent(agent) => quoted(
+                agent,
+                "An agent is the absolute path of a socket, ~/ then a path, or none",
+                "Un agent est le chemin absolu d’un socket, ~/ puis un chemin, ou none",
+                "Un agente es la ruta absoluta de un socket, ~/ y una ruta, o none",
             ),
             OrganisationError::BadKeyFile => said(
                 "The key file is not a path.",

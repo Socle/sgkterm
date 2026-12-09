@@ -370,3 +370,24 @@ fn what_is_typed_comes_before_the_settings() {
     }
     assert!(line(&lines, "Port").contains("valeur usuelle"), "{lines:?}");
 }
+
+#[test]
+fn the_diagnosis_says_which_agent_was_asked_and_when_none_answers() {
+    use sgkterm_core::i18n::Language;
+    let said = |socket: Option<&str>, keys: Option<usize>| {
+        let step = Step::Agent {
+            socket: socket.map(PathBuf::from),
+            keys,
+        };
+        Language::English.diagnosis_step(&step)
+    };
+    assert_eq!(
+        said(Some("/run/pass.sock"), Some(3)),
+        "SSH agent /run/pass.sock: 3 key(s)."
+    );
+    assert_eq!(
+        said(Some("/run/pass.sock"), None),
+        "SSH agent /run/pass.sock: no answer; the key files are used."
+    );
+    assert_eq!(said(None, None), "No SSH agent is asked.");
+}

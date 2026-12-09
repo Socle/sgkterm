@@ -31,6 +31,7 @@ fn what_was_chosen_is_read_back() {
         shell_marks: false,
         lock_after: Some(30),
         highlight: vec![pattern("error", Colour::Red), pattern("ok", Colour::Green)],
+        ssh_agent: Some("/run/agent.sock".into()),
     };
     let text = settings.rewritten("").unwrap();
     assert_eq!(Settings::parse(&text).unwrap(), settings);
@@ -83,6 +84,29 @@ fn a_file_that_cannot_be_applied_is_not_written_over() {
     fs::write(&file, "unknown = 1\n").unwrap();
     assert!(Settings::default().save(&file).is_err());
     assert_eq!(fs::read_to_string(&file).unwrap(), "unknown = 1\n");
+}
+
+#[test]
+fn an_agent_that_is_not_a_socket_is_refused_and_not_written() {
+    for bad in ["relative.sock", "~other/x", "/run/a\nb"] {
+        let text = format!("ssh_agent = {bad:?}\n");
+        assert!(Settings::parse(&text).is_err(), "{bad:?} was read");
+        let settings = Settings {
+            ssh_agent: Some(bad.to_owned()),
+            ..Settings::default()
+        };
+        assert!(settings.rewritten("").is_err(), "{bad:?} was written");
+    }
+    for good in ["/run/agent.sock", "~/agent.sock", "none"] {
+        let settings = Settings::parse(&format!("ssh_agent = {good:?}\n")).unwrap();
+        assert_eq!(settings.ssh_agent.as_deref(), Some(good));
+    }
+    // Empty takes the setting out of the file.
+    let settings = Settings::default();
+    let text = settings
+        .rewritten("ssh_agent = \"/run/agent.sock\"\n")
+        .unwrap();
+    assert!(!text.contains("ssh_agent"), "{text}");
 }
 
 #[test]

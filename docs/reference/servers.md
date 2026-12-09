@@ -83,11 +83,13 @@ Each is inherited on its own:
 - port, jump hosts (*Go through*: the servers the connection passes by to reach
   this one), the proxy;
 - the default identity, ticket delegation,
-  [agent forwarding](connecting.md#agent-forwarding);
+  [agent forwarding](connecting.md#agent-forwarding) and the
+  [SSH agent](connecting.md#the-ssh-agent) it uses;
 - warning colour, [sensitive](terminals.md#synchronized-input) mark.
 
 **Priority:** what you type, then the server, its folder, the folders above,
-`~/.ssh/config`, then the usual value.
+`~/.ssh/config`, then the usual value. For the SSH agent, the usual value is the
+`ssh_agent` of the [settings](settings.md), then `SSH_AUTH_SOCK`.
 
 - `none` as jump hosts goes directly.
 - A method the SSH configuration disables stays disabled.

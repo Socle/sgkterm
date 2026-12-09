@@ -256,6 +256,12 @@ impl<H: Handler> Attempt<'_, H> {
                 }
             }
         }
+        // A diagnosis says which agent was asked, and that none answered.
+        let step = Step::Agent {
+            socket: self.hop.agent.clone(),
+            keys: agent.as_ref().map(|_| held.len()),
+        };
+        self.asker.trace(step).await?;
 
         if let Some(file) = &self.hop.chosen_key {
             // The agent spares a passphrase for a key it already holds.

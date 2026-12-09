@@ -1500,6 +1500,53 @@ fn the_agent_is_lent_by_a_setting_that_says_from_where() {
     assert_eq!(detail(&browser), "Agent forwarding: yes (folder tools)");
 }
 
+/// Types the text in the field whose label starts with `label`.
+fn type_into(form: &mut Dialog, label: &str, text: &str) {
+    let field = form
+        .fields
+        .iter_mut()
+        .find(|field| field.label.starts_with(label))
+        .unwrap_or_else(|| panic!("no field {label}"));
+    field.input.preset(text);
+}
+
+#[test]
+fn the_ssh_agent_is_set_by_a_folder_and_says_from_where() {
+    let mut world = World::new();
+    let folder = world.folder(FolderId::ROOT, "tools");
+    world.server("build", folder);
+    let mut browser = world.browser();
+    let detail = |browser: &Browser| {
+        let details = browser.details();
+        let line = details.iter().find(|line| line.starts_with("SSH agent"));
+        line.expect("a line").clone()
+    };
+    assert!(
+        detail(&browser).ends_with("/run/agent (usual value)"),
+        "{}",
+        detail(&browser)
+    );
+
+    browser.select_row(2);
+    let mut form = world.form(&browser, BrowserAction::EditFolder);
+    let at = form
+        .fields
+        .iter()
+        .position(|field| field.label.starts_with("SSH agent"))
+        .unwrap();
+    assert!(!form.fields[at].picks_file, "no window lists a socket");
+    type_into(&mut form, "SSH agent", "agent");
+    assert!(!world.apply(&mut form));
+    type_into(&mut form, "SSH agent", "/run/pass.sock");
+    assert!(world.apply(&mut form), "{:?}", form.error);
+    world.refresh(&mut browser);
+    assert!(
+        detail(&browser).ends_with("/run/pass.sock (folder tools)"),
+        "{}",
+        detail(&browser)
+    );
+}
+
 #[test]
 fn one_server_at_a_time_is_diagnosed() {
     let mut world = World::new();
@@ -2028,7 +2075,8 @@ fn a_key_file_may_be_chosen_wherever_it_is_asked_for() {
             .filter(|field| field.picks_file)
             .map(|field| field.label.as_str())
             .collect();
-        // A key belongs to an identity, not to a server or a folder.
+        // A key belongs to an identity, not to a server or a folder. Nor is the
+        // socket of an agent picked: the file windows of macOS do not list one.
         assert!(picked.is_empty(), "{picked:?}");
     }
     let quick = Dialog::quick_connect(Language::English);

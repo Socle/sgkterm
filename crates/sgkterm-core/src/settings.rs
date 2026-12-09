@@ -56,6 +56,10 @@ pub struct Settings {
     pub lock_after: Option<u64>,
     /// Words coloured in the output of terminals.
     pub highlight: Vec<Pattern>,
+    /// The SSH agent used before the one the application inherited, which from
+    /// the Dock is that of the system: the path of its socket, absolute or
+    /// under `~/`, or `none`. Absent, `SSH_AUTH_SOCK` says.
+    pub ssh_agent: Option<String>,
 }
 
 impl Default for Settings {
@@ -70,6 +74,7 @@ impl Default for Settings {
             shell_marks: true,
             lock_after: Some(USUAL_LOCK),
             highlight: Vec::new(),
+            ssh_agent: None,
         }
     }
 }
@@ -139,6 +144,13 @@ impl Settings {
         let mut settings: Self = toml::from_str(text)
             .map_err(|error| SettingsError::Invalid(error.message().to_owned()))?;
         patterns::check(&settings.highlight).map_err(SettingsError::Invalid)?;
+        if let Some(agent) = &settings.ssh_agent
+            && !crate::inventory::is_agent(agent)
+        {
+            return Err(SettingsError::Invalid(format!(
+                "ssh_agent: {agent:?} is neither none nor the absolute path of a socket"
+            )));
+        }
         settings.history_lines = settings.history_lines.min(MAXIMUM_HISTORY);
         settings.notify_after = settings
             .notify_after
@@ -203,6 +215,18 @@ impl Settings {
         }
         if self.shell_marks != before.shell_marks {
             set(&mut file, "shell_marks", Some(self.shell_marks));
+        }
+        if self.ssh_agent != before.ssh_agent {
+            if let Some(agent) = &self.ssh_agent
+                && !crate::inventory::is_agent(agent)
+            {
+                return Err(SettingsError::Invalid(format!(
+                    "ssh_agent: {agent:?} is neither none nor the absolute path of a socket"
+                )));
+            }
+            // Empty says no setting: the key leaves the file.
+            let agent = self.ssh_agent.as_deref().filter(|agent| !agent.is_empty());
+            set(&mut file, "ssh_agent", agent);
         }
         if self.highlight != before.highlight {
             set_highlight(&mut file, &self.highlight);

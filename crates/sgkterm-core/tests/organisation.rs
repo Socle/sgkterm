@@ -585,7 +585,7 @@ fn a_file_that_cannot_be_trusted_is_said_so() {
             "{content:?}"
         );
     }
-    fs::write(&file, "version = 14\nsurprise = true\n").unwrap();
+    fs::write(&file, "version = 15\nsurprise = true\n").unwrap();
     assert_eq!(Organisation::load(&file), Err(LoadError::Newer));
     assert!(matches!(
         Organisation::load(folder.path()),
@@ -866,6 +866,33 @@ fn a_proxy_raises_the_version_once_more_and_is_kept() {
     let content = fs::read_to_string(&file).unwrap();
     assert!(content.starts_with("version = 8\n"), "{content}");
     assert_eq!(Organisation::load(&file).unwrap(), organisation);
+}
+
+#[test]
+fn an_agent_raises_the_version_and_is_kept() {
+    let folder = tempfile::tempdir().unwrap();
+    let file = folder.path().join("organisation.toml");
+    let mut organisation = Organisation::default();
+    let marked = organisation.add_folder(FolderId::ROOT, "a").unwrap();
+    let settings = ServerSettings {
+        agent: Some("~/.ssh/proton-pass-ssh-agent.sock".to_owned()),
+        ..ServerSettings::default()
+    };
+    organisation.set_folder_settings(marked, settings).unwrap();
+    organisation.save(&file).unwrap();
+    let content = fs::read_to_string(&file).unwrap();
+    assert!(content.starts_with("version = 14\n"), "{content}");
+    assert!(content.contains("agent = \"~/.ssh/proton-pass-ssh-agent.sock\""));
+    assert_eq!(Organisation::load(&file).unwrap(), organisation);
+    // Without it, the file stays in the version it needs.
+    let mut plain = Organisation::default();
+    plain.add_folder(FolderId::ROOT, "a").unwrap();
+    plain.save(&file).unwrap();
+    assert!(
+        fs::read_to_string(&file)
+            .unwrap()
+            .starts_with("version = 1\n")
+    );
 }
 
 #[test]

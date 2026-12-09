@@ -52,6 +52,7 @@ impl Page {
                 Some(Key::Identity),
                 Some(Key::Delegation),
                 Some(Key::ForwardAgent),
+                Some(Key::Agent),
                 Some(Key::Fill),
             ],
             Self::Session => &[

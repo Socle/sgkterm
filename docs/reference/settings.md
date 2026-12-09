@@ -28,6 +28,7 @@ history_lines = 3000     # lines kept above each terminal, at most 100000
 language = "fr"          # "en", "fr" or "es"; the system's by default
 option_as_meta = false   # macOS: Option sends Meta. Elsewhere Alt always does
 ticket_delegation = "never"  # or "trusted-servers"
+# ssh_agent = "~/.ssh/agent.sock"  # agent used before SSH_AUTH_SOCK; a path, ~/ path or "none"
 # kerberos_ca_file = "/path/ca.crt"  # authority of the realm, for one-time codes
 # notify_after = 30      # seconds: tell when a longer command ends, off by default
 # shell_marks = false    # with notify_after: type nothing, your shell already signals
@@ -37,6 +38,13 @@ lock_after = 15          # minutes without activity before the vault locks; 0 ne
 # text = "ERROR"
 # colour = "red"         # red, green, yellow, blue, magenta, cyan
 ```
+
+`ssh_agent` is the socket of the SSH agent SGKterm asks for keys, and lends where
+[agent forwarding](connecting.md#agent-forwarding) is on, when nothing more precise
+says: an absolute path, a path under `~/`, or `none` for no agent. Without it, the
+agent is `SSH_AUTH_SOCK`, which an application opened from the Dock or the Finder
+takes from the system, not from your terminal: an agent of a password manager is
+not seen. The *SSH agent (socket)* field of the settings window writes it.
 
 `notify_after` needs a shell that marks its commands (`OSC 133`). When set,
 SGKterm types one line saying so in each new bash or zsh terminal, local or

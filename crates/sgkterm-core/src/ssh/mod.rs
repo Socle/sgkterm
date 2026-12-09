@@ -38,8 +38,8 @@ pub(crate) use known_hosts::matches_pattern;
 pub use known_hosts::{HostKeyVerdict, KnownHosts, KnownHostsError};
 pub use proxy::{BadProxy, ProxyError, ProxyKind, ProxySpec, proxy_tunnel};
 pub use route::{
-    Applied, Defaults, Opening, RouteError, Setting, SettingOrigin, applied, destination,
-    destination_as, route,
+    Applied, Defaults, Opening, RouteError, Setting, SettingOrigin, agent_socket, applied,
+    destination, destination_as, route,
 };
 pub(crate) use route::{ordered_groups, split_port};
 pub use turns::PasswordTurns;
@@ -282,6 +282,14 @@ pub enum Step {
         /// The method.
         method: Method,
     },
+    /// The agent that holds the keys offered: none when there is none to ask,
+    /// or one that does not answer.
+    Agent {
+        /// Its socket; none when no agent is to be asked.
+        socket: Option<PathBuf>,
+        /// How many keys it holds; none when it does not answer.
+        keys: Option<usize>,
+    },
     /// A key is offered to the server.
     Key {
         /// The kind of key.
@@ -318,6 +326,7 @@ impl Step {
             Self::HostKey { .. } => "host-key",
             Self::Offered { .. } => "offered",
             Self::Trying { .. } => "trying",
+            Self::Agent { .. } => "agent",
             Self::Key { .. } => "key",
             Self::Refused { .. } => "refused",
             Self::Partial { .. } => "partial",

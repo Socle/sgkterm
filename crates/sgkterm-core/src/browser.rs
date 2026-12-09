@@ -1324,6 +1324,15 @@ impl Browser {
                 applied.forward_agent.origin,
             ),
             line(
+                Text::AgentDetail,
+                applied
+                    .agent
+                    .value
+                    .as_deref()
+                    .unwrap_or(&language.key_files(None)),
+                applied.agent.origin,
+            ),
+            line(
                 Text::SensitiveLabel,
                 language.yes_or_no(applied.sensitive.value),
                 applied.sensitive.origin,

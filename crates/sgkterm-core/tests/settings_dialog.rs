@@ -29,6 +29,7 @@ fn chosen() -> Settings {
         shell_marks: false,
         lock_after: Some(30),
         highlight: vec![word("error", Colour::Red), word("ok", Colour::Green)],
+        ssh_agent: Some("~/agents/proton.sock".into()),
     }
 }
 
@@ -99,4 +100,18 @@ fn the_time_before_the_vault_locks_can_be_left_empty_for_never() {
         assert_eq!(dialog.settings_form(&chosen()), None, "{text}");
         assert!(dialog.error.is_some());
     }
+}
+
+#[test]
+fn an_agent_that_is_not_a_socket_is_said_in_the_window() {
+    let base = Settings::default();
+    let mut dialog = Dialog::settings_window(Language::English, &base);
+    write(&mut dialog, 4, "agent.sock");
+    assert_eq!(dialog.settings_form(&base), None);
+    assert!(dialog.error.is_some());
+    write(&mut dialog, 4, "~/agents/proton.sock");
+    let settings = dialog.settings_form(&base).expect("a socket");
+    assert_eq!(settings.ssh_agent.as_deref(), Some("~/agents/proton.sock"));
+    write(&mut dialog, 4, "");
+    assert_eq!(dialog.settings_form(&base).unwrap().ssh_agent, None);
 }

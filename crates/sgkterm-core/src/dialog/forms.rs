@@ -86,6 +86,7 @@ pub(super) enum Key {
     Methods,
     Delegation,
     ForwardAgent,
+    Agent,
     Summary,
     Script,
     EnvName,
@@ -164,6 +165,13 @@ impl Hints {
                 hint(
                     language.yes_or_no(inherited.forward_agent.value),
                     inherited.forward_agent.origin,
+                ),
+            ),
+            (
+                Key::Agent,
+                hint(
+                    inherited.agent.value.as_deref().unwrap_or(NONE),
+                    inherited.agent.origin,
                 ),
             ),
             (
@@ -297,6 +305,11 @@ fn inherits(language: Language, applied: &Applied, catalog: &Catalog) -> Vec<(Ke
             Key::ForwardAgent,
             language.yes_or_no(applied.forward_agent.value),
             applied.forward_agent.origin,
+        ),
+        said(
+            Key::Agent,
+            applied.agent.value.as_deref().unwrap_or(&none_held),
+            applied.agent.origin,
         ),
         said(
             Key::Colour,
@@ -763,6 +776,12 @@ impl Dialog {
             .asking(language, Text::PortLabel, Key::Port, &port)
             .asking(language, Text::JumpHostsLabel, Key::Jumps, &jumps)
             .asking(language, Text::ProxyLabel, Key::Proxy, &proxy)
+            .asking(
+                language,
+                Text::AgentLabel,
+                Key::Agent,
+                own.agent.as_deref().unwrap_or_default(),
+            )
             .choosing(
                 language.text(Text::DelegationLabel),
                 Key::Delegation,
@@ -2555,6 +2574,7 @@ impl Dialog {
             | OrganisationError::BadProxy(_) => Some(Page::Connection),
             OrganisationError::BadAccount(_)
             | OrganisationError::BadKeyFile
+            | OrganisationError::BadAgent(_)
             | OrganisationError::NoMethod => Some(Page::Access),
             OrganisationError::BadScript | OrganisationError::BadVariables => Some(Page::Session),
             _ => None,
@@ -2607,6 +2627,12 @@ impl Dialog {
         {
             return Err(wrong(OrganisationError::BadProxy(why.to_string())));
         }
+        let agent = typed(Key::Agent).map(str::to_owned);
+        if let Some(agent) = &agent
+            && !crate::inventory::is_agent(agent)
+        {
+            return Err(wrong(OrganisationError::BadAgent(agent.clone())));
+        }
         let script = self.typed_commands();
         if let Some(lines) = &script
             && lines.chars().any(|c| c.is_control() && c != '\n')
@@ -2632,6 +2658,7 @@ impl Dialog {
             resume: at(Key::Resume).and_then(|rank| MARKS.get(rank).copied()),
             record: at(Key::Record).and_then(|rank| RECORDS.get(rank).copied()),
             proxy,
+            agent,
             identity,
             ..ServerSettings::default()
         })

@@ -13,7 +13,7 @@ use sgkterm_core::{
     instance,
     journal::Event,
     settings::Settings,
-    ssh::{Defaults, KnownHosts, RouteError, SshConfig},
+    ssh::{Defaults, KnownHosts, RouteError, SshConfig, agent_socket},
 };
 
 use crate::logbook;
@@ -84,10 +84,21 @@ pub fn ssh_defaults(settings: &Settings) -> Result<Defaults, RouteError> {
 
 /// The same without the SSH configuration.
 pub fn plain_defaults(settings: &Settings) -> Defaults {
+    let home = PathBuf::from(env::var_os("HOME").unwrap_or_default());
+    // The agent of the settings comes before the one the application inherited:
+    // opened from the Dock, that is the agent of the system, not of a terminal.
+    let agent = match settings
+        .ssh_agent
+        .as_deref()
+        .filter(|agent| !agent.is_empty())
+    {
+        Some(written) => agent_socket(written, &home),
+        None => env::var_os("SSH_AUTH_SOCK").map(PathBuf::from),
+    };
     Defaults {
         user: env::var("USER").unwrap_or_default(),
-        agent: env::var_os("SSH_AUTH_SOCK").map(PathBuf::from),
-        home: PathBuf::from(env::var_os("HOME").unwrap_or_default()),
+        agent,
+        home,
         config: Default::default(),
         delegation: settings.ticket_delegation.into(),
         directory: Default::default(),

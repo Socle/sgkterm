@@ -12,7 +12,7 @@ mod organisation;
 mod query;
 mod settings;
 
-pub(crate) use settings::variables;
+pub(crate) use settings::{is_agent, variables};
 
 pub use catalog::{
     Alert, AlertLabel, Catalog, Effective, Entry, Group, Inherited, JumpError, Source,
