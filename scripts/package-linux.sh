@@ -21,6 +21,13 @@
 #          SGKTERM_REPO_PASSPHRASE_FILE holds its passphrase, if it has one.
 #          SGKTERM_REPO_URL, where the repository will be, fills the files to
 #          give to users. A maintainer left as the default is refused.
+#          SGKTERM_REPO_BASE, a clone of the published repository inside this
+#          folder (not in target/dist-linux), lets the rpm packages already
+#          published and signed by the key stay byte for byte as they are: only
+#          the new ones are signed, so that pushing sends only what changed.
+#          Before it ends, the command checks the repository it made: its
+#          packages are those asked for and no other, its lists are signed and
+#          tell the truth, every rpm is signed by the key.
 #   check  Makes two versions of the packages signed by a key made for the
 #          occasion, in a repository of its own, and has each supported release
 #          (scripts/linux-releases.sh), with nothing on it, install the first, update to the second,
@@ -154,6 +161,18 @@ repo_inside() {
 
     rm -rf "$repo"
     mkdir -p "$repo/apt/pool/main" "$repo/rpm"
+    # What rpm needs to tell whether a package is signed by this key.
+    rpmdb=$(mktemp -d)
+    trap 'rm -rf "$rpmdb"' EXIT
+    gpg --batch --export --armor "$key" >"$rpmdb/key.asc"
+    [ -s "$rpmdb/key.asc" ] || {
+        echo "error: the key $key is not in the keyring" >&2
+        exit 1
+    }
+    rpmkeys --dbpath "$rpmdb/db" --import "$rpmdb/key.asc"
+    rpm_signed() { rpmkeys --dbpath "$rpmdb/db" --checksig "$1" 2>&1 | grep -q 'signatures OK'; }
+    # The digest of what a package holds, whoever signed it.
+    rpm_header() { rpm --dbpath "$rpmdb/db" -qp --qf '%{SHA256HEADER}' "$1" 2>/dev/null; }
     # Of the apt family.
     architectures=
     for package in $debs; do
@@ -181,15 +200,26 @@ repo_inside() {
         sign --clearsign -o "$repo/apt/dists/stable/InRelease" "$repo/apt/dists/stable/Release"
         sign --detach-sign --armor -o "$repo/apt/dists/stable/Release.gpg" "$repo/apt/dists/stable/Release"
     fi
-    # Of the rpm family: each package, then the list of them.
-    for package in $rpms; do
-        cp "$package" "$repo/rpm/"
-    done
+    # Of the rpm family: each package, then the list of them. A package that is
+    # already published and signed by this key is kept as it is, byte for byte:
+    # signing it again would change it, and so the next push would send it
+    # again. Only what is new is signed.
     if [ -n "$rpms" ]; then
-        for package in "$repo"/rpm/*.rpm; do
-            rpmsign --addsign --define "_gpg_name $key" \
-                --define "__gpg_sign_cmd %{__gpg} gpg $gpg_options --no-verbose --no-armor --no-secmem-warning -u \"%{_gpg_name}\" -sbo %{__signature_filename} --digest-algo sha256 %{__plaintext_filename}" \
-                "$package" >/dev/null
+        for package in $rpms; do
+            name=$(basename "$package")
+            published=
+            [ -z "${SGKTERM_REPO_BASE:-}" ] || published=$SGKTERM_REPO_BASE/rpm/$name
+            if [ -n "$published" ] && [ -f "$published" ] && rpm_signed "$published" &&
+                [ "$(rpm_header "$published")" = "$(rpm_header "$package")" ]; then
+                cp "$published" "$repo/rpm/$name"
+            elif rpm_signed "$package"; then
+                cp "$package" "$repo/rpm/$name"
+            else
+                cp "$package" "$repo/rpm/$name"
+                rpmsign --addsign --define "_gpg_name $key" \
+                    --define "__gpg_sign_cmd %{__gpg} gpg $gpg_options --no-verbose --no-armor --no-secmem-warning -u \"%{_gpg_name}\" -sbo %{__signature_filename} --digest-algo sha256 %{__plaintext_filename}" \
+                    "$repo/rpm/$name" >/dev/null
+            fi
         done
         createrepo_c --quiet "$repo/rpm"
         sign --detach-sign --armor -o "$repo/rpm/repodata/repomd.xml.asc" "$repo/rpm/repodata/repomd.xml"
@@ -227,7 +257,59 @@ gpgcheck=1
 repo_gpgcheck=1
 gpgkey=$base/sgkterm.asc
 REPO
+    verify_repo "$repo" "$key" "$rpmdb" "$debs" "$rpms"
     printf 'The repositories are in %s\n' "$repo"
+}
+
+# What a user's machine would check, checked here before anything is sent: every
+# package asked for is there and nothing else, the lists tell the truth about the
+# files and are signed, every rpm is signed by the key.
+verify_repo() {
+    repo=$1 key=$2 rpmdb=$3 debs=$4 rpms=$5
+    fail() {
+        echo "error: the repository is wrong: $1" >&2
+        exit 1
+    }
+    wanted=$(for package in $debs $rpms; do basename "$package"; done | sort)
+    found=$(cd "$repo" && find apt/pool rpm -type f \( -name '*.deb' -o -name '*.rpm' \) -exec basename {} \; | sort)
+    [ "$wanted" = "$found" ] || fail "its packages are not those asked for"
+    if [ -n "$debs" ]; then
+        gpg --batch --verify "$repo/apt/dists/stable/InRelease" 2>/dev/null || fail "InRelease is not signed by the key"
+        gpg --batch --verify "$repo/apt/dists/stable/Release.gpg" "$repo/apt/dists/stable/Release" 2>/dev/null ||
+            fail "Release.gpg does not match Release"
+        # Each file Release lists has the size and the digest it gives.
+        (
+            cd "$repo/apt/dists/stable"
+            awk '/^SHA256:/ {on=1; next} /^[^ ]/ {on=0} on' Release | while read -r sum size file; do
+                # It lists itself, as it was before it was written.
+                [ -n "$file" ] && [ "$file" != Release ] || continue
+                [ "$(wc -c <"$file")" -eq "$size" ] && [ "$(sha256sum "$file" | cut -d' ' -f1)" = "$sum" ] ||
+                    fail "Release is wrong about $file"
+            done
+        ) || exit 1
+        # Each package Packages lists is in the pool, with its digest.
+        for list in "$repo"/apt/dists/stable/main/binary-*/Packages; do
+            awk '/^Filename:/ {f=$2} /^SHA256:/ {print $2, f}' "$list" | while read -r sum file; do
+                [ "$(sha256sum "$repo/apt/$file" | cut -d' ' -f1)" = "$sum" ] || fail "$list is wrong about $file"
+            done
+        done || exit 1
+    fi
+    if [ -n "$rpms" ]; then
+        gpg --batch --verify "$repo/rpm/repodata/repomd.xml.asc" "$repo/rpm/repodata/repomd.xml" 2>/dev/null ||
+            fail "repomd.xml is not signed by the key"
+        for package in "$repo"/rpm/*.rpm; do
+            rpmkeys --dbpath "$rpmdb/db" --checksig "$package" 2>&1 | grep -q 'signatures OK' ||
+                fail "$(basename "$package") is not signed by the key"
+        done
+        # repomd.xml names each list by its digest, which is also the start of the
+        # file's name.
+        for list in "$repo"/rpm/repodata/*-*.xml*; do
+            [ "$(sha256sum "$list" | cut -d' ' -f1)" = "$(basename "$list" | cut -d- -f1)" ] ||
+                fail "$(basename "$list") is not what its name says"
+            grep -q "href=\"repodata/$(basename "$list")\"" "$repo/rpm/repodata/repomd.xml" ||
+                fail "repomd.xml does not name $(basename "$list")"
+        done
+    fi
 }
 
 # --- On the machine --------------------------------------------------------
@@ -277,7 +359,7 @@ printf '%s\n' "$version" | grep -Eqx '[0-9]+\.[0-9]+\.[0-9]+' || {
 inside() {
     docker run --rm --user "$(id -u):$(id -g)" --env HOME=/tmp/home \
         --env SGKTERM_VERSION --env SGKTERM_MAINTAINER --env SGKTERM_REPO_KEY \
-        --env SGKTERM_REPO_URL --env SGKTERM_REPO_PASSPHRASE_FILE --env GNUPGHOME \
+        --env SGKTERM_REPO_URL --env SGKTERM_REPO_PASSPHRASE_FILE --env GNUPGHOME --env SGKTERM_REPO_BASE \
         --volume "$root:/work" --workdir /work \
         "$@"
 }
@@ -331,6 +413,27 @@ repo)
         set -- --volume "$passphrase:/passphrase:ro"
         SGKTERM_REPO_PASSPHRASE_FILE=/passphrase
     fi
+    # The published repository to start from, if there is one: a clone of it, in
+    # this folder (and not in target/dist-linux, whose packages are all taken).
+    if [ -n "${SGKTERM_REPO_BASE:-}" ]; then
+        [ -d "$SGKTERM_REPO_BASE" ] || {
+            echo "error: $SGKTERM_REPO_BASE is not a folder" >&2
+            exit 2
+        }
+        base=$(CDPATH='' cd -- "$SGKTERM_REPO_BASE" && pwd)
+        case $base in
+        "$root"/target/dist-linux | "$root"/target/dist-linux/*)
+            echo "error: SGKTERM_REPO_BASE must not be in target/dist-linux" >&2
+            exit 2
+            ;;
+        "$root"/*) SGKTERM_REPO_BASE=/work/${base#"$root"/} ;;
+        *)
+            echo "error: SGKTERM_REPO_BASE must be inside $root" >&2
+            exit 2
+            ;;
+        esac
+        export SGKTERM_REPO_BASE
+    fi
     inside --volume "$keyring:/keyring:ro" "$@" "$image" sh -c '
         # Read-only is not enough for gpg, which writes beside its keys.
         cp -R /keyring /tmp/keyring && chmod 700 /tmp/keyring
@@ -349,7 +452,7 @@ check)
     secret=$(mktemp)
     od -An -N16 -tx1 /dev/urandom | tr -d ' \n' >"$secret"
     # SGKTERM_KEEP=1 leaves the repository, to look at what went wrong.
-    trap '[ -n "${SGKTERM_KEEP:-}" ] || rm -rf "$keys" "$secret" "$root/target/dist-linux/$older" "$root/target/dist-linux/$newer" "$root/target/dist-linux/repo"' EXIT
+    trap '[ -n "${SGKTERM_KEEP:-}" ] || rm -rf "$keys" "$secret" "$root/target/dist-linux/$older" "$root/target/dist-linux/$newer" "$root/target/dist-linux/repo" "$root/target/dist-linux-base"' EXIT
     chmod 700 "$keys"
     # A key for the occasion, protected as the real one should be.
     docker run --rm --user "$(id -u):$(id -g)" --env HOME=/tmp/home --volume "$keys:/keys" \
@@ -366,6 +469,20 @@ check)
     GNUPGHOME=$keys SGKTERM_REPO_KEY=$fingerprint SGKTERM_REPO_URL=file:///repo \
         SGKTERM_REPO_PASSPHRASE_FILE=$secret "$root/scripts/package-linux.sh" repo >/dev/null
     repo=$root/target/dist-linux/repo
+    # Starting again from what was published, the rpm packages stay as they are
+    # (what lets a push send only what is new); it is made again from nothing
+    # by the second run, which is also checked.
+    rm -rf "$root/target/dist-linux-base"
+    cp -R "$repo" "$root/target/dist-linux-base"
+    GNUPGHOME=$keys SGKTERM_REPO_KEY=$fingerprint SGKTERM_REPO_URL=file:///repo \
+        SGKTERM_REPO_PASSPHRASE_FILE=$secret SGKTERM_REPO_BASE="$root/target/dist-linux-base" \
+        "$root/scripts/package-linux.sh" repo >/dev/null
+    for each in "$root"/target/dist-linux-base/rpm/*.rpm; do
+        cmp -s "$each" "$repo/rpm/$(basename "$each")" || {
+            echo "error: a published rpm was changed by the next publication: $(basename "$each")" >&2
+            exit 1
+        }
+    done
     # Machines with nothing on them. A failure of one is that of the check.
     failed=0
     for machine in $("$root/scripts/linux-releases.sh" images apt); do
