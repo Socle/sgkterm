@@ -219,3 +219,17 @@ defaults.
 A right click in a terminal offers most commands. When a program uses the mouse,
 hold Shift to get the menu or to select. Leaving a shell closes its pane, and the
 tab with the last one.
+
+## Font
+
+*View* → *Fonts…*, next to the themes, lists the fonts of the computer whose letters
+all have the same width (a terminal needs it), JetBrains Mono NL, the usual one,
+first. Six more are shipped with the application (Source Code Pro, IBM Plex Mono, Hack,
+Roboto Mono, Inconsolata and Fira Mono), whose licences are in its *Licences*. Some
+have no italic of their own. The box *Show all fonts* adds the fonts whose letters
+differ in width, tagged as such: a terminal shows them badly (its columns and cursor
+are misplaced), so they are only listed on request. Each is shown in its own letters on a line of text that tells easily
+mistaken characters apart, and the highlighted one shows at once in the terminals
+behind. Type in the search field to narrow the list; ↑ and ↓ move, Return applies, Esc
+leaves the font as it was. The choice is written at once as `font` in `settings.toml`
+and applies at once, as a theme does. If the font is no longer installed, the shipped one is used.

@@ -60,6 +60,8 @@ pub struct Settings {
     /// the Dock is that of the system: the path of its socket, absolute or
     /// under `~/`, or `none`. Absent, `SSH_AUTH_SOCK` says.
     pub ssh_agent: Option<String>,
+    /// The family of the font of the terminals; the one shipped when absent.
+    pub font: Option<String>,
 }
 
 impl Default for Settings {
@@ -75,6 +77,7 @@ impl Default for Settings {
             lock_after: Some(USUAL_LOCK),
             highlight: Vec::new(),
             ssh_agent: None,
+            font: None,
         }
     }
 }
@@ -151,6 +154,14 @@ impl Settings {
                 "ssh_agent: {agent:?} is neither none nor the absolute path of a socket"
             )));
         }
+        if let Some(font) = &settings.font
+            && !crate::fonts::is_font_name(font)
+        {
+            return Err(SettingsError::Invalid(format!(
+                "font: {font:?} is not the name of a font"
+            )));
+        }
+        settings.font = settings.font.map(|font| font.trim().to_owned());
         settings.history_lines = settings.history_lines.min(MAXIMUM_HISTORY);
         settings.notify_after = settings
             .notify_after
@@ -227,6 +238,16 @@ impl Settings {
             // Empty says no setting: the key leaves the file.
             let agent = self.ssh_agent.as_deref().filter(|agent| !agent.is_empty());
             set(&mut file, "ssh_agent", agent);
+        }
+        if self.font != before.font {
+            if let Some(font) = &self.font
+                && !crate::fonts::is_font_name(font)
+            {
+                return Err(SettingsError::Invalid(format!(
+                    "font: {font:?} is not the name of a font"
+                )));
+            }
+            set(&mut file, "font", self.font.as_deref().map(str::trim));
         }
         if self.highlight != before.highlight {
             set_highlight(&mut file, &self.highlight);

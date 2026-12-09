@@ -65,6 +65,12 @@ lay() {
     install -m 0644 LICENSE "$doc/LICENSE.txt"
     install -m 0644 target/linux-release/Rust-crates.txt "$doc/Rust-crates.txt"
     install -m 0644 crates/sgkterm-app/assets/fonts/OFL.txt "$doc/JetBrains-Mono.txt"
+    install -m 0644 crates/sgkterm-app/assets/fonts/SourceCodePro-LICENSE.md "$doc/Source-Code-Pro.txt"
+    install -m 0644 crates/sgkterm-app/assets/fonts/IBMPlexMono-LICENSE.txt "$doc/IBM-Plex-Mono.txt"
+    install -m 0644 crates/sgkterm-app/assets/fonts/Hack-LICENSE.md "$doc/Hack.txt"
+    install -m 0644 crates/sgkterm-app/assets/fonts/RobotoMono-OFL.txt "$doc/Roboto-Mono.txt"
+    install -m 0644 crates/sgkterm-app/assets/fonts/Inconsolata-OFL.txt "$doc/Inconsolata.txt"
+    install -m 0644 crates/sgkterm-app/assets/fonts/FiraMono-LICENSE.txt "$doc/Fira-Mono.txt"
     install -m 0644 crates/sgkterm-app/assets/icons/LICENSE "$doc/Lucide.txt"
 }
 

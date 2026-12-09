@@ -30,6 +30,7 @@ fn chosen() -> Settings {
         lock_after: Some(30),
         highlight: vec![word("error", Colour::Red), word("ok", Colour::Green)],
         ssh_agent: Some("~/agents/proton.sock".into()),
+        font: Some("Menlo".into()),
     }
 }
 
@@ -114,4 +115,11 @@ fn an_agent_that_is_not_a_socket_is_said_in_the_window() {
     assert_eq!(settings.ssh_agent.as_deref(), Some("~/agents/proton.sock"));
     write(&mut dialog, 4, "");
     assert_eq!(dialog.settings_form(&base).unwrap().ssh_agent, None);
+}
+
+#[test]
+fn the_window_keeps_the_font_the_list_of_fonts_chose() {
+    let mut dialog = Dialog::settings_window(Language::English, &chosen());
+    let read = dialog.settings_form(&chosen()).unwrap();
+    assert_eq!(read.font.as_deref(), Some("Menlo"));
 }

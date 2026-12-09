@@ -876,6 +876,38 @@ texts! {
     NotANumber => ("Write a whole number.", "Écrivez un nombre entier.", "Escriba un número entero."),
     /// The button to the highlighted words.
     HighlightedWords => ("Highlighted words…", "Mots surlignés…", "Palabras resaltadas…"),
+    /// The command that chooses the font of the terminals.
+    Fonts => ("Fonts…", "Fontes…", "Fuentes…"),
+    /// The placeholder of the search among fonts.
+    FontsSearch => ("Search a font…", "Chercher une fonte…", "Buscar una fuente…"),
+    /// The title of the choice of the font.
+    FontsTitle => ("Terminal font", "Fonte du terminal", "Fuente del terminal"),
+    /// How the list of fonts is narrowed down.
+    FontsSearchHint => (
+        "Only fonts whose letters all have the same width are listed, as a terminal needs.",
+        "Seules les fontes dont toutes les lettres ont la même largeur sont listées, comme un terminal l'exige.",
+        "Solo se listan las fuentes cuyas letras tienen todas el mismo ancho, como exige un terminal."
+    ),
+    /// The box that lists every font, not only those a terminal suits.
+    FontsShowAll => ("Show all fonts", "Afficher toutes les fontes", "Mostrar todas las fuentes"),
+    /// What to expect of a font whose letters differ in width.
+    FontsAllWarning => (
+        "A font whose letters differ in width misaligns the columns of a terminal and its cursor.",
+        "Une fonte dont les lettres ont des largeurs différentes décale les colonnes d'un terminal et son curseur.",
+        "Una fuente cuyas letras tienen anchos distintos desalinea las columnas de un terminal y su cursor."
+    ),
+    /// Said of a font whose letters differ in width.
+    FontNotFixed => ("not fixed-width", "chasse variable", "ancho variable"),
+    /// No font holds what was typed.
+    FontsNone => ("No font matches.", "Aucune fonte ne correspond.", "Ninguna fuente coincide."),
+    /// Said of the font shipped with the application.
+    FontShipped => ("shipped", "fournie", "incluida"),
+    /// A line of text to judge a font by: letters easily mistaken, brackets, an arrow.
+    FontSample => (
+        "The quick brown fox 0O 1lI {}[]() -> != été",
+        "Portez ce vieux whisky 0O 1lI {}[]() -> != été",
+        "El veloz zorro 0O 1lI {}[]() -> != été"
+    ),
     /// The window of the highlighted words.
     HighlightsTitle => ("Highlighted words", "Mots surlignés", "Palabras resaltadas"),
     /// What highlighting does.

@@ -111,7 +111,7 @@ licence() {
     [ -s "$contents/Resources/Licenses/$1.txt" ] ||
         complain "the licence $1.txt is missing"
 }
-for name in JetBrains-Mono Lucide MIT-Kerberos OpenSSL Rust-crates; do
+for name in JetBrains-Mono Source-Code-Pro IBM-Plex-Mono Hack Roboto-Mono Inconsolata Fira-Mono Lucide MIT-Kerberos OpenSSL Rust-crates; do
     licence "$name"
 done
 

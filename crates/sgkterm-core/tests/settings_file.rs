@@ -32,6 +32,7 @@ fn what_was_chosen_is_read_back() {
         lock_after: Some(30),
         highlight: vec![pattern("error", Colour::Red), pattern("ok", Colour::Green)],
         ssh_agent: Some("/run/agent.sock".into()),
+        font: Some("Fira Code".into()),
     };
     let text = settings.rewritten("").unwrap();
     assert_eq!(Settings::parse(&text).unwrap(), settings);
@@ -211,4 +212,33 @@ fn never_locking_is_written_as_zero_and_read_back() {
     assert_eq!(Settings::parse(&back).unwrap().lock_after, Some(15));
     // Left alone, a file is not touched.
     assert_eq!(Settings::default().rewritten("").unwrap(), "");
+}
+
+#[test]
+fn the_font_of_the_terminals_is_a_name_read_and_written_with_care() {
+    assert_eq!(Settings::default().font, None);
+    let settings = Settings::parse("font = \"Fira Code\"\n").unwrap();
+    assert_eq!(settings.font.as_deref(), Some("Fira Code"));
+    // A name that is none is refused, in the file and on its way to it.
+    for bad in ["", "   ", "a\nb", &"x".repeat(101)] {
+        let text = format!("font = {bad:?}\n");
+        assert!(Settings::parse(&text).is_err(), "{bad:?} was read");
+        let settings = Settings {
+            font: Some(bad.to_owned()),
+            ..Settings::default()
+        };
+        assert!(settings.rewritten("").is_err(), "{bad:?} was written");
+    }
+    // Written beside what the user wrote, and taken out when none is chosen.
+    let settings = Settings {
+        font: Some("Menlo".to_owned()),
+        ..Settings::default()
+    };
+    let text = settings.rewritten("# mine\nhistory_lines = 10\n").unwrap();
+    assert!(
+        text.contains("# mine") && text.contains("font = \"Menlo\""),
+        "{text}"
+    );
+    let back = Settings::default().rewritten(&text).unwrap();
+    assert!(!back.contains("font"), "{back}");
 }

@@ -35,9 +35,9 @@ use sgkterm_core::{
 use crate::{
     Preferences,
     actions::{
-        About, BalancePanes, ChangeMasterPassword, ChooseTheme, ClosePane, CloseTab, CopyData,
-        Diagnose, Keys, LockVault, MachineSummary, Minimize, NewTab, NextTab, PaneDown, PaneLeft,
-        PaneRight, PaneToTab, PaneUp, PreviousTab, QuickConnect, Reconnect, ReplaceVault,
+        About, BalancePanes, ChangeMasterPassword, ChooseFont, ChooseTheme, ClosePane, CloseTab,
+        CopyData, Diagnose, Keys, LockVault, MachineSummary, Minimize, NewTab, NextTab, PaneDown,
+        PaneLeft, PaneRight, PaneToTab, PaneUp, PreviousTab, QuickConnect, Reconnect, ReplaceVault,
         SaveWorkspace, ShowFiles, ShowKerberos, ShowKeys, ShowPalette, ShowServers, ShowSettings,
         ShowShortcuts, ShowSnippets, ShowTicket, ShowTunnels, ShowVault, ShowWorkspaces,
         SplitColumns, SplitRows, Synchronise, TogglePane, ToggleSync, Zoom,
@@ -45,6 +45,7 @@ use crate::{
     appearance::{self, Themes},
     diagnosis_view::{DiagnosisEvent, DiagnosisView},
     dialog_view::{DialogEvent, DialogView},
+    font_view::FontView,
     group_run_view::GroupRunView,
     inventory_view::{InventoryEvent, InventoryView},
     palette_view::PaletteView,
@@ -98,6 +99,8 @@ enum Overlay {
     Connect(Entity<DialogView>),
     /// The choice of themes.
     Themes(Entity<ThemeView>),
+    /// The choice of the font of the terminals, from the settings.
+    Fonts(Entity<FontView>),
     /// The shortcuts.
     Shortcuts(Entity<ShortcutsView>),
     /// The creation or opening of the vault.
@@ -160,6 +163,7 @@ impl Overlay {
             | Self::Sync(view) => view.focus_handle(cx),
             Self::Shortcuts(view) => view.focus_handle(cx),
             Self::Themes(view) => view.focus_handle(cx),
+            Self::Fonts(view) => view.focus_handle(cx),
             Self::Gate(view) | Self::TouchIdRemoval(view) => view.focus_handle(cx),
             Self::Panel(view) => view.focus_handle(cx),
             Self::Diagnosis(view) => view.focus_handle(cx),
@@ -186,6 +190,7 @@ impl Overlay {
             | Self::Sync(view) => view.clone().into_any_element(),
             Self::Shortcuts(view) => view.clone().into_any_element(),
             Self::Themes(view) => view.clone().into_any_element(),
+            Self::Fonts(view) => view.clone().into_any_element(),
             Self::Gate(view) | Self::TouchIdRemoval(view) => view.clone().into_any_element(),
             Self::Panel(view) => view.clone().into_any_element(),
             Self::Diagnosis(view) => view.clone().into_any_element(),
@@ -303,6 +308,10 @@ impl MainWindow {
     }
 
     fn show(&mut self, overlay: Overlay, window: &mut Window, cx: &mut Context<Self>) {
+        // A font shown while choosing goes with its list.
+        if !matches!(overlay, Overlay::Fonts(_)) {
+            cx.global_mut::<appearance::Fonts>().preview = None;
+        }
         window.focus(&overlay.focus_handle(cx), cx);
         self.overlay = Some(overlay);
         cx.notify();
@@ -319,8 +328,9 @@ impl MainWindow {
     }
 
     fn dismiss(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        // The themes shown while choosing go with their list.
+        // The themes and the font shown while choosing go with their list.
         self.overlay = None;
+        cx.global_mut::<appearance::Fonts>().preview = None;
         self.close_menus(cx);
         self.focus_active(window, cx);
     }
@@ -1961,6 +1971,9 @@ impl Render for MainWindow {
             }))
             .on_action(cx.listener(|main, _: &ChooseTheme, window, cx| {
                 main.choose_theme(window, cx);
+            }))
+            .on_action(cx.listener(|main, _: &ChooseFont, window, cx| {
+                main.choose_font(window, cx);
             }))
             .on_action(cx.listener(|main, _: &ShowShortcuts, window, cx| {
                 main.show_shortcuts(window, cx);

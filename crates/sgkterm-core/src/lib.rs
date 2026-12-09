@@ -23,6 +23,7 @@ pub mod edit;
 pub mod edition;
 pub mod file_list;
 pub mod file_sync;
+pub mod fonts;
 pub mod frame;
 pub mod geometry;
 pub mod group_run;

@@ -18,7 +18,7 @@ use sgkterm_core::{
 };
 
 use crate::{
-    appearance::{self, FONT_FAMILY, FONT_SIZE, LINE_HEIGHT},
+    appearance::{self, FONT_SIZE, LINE_HEIGHT},
     terminal_view::{Placement, TerminalView},
 };
 
@@ -129,7 +129,7 @@ impl Element for TerminalElement {
         window: &mut Window,
         cx: &mut App,
     ) -> Frame {
-        let face = font(FONT_FAMILY);
+        let face = font(appearance::font_family(cx));
         let text = window.text_system();
         let font_id = text.resolve_font(&face);
         let cell_width = text

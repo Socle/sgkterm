@@ -8,6 +8,7 @@ use std::{borrow::Cow, path::PathBuf};
 
 use gpui::{App, Div, Global, Hsla, SharedString, WindowAppearance, div, prelude::*, px, rgb};
 use sgkterm_core::{
+    fonts,
     inventory::Alert,
     theme::{Rgb, Theme, alert_colours},
     themes::{Choice, Library},
@@ -17,11 +18,82 @@ use crate::{Preferences, preferences};
 
 /// Family of the font shipped with the application: JetBrains Mono without
 /// ligatures, which would break the grid of a terminal.
-pub const FONT_FAMILY: &str = "JetBrains Mono NL";
+pub const FONT_FAMILY: &str = fonts::SHIPPED;
 /// Size of the terminal text.
 pub const FONT_SIZE: f32 = 14.0;
 /// Height of a terminal row.
 pub const LINE_HEIGHT: f32 = 18.0;
+
+/// The font of the terminals.
+pub struct Fonts {
+    /// The family of the settings when the computer has it, else the shipped one.
+    family: SharedString,
+    /// A family shown instead, while the user is choosing.
+    pub preview: Option<SharedString>,
+}
+
+impl Global for Fonts {}
+
+impl Fonts {
+    /// The font the settings ask for.
+    pub fn load(cx: &App) -> Self {
+        Self {
+            family: Self::asked(cx),
+            preview: None,
+        }
+    }
+
+    /// The family of the settings, if the computer has it; else the shipped one.
+    fn asked(cx: &App) -> SharedString {
+        let wanted = cx.global::<Preferences>().settings.font.clone();
+        match wanted {
+            Some(name) if cx.text_system().all_font_names().contains(&name) => name.into(),
+            _ => FONT_FAMILY.into(),
+        }
+    }
+
+    /// Takes the family the settings now ask for.
+    pub fn reload(cx: &mut App) {
+        let family = Self::asked(cx);
+        cx.global_mut::<Self>().family = family;
+    }
+}
+
+/// The family of the font of the terminals.
+pub fn font_family(cx: &App) -> SharedString {
+    let fonts = cx.global::<Fonts>();
+    fonts
+        .preview
+        .clone()
+        .unwrap_or_else(|| fonts.family.clone())
+}
+
+/// The fonts of the computer, apart: first those whose letters all have the same
+/// width, as a terminal needs (the shipped ones are among them), then the others.
+pub fn installed_fonts(cx: &App) -> (Vec<String>, Vec<String>) {
+    let text = cx.text_system();
+    let size = px(FONT_SIZE);
+    text.all_font_names()
+        .into_iter()
+        // Fonts of the system for its own use, which no one chooses.
+        .filter(|name| !name.starts_with('.'))
+        .partition(|name| {
+            let id = text.resolve_font(&gpui::font(name.clone()));
+            // A thin, a wide and a middle letter, a digit and a dot as wide as one
+            // another, and the brackets a terminal shows there at all.
+            let width = |letter| {
+                text.advance(id, size, letter)
+                    .map(|advance| f32::from(advance.width))
+            };
+            let Ok(first) = width('i') else {
+                return false;
+            };
+            "W0m.|"
+                .chars()
+                .chain("[]{}()".chars())
+                .all(|letter| matches!(width(letter), Ok(other) if (other - first).abs() < 0.05))
+        })
+}
 
 /// The themes at hand and those the user chose.
 pub struct Themes {
@@ -53,17 +125,38 @@ impl Themes {
     }
 }
 
-/// Makes the shipped font available.
+/// Makes the fonts shipped available: JetBrains Mono, the usual one, and others
+/// to choose from, all of them with the letters of a terminal's grid.
 pub fn load_fonts(cx: &App) {
-    let fonts: [&'static [u8]; 4] = [
+    let fonts: [&'static [u8]; 24] = [
         include_bytes!("../assets/fonts/JetBrainsMonoNL-Regular.ttf"),
         include_bytes!("../assets/fonts/JetBrainsMonoNL-Bold.ttf"),
         include_bytes!("../assets/fonts/JetBrainsMonoNL-Italic.ttf"),
         include_bytes!("../assets/fonts/JetBrainsMonoNL-BoldItalic.ttf"),
+        include_bytes!("../assets/fonts/SourceCodePro-Regular.ttf"),
+        include_bytes!("../assets/fonts/SourceCodePro-Bold.ttf"),
+        include_bytes!("../assets/fonts/SourceCodePro-It.ttf"),
+        include_bytes!("../assets/fonts/SourceCodePro-BoldIt.ttf"),
+        include_bytes!("../assets/fonts/IBMPlexMono-Regular.ttf"),
+        include_bytes!("../assets/fonts/IBMPlexMono-Bold.ttf"),
+        include_bytes!("../assets/fonts/IBMPlexMono-Italic.ttf"),
+        include_bytes!("../assets/fonts/IBMPlexMono-BoldItalic.ttf"),
+        include_bytes!("../assets/fonts/Hack-Regular.ttf"),
+        include_bytes!("../assets/fonts/Hack-Bold.ttf"),
+        include_bytes!("../assets/fonts/Hack-Italic.ttf"),
+        include_bytes!("../assets/fonts/Hack-BoldItalic.ttf"),
+        include_bytes!("../assets/fonts/RobotoMono-Regular.ttf"),
+        include_bytes!("../assets/fonts/RobotoMono-Bold.ttf"),
+        include_bytes!("../assets/fonts/RobotoMono-Italic.ttf"),
+        include_bytes!("../assets/fonts/RobotoMono-BoldItalic.ttf"),
+        include_bytes!("../assets/fonts/Inconsolata-Regular.ttf"),
+        include_bytes!("../assets/fonts/Inconsolata-Bold.ttf"),
+        include_bytes!("../assets/fonts/FiraMono-Regular.ttf"),
+        include_bytes!("../assets/fonts/FiraMono-Bold.ttf"),
     ];
     cx.text_system()
         .add_fonts(fonts.into_iter().map(Cow::Borrowed).collect())
-        .expect("the shipped font is invalid");
+        .expect("a shipped font is invalid");
 }
 
 /// The theme of the terminals, following the appearance of the system.

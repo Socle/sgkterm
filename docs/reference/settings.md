@@ -33,6 +33,7 @@ ticket_delegation = "never"  # or "trusted-servers"
 # notify_after = 30      # seconds: tell when a longer command ends, off by default
 # shell_marks = false    # with notify_after: type nothing, your shell already signals
 lock_after = 15          # minutes without activity before the vault locks; 0 never
+# font = "Menlo"       # family of the font of the terminals; JetBrains Mono NL by default
 
 # [[highlight]]          # words coloured in the terminal, 32 at most
 # text = "ERROR"

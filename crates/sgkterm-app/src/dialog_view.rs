@@ -2174,7 +2174,8 @@ impl Render for DialogView {
             if let Ok((_, read)) = self.dialog.theme_values(language) {
                 self.sampled = Some(read);
             }
-            self.sampled.map(sample_terminal)
+            self.sampled
+                .map(|theme| sample_terminal(theme, appearance::font_family(cx)))
         });
         let sample = sample.flatten();
         let card = div()
@@ -2391,7 +2392,7 @@ impl TextInput for DialogView {
 
 /// A few lines of a terminal in the colours of a theme, and the sixteen colours
 /// of its palette numbered.
-fn sample_terminal(theme: Theme) -> gpui::Div {
+fn sample_terminal(theme: Theme, family: SharedString) -> gpui::Div {
     let colour = appearance::colour;
     let span = |text: &'static str, tint| div().text_color(colour(tint)).child(text);
     let line = || div().flex().flex_none().whitespace_nowrap();
@@ -2423,7 +2424,7 @@ fn sample_terminal(theme: Theme) -> gpui::Div {
         .p_3()
         .bg(appearance::translucent(theme.background, theme.opacity))
         .text_color(colour(theme.foreground))
-        .font_family(appearance::FONT_FAMILY)
+        .font_family(family)
         .child(
             line()
                 .child(span("alice@web", theme.ansi[2]))

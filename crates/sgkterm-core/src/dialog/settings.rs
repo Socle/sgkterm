@@ -164,6 +164,8 @@ impl Dialog {
             lock_after,
             highlight: base.highlight.clone(),
             ssh_agent: Some(agent).filter(|agent| !agent.is_empty()),
+            // The list of fonts says it, not a field.
+            font: base.font.clone(),
         })
     }
 
