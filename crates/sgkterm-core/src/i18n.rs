@@ -924,6 +924,8 @@ texts! {
     EditServer => ("Edit server", "Modifier le serveur", "Editar servidor"),
     /// Changes a server.
     EditButton => ("Edit", "Modifier", "Editar"),
+    /// Makes a new server from the chosen one.
+    CopyServerButton => ("Duplicate", "Dupliquer", "Duplicar"),
     /// Puts servers elsewhere.
     MoveButton => ("Move", "Déplacer", "Mover"),
     /// Removes servers.
@@ -4642,6 +4644,31 @@ impl Language {
             format!("L’identité par défaut « {name} » n’existe plus ou est à usage unique : les réglages habituels s’appliquent."),
             format!("La identidad por defecto «{name}» ya no existe o es de un solo uso: se aplican los ajustes habituales."),
         )
+    }
+
+    /// The name of the copy of a server.
+    pub fn copy_of(self, name: &str) -> String {
+        let suffix = self.choose("copy", "copie", "copia");
+        format!("{name} {suffix}")
+    }
+
+    /// Warns that the identities of a server are not in its copy.
+    pub fn identities_not_copied(self, names: &[String]) -> String {
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        let listed = self.listed(&names);
+        if names.len() == 1 {
+            self.choose(
+                format!("The identity {listed} of this server is not duplicated."),
+                format!("L'identité {listed} de ce serveur n'est pas dupliquée."),
+                format!("La identidad {listed} de este servidor no se duplica."),
+            )
+        } else {
+            self.choose(
+                format!("The identities of this server ({listed}) are not duplicated."),
+                format!("Les identités de ce serveur ({listed}) ne sont pas dupliquées."),
+                format!("Las identidades de este servidor ({listed}) no se duplican."),
+            )
+        }
     }
 
     /// Says that the SSH configuration places a server.

@@ -813,3 +813,126 @@ fn an_identity_made_from_a_new_folder_waits_for_it_and_belongs_to_it_alone() {
         }
     );
 }
+
+fn copying(world: &World, name: &str) -> Dialog {
+    let mut browser = world.browser();
+    search(&mut browser, name);
+    world.form(&browser, BrowserAction::CopyServer)
+}
+
+fn value(form: &Dialog, label: &str) -> String {
+    let field = form.fields.iter().find(|field| field.label == label);
+    field.map(|field| field.input.text().to_owned()).unwrap()
+}
+
+#[test]
+fn a_server_is_copied_into_a_form_and_nothing_is_made_until_it_is_saved() {
+    let mut world = World::new();
+    let folder = world
+        .organisation
+        .add_folder(FolderId::ROOT, "prod")
+        .unwrap();
+    let id = world
+        .organisation
+        .add_server(NewServer {
+            name: "web".to_owned(),
+            address: "web.example.test".to_owned(),
+            folder,
+            tags: vec!["front".to_owned()],
+            settings: ServerSettings {
+                port: Some(2222),
+                ..ServerSettings::default()
+            },
+            ..NewServer::default()
+        })
+        .unwrap();
+    let mut form = copying(&world, "web");
+    assert_eq!(form.title, "New server");
+    assert_eq!(value(&form, "Name"), "web copy");
+    assert_eq!(value(&form, "Address"), "web.example.test");
+    assert_eq!(value(&form, "Port"), "2222");
+    assert!(form.notice.is_none(), "no identity, nothing to warn of");
+    // Cancelled: nothing was made.
+    assert_eq!(world.organisation.servers().count(), 1);
+    // Saved: the copy exists beside the original, in the same folder.
+    assert!(world.apply(&mut form), "{:?}", form.error);
+    let names: Vec<_> = world
+        .organisation
+        .servers()
+        .map(|server| (server.name.clone(), server.folder))
+        .collect();
+    assert_eq!(names.len(), 2);
+    assert!(names.contains(&("web copy".to_owned(), folder)));
+    assert!(world.organisation.server(id).is_some());
+    let copy = world
+        .organisation
+        .servers()
+        .find(|server| server.name == "web copy")
+        .unwrap();
+    assert_eq!(copy.tags, ["front"]);
+    assert_eq!(copy.settings.port, Some(2222));
+}
+
+#[test]
+fn the_identities_of_a_server_are_said_not_to_be_copied() {
+    let mut world = World::new();
+    let id = world
+        .organisation
+        .add_server(NewServer {
+            name: "web".to_owned(),
+            address: "web.example.test".to_owned(),
+            settings: ServerSettings {
+                identity: Some("alice".to_owned()),
+                ..ServerSettings::default()
+            },
+            ..NewServer::default()
+        })
+        .unwrap();
+    world
+        .organisation
+        .add_server_identity(&ServerId::Manual(id), identity("alice", "alice"))
+        .unwrap();
+    let mut form = copying(&world, "web");
+    assert!(
+        form.notice
+            .as_deref()
+            .is_some_and(|line| line.contains("alice") && line.contains("not duplicated")),
+        "{:?}",
+        form.notice
+    );
+    assert!(world.apply(&mut form), "{:?}", form.error);
+    let copy = world
+        .organisation
+        .servers()
+        .find(|server| server.name == "web copy")
+        .unwrap();
+    // It has no identity of its own, and does not default to one it lacks.
+    assert!(copy.identities.is_empty());
+    assert_eq!(copy.settings.identity, None);
+    // The original keeps its own.
+    let original = world.organisation.server(id).unwrap();
+    assert_eq!(original.identities.len(), 1);
+}
+
+#[test]
+fn a_copy_is_offered_for_one_server_only() {
+    let mut world = World::new();
+    world.server("web", ServerSettings::default());
+    world.server("db", ServerSettings::default());
+    let mut browser = world.browser();
+    search(&mut browser, "web");
+    assert!(
+        browser
+            .buttons
+            .iter()
+            .any(|button| button.action == BrowserAction::CopyServer)
+    );
+    search(&mut browser, "example");
+    browser.mark_all();
+    assert!(
+        !browser
+            .buttons
+            .iter()
+            .any(|button| button.action == BrowserAction::CopyServer)
+    );
+}

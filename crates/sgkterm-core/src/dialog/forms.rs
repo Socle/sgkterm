@@ -1020,17 +1020,71 @@ impl Dialog {
         folder: FolderId,
         defaults: &Defaults,
     ) -> Option<Self> {
+        Self::server_form_from(language, id, None, folder, defaults)
+    }
+
+    /// The form of a new manual server, filled with what `source` has, its name
+    /// followed by "copy". Nothing is made until the form is saved. The
+    /// identities defined for the source alone are not copied, and the form
+    /// says so.
+    pub(crate) fn server_copy_form(
+        language: Language,
+        source: &ServerId,
+        folder: FolderId,
+        defaults: &Defaults,
+    ) -> Option<Self> {
+        Self::server_form_from(language, None, Some(source), folder, defaults)
+    }
+
+    fn server_form_from(
+        language: Language,
+        id: Option<&ServerId>,
+        copy: Option<&ServerId>,
+        folder: FolderId,
+        defaults: &Defaults,
+    ) -> Option<Self> {
         let catalog = &defaults.catalog;
-        let entry = match id {
-            Some(id) => catalog.entry(id)?.clone(),
-            None => new_entry(folder),
+        let mut left_out = Vec::new();
+        let mut folder = folder;
+        let entry = match (id, copy) {
+            (Some(id), _) => catalog.entry(id)?.clone(),
+            (None, Some(source)) => {
+                let source = catalog.entry(source)?;
+                let mut entry = source.clone();
+                entry.name = language.copy_of(&entry.name);
+                entry.link = None;
+                entry.id = ServerId::Manual(0);
+                // What belongs to the source alone does not follow.
+                left_out = source
+                    .identities
+                    .iter()
+                    .map(|identity| identity.name.clone())
+                    .collect();
+                if entry
+                    .settings
+                    .identity
+                    .as_ref()
+                    .is_some_and(|name| left_out.contains(name))
+                {
+                    entry.settings.identity = None;
+                }
+                entry.identities = Vec::new();
+                entry.folder = if source.folder == FolderId::UNSORTED {
+                    folder
+                } else {
+                    source.folder
+                };
+                folder = entry.folder;
+                entry
+            }
+            (None, None) => new_entry(folder),
         };
         let without = Entry {
             settings: ServerSettings::default(),
             ..entry.clone()
         };
         let inherited = applied(&without, defaults);
-        let waiting = entry.folder == FolderId::UNSORTED;
+        let waiting = entry.folder == FolderId::UNSORTED && copy.is_none();
         let (ids, names) = folders(language, catalog, waiting, None);
         let title = match id {
             Some(_) => Text::EditServer,
@@ -1042,6 +1096,9 @@ impl Dialog {
         };
         let mut dialog = Self::form(language.text(title), form);
         dialog.kept_place = id.map(server_place);
+        if !left_out.is_empty() {
+            dialog.notice = Some(language.identities_not_copied(&left_out));
+        }
         if let Some(ServerId::Discovered(_)) = id {
             dialog.body.push(crate::ssh::printable(&entry.name));
         } else {

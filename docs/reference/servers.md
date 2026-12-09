@@ -24,6 +24,10 @@ tabs. It comes back when the last tab closes.
 - Tab moves through search, cards, servers, actions, folders. Arrows move within
   a part. Return opens.
 - Right click on a server shows its actions.
+- *Duplicate* (one server chosen) opens the form of a new server filled with the chosen one:
+  its name followed by *copy*, its address, settings, tags and folder. Nothing is made
+  until you save; cancelling leaves nothing behind. The identities defined for that server
+  alone are not copied, and the form says so.
 - Right click on a folder chooses it and shows *New folder* (inside it), *Edit folder* and
   *Delete folder*, after opening or running on all it holds. *Unsorted* offers
   only *Edit folder*.

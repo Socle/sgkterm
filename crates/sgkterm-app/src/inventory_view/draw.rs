@@ -751,6 +751,7 @@ impl InventoryView {
         .filter_map(|action| drawn(action, Style::Plain).map(|button| button.flex_1()))
         .collect();
         let others: Vec<_> = [
+            BrowserAction::CopyServer,
             BrowserAction::Move,
             BrowserAction::Tags,
             BrowserAction::Delete,

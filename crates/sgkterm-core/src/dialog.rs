@@ -436,6 +436,9 @@ pub struct Dialog {
     pub body: Vec<String>,
     /// What went wrong with the previous attempt.
     pub error: Option<String>,
+    /// What must not go unseen, shown apart under the title: a warning, not a
+    /// failure.
+    pub notice: Option<String>,
     /// Whether the answer of the realm is awaited.
     awaiting: bool,
     /// The fields, from the top.
@@ -513,6 +516,7 @@ impl Dialog {
             title: title.to_owned(),
             body: Vec::new(),
             error: None,
+            notice: None,
             awaiting: false,
             fields: Vec::new(),
             choices: Vec::new(),

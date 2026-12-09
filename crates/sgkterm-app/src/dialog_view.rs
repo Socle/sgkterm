@@ -1213,6 +1213,7 @@ impl Render for DialogView {
         let ring = appearance::colour(theme.focus_ring());
         let border = appearance::colour(theme.border());
         let danger = appearance::colour(theme.ansi[1]);
+        let warning = appearance::colour(theme.ansi[3]);
         let selection = appearance::colour(theme.selection);
         let focused = self.focus.is_focused(window);
         let target = self.dialog.target();
@@ -1893,6 +1894,19 @@ impl Render for DialogView {
                     .clone()
                     .map(|error| div().text_color(danger).child(SharedString::from(error))),
             )
+            .children(self.dialog.notice.clone().map(|notice| {
+                // Apart, tinted and edged: a warning is not a line of the body.
+                div()
+                    .flex_none()
+                    .px_3()
+                    .py_2()
+                    .rounded_md()
+                    .border_l_4()
+                    .border_color(warning)
+                    .bg(warning.opacity(0.15))
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                    .child(SharedString::from(notice))
+            }))
             .children(pages)
             .child(
                 // The mark that it goes on floats over its foot.

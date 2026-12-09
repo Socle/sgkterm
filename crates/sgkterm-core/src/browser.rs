@@ -36,12 +36,13 @@ const TOP: [BrowserAction; 3] = [
     BrowserAction::NewServer,
 ];
 /// What a right click on a server offers, among what can act.
-const MENU: [BrowserAction; 8] = [
+const MENU: [BrowserAction; 9] = [
     BrowserAction::Connect,
     BrowserAction::Beside,
     BrowserAction::Diagnose,
     BrowserAction::OpenAs,
     BrowserAction::EditServer,
+    BrowserAction::CopyServer,
     BrowserAction::Move,
     BrowserAction::Tags,
     BrowserAction::Delete,
@@ -187,6 +188,8 @@ pub enum BrowserAction {
     NewServer,
     /// Changes the chosen server.
     EditServer,
+    /// Opens the form of a new server, filled with what the chosen one has.
+    CopyServer,
     /// Puts servers in another folder.
     Move,
     /// Removes manual servers.
@@ -278,6 +281,7 @@ impl BrowserAction {
             Self::Beside => Text::OpenBeside,
             Self::NewServer => Text::NewServer,
             Self::EditServer => Text::EditButton,
+            Self::CopyServer => Text::CopyServerButton,
             Self::Move => Text::MoveButton,
             Self::Delete => Text::DeleteButton,
             Self::Tags => Text::TagsButton,
@@ -853,6 +857,9 @@ impl Browser {
         }
         if chosen {
             actions.push(Action::EditServer);
+        }
+        if chosen && acted.len() == 1 {
+            actions.push(Action::CopyServer);
         }
         if !acted.is_empty() {
             actions.extend([Action::Move, Action::Tags]);
@@ -1546,6 +1553,9 @@ impl Browser {
             Action::NewServer => Dialog::server_form(language, None, holding, defaults),
             Action::EditServer => {
                 Dialog::server_form(language, Some(self.chosen()?), holding, defaults)
+            }
+            Action::CopyServer => {
+                Dialog::server_copy_form(language, self.chosen()?, holding, defaults)
             }
             Action::Move => Dialog::move_form(language, self.acted_on(), catalog),
             Action::Delete => Dialog::delete_servers_form(language, &self.acted_on(), catalog),

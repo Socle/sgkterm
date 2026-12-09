@@ -406,6 +406,7 @@ fn the_buttons_are_those_that_can_act() {
             Action::Diagnose,
             Action::OpenAs,
             Action::EditServer,
+            Action::CopyServer,
             Action::Move,
             Action::Tags,
             Action::SelectAll,
@@ -430,6 +431,7 @@ fn the_buttons_are_those_that_can_act() {
             Action::Diagnose,
             Action::OpenAs,
             Action::EditServer,
+            Action::CopyServer,
             Action::Move,
             Action::Tags,
             Action::Delete,
@@ -1770,6 +1772,7 @@ fn a_right_click_offers_what_acts_on_the_servers() {
             Action::Diagnose,
             Action::OpenAs,
             Action::EditServer,
+            Action::CopyServer,
             Action::Move,
             Action::Tags,
             Action::Delete
