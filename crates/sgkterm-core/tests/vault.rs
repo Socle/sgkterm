@@ -826,6 +826,7 @@ fn a_closed_vault_says_where_a_password_is_kept() {
     vault.remember(account(), &Secret::from("other")).unwrap();
     vault.lock();
     assert_eq!(home.vault().noted(), Some(vec![id]));
+    assert_eq!(home.vault().noted_kerberos(), Some(Vec::new()));
     let note = home.file().with_extension("places.toml");
     let written = fs::read_to_string(&note).unwrap();
     assert!(!written.contains("sesame") && !written.contains("server.sgkterm.test"));
@@ -835,4 +836,26 @@ fn a_closed_vault_says_where_a_password_is_kept() {
     let file = fs::File::options().write(true).open(home.file()).unwrap();
     file.set_modified(later).unwrap();
     assert_eq!(home.vault().noted(), None);
+}
+
+/// A closed vault says which Kerberos accounts have a password; a note written
+/// before they were noted says nothing of them.
+#[test]
+fn a_closed_vault_says_which_kerberos_accounts_have_a_password() {
+    let home = Home::new();
+    let mut vault = home.created();
+    let kerberos = SecretId::Kerberos("alice@SGKTERM.TEST".to_owned());
+    vault.remember(kerberos, &Secret::from("sesame")).unwrap();
+    vault.lock();
+    let accounts = home.vault().noted_kerberos();
+    assert_eq!(accounts, Some(vec!["alice@SGKTERM.TEST".to_owned()]));
+    let note = home.file().with_extension("places.toml");
+    assert!(!fs::read_to_string(&note).unwrap().contains("sesame"));
+
+    // Before accounts were noted, nothing can be said.
+    let later = SystemTime::now() + Duration::from_secs(60);
+    fs::write(&note, "kept = []\n").unwrap();
+    let file = fs::File::options().write(true).open(&note).unwrap();
+    file.set_modified(later).unwrap();
+    assert_eq!(home.vault().noted_kerberos(), None);
 }

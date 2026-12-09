@@ -93,6 +93,9 @@ ticket with your password and, if the account needs one, a one-time code.
 - With the password kept in the vault, and no code, the next ticket is obtained
   by itself once the vault is open.
 - A refused sign-in is never retried by itself, so that the account is not locked.
+- *Get ticket* always asks for a ticket. With the password kept in the vault, leave the
+  field empty: the field says it is saved, and *Erase* removes it. *Save* keeps what you chose for
+  the ticket without asking for one.
 
 ## The SSH agent
 

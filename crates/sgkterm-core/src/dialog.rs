@@ -213,6 +213,8 @@ pub enum Role {
     Renew,
     /// Stops keeping the ticket.
     Stop,
+    /// Keeps what was chosen for the ticket, without asking for one.
+    SaveTicketChoices,
     /// Reads the directory again.
     Refresh,
     /// Chooses the realm and directory.
@@ -416,6 +418,8 @@ pub struct TicketForm {
     pub password: Option<Secret>,
     /// The one-time code typed, if any.
     pub code: Option<Secret>,
+    /// Whether the password kept is to be erased.
+    pub forget: bool,
 }
 
 /// A dialog.
@@ -487,6 +491,10 @@ pub struct Dialog {
     kept: Option<Vec<SecretId>>,
     /// Whether the vault is closed, what is kept being only as noted.
     vault_closed: bool,
+    /// Whether a password is kept for the account of a ticket dialog.
+    ticket_kept: bool,
+    /// Whether that password is to be erased.
+    forgetting_ticket: bool,
     /// What a form says is inherited, for each folder that can be chosen.
     inheritance: Vec<forms::Hints>,
     /// The list of options open, if one is.
@@ -533,6 +541,8 @@ impl Dialog {
             erasing: Vec::new(),
             kept: None,
             vault_closed: true,
+            ticket_kept: false,
+            forgetting_ticket: false,
             inheritance: Vec::new(),
             list: None,
             recent: Vec::new(),
@@ -1618,6 +1628,7 @@ impl Dialog {
         if preferences.managed {
             buttons.push((Text::StopKeeping, Role::Stop));
         }
+        buttons.push((Text::Save, Role::SaveTicketChoices));
         buttons.push((Text::KerberosMenu, Role::KerberosSetup));
         buttons.push((Text::Close, Role::Cancel));
         let mut dialog = Self::new(Kind::Ticket, language.text(Text::TicketTitle))
@@ -1661,6 +1672,47 @@ impl Dialog {
             dialog.focus = 1;
         }
         dialog
+    }
+
+    /// Says whether the vault holds the password of the account, as the
+    /// identities do: the field says it is saved, and it can be erased. `kept`
+    /// is nothing when it cannot be known, the vault being closed.
+    pub fn note_kept_password(
+        &mut self,
+        language: Language,
+        vault: VaultState,
+        kept: Option<bool>,
+    ) {
+        let remember = self.toggles.get(1).is_some_and(|toggle| toggle.on);
+        self.ticket_kept = remember && kept == Some(true);
+        self.forgetting_ticket = false;
+        let text = match vault {
+            VaultState::Locked if remember && kept != Some(false) => {
+                Some(Text::PasswordInLockedVault)
+            }
+            VaultState::Locked => None,
+            _ if self.ticket_kept => Some(Text::PasswordKept),
+            _ => None,
+        };
+        if let Some(field) = self.fields.get_mut(1) {
+            field.hint = text.map(|text| language.text(text).to_owned());
+        }
+    }
+
+    /// Whether the field of the password says one is kept, and may erase it.
+    pub fn ticket_keeps_password(&self) -> bool {
+        self.kind == Kind::Ticket && self.ticket_kept
+    }
+
+    /// Whether the kept password is to be erased.
+    pub fn ticket_forgets(&self) -> bool {
+        self.forgetting_ticket
+    }
+
+    /// Asks for the kept password to be erased, or takes that back.
+    pub fn toggle_ticket_forget(&mut self) {
+        self.forgetting_ticket = !self.forgetting_ticket;
+        self.error = None;
     }
 
     /// Says that the Kerberos configuration can be written from SGKterm.
@@ -1719,6 +1771,7 @@ impl Dialog {
             },
             password,
             code,
+            forget: self.forgetting_ticket,
         }
     }
 
@@ -2265,6 +2318,7 @@ impl Dialog {
                 | Role::Forgotten
                 | Role::Renew
                 | Role::Stop
+                | Role::SaveTicketChoices
                 | Role::Refresh
                 | Role::Directory
                 | Role::Remove

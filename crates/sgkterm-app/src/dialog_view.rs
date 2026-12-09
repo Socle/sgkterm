@@ -1252,7 +1252,10 @@ impl Render for DialogView {
                     .or_else(|| {
                         let held = self.dialog.kept_here();
                         let kept = field.input.masked
-                            && held.is_some_and(|id| !self.dialog.will_erase(&id));
+                            && (held.is_some_and(|id| !self.dialog.will_erase(&id))
+                                || self.dialog.ticket_keeps_password()
+                                    && rank == 1
+                                    && !self.dialog.ticket_forgets());
                         kept.then(|| language.text(Text::KeptPlaceholder).into())
                     }),
                 cursor,
@@ -1342,6 +1345,35 @@ impl Render for DialogView {
                     .gap_2()
                     .child(div().flex_1().min_w_0().child(line))
                     .children(erase)
+                    .into_any_element()
+            } else {
+                line
+            };
+            // The password of a ticket, kept: it can be erased from its line.
+            let line = if rank == 1 && self.dialog.ticket_keeps_password() {
+                let label = if self.dialog.ticket_forgets() {
+                    Text::KeepAfterAll
+                } else {
+                    Text::ForgetKept
+                };
+                let erase = ui::button(
+                    "erase-ticket-password",
+                    SharedString::from(language.text(label)),
+                    Look::Plain,
+                    false,
+                    theme,
+                )
+                .on_click(cx.listener(|view, _, window, cx| {
+                    view.dialog.toggle_ticket_forget();
+                    cx.notify();
+                    window.focus(&view.focus, cx);
+                }));
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(div().flex_1().min_w_0().child(line))
+                    .child(erase)
                     .into_any_element()
             } else {
                 line

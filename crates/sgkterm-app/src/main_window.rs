@@ -1315,11 +1315,40 @@ impl MainWindow {
             dialog.suggest_kerberos(language);
         }
         let dialog = cx.new(|cx| DialogView::new(dialog, cx));
+        Self::note_kept_password(&dialog, cx);
         cx.subscribe_in(&dialog, window, Self::ticket_chosen)
             .detach();
         self.show(Overlay::Ticket(dialog), window, cx);
         // The dialog was drawn from what was last seen.
         tickets::look(cx).detach();
+    }
+
+    /// Says under the password whether the vault holds it.
+    fn note_kept_password(dialog: &Entity<DialogView>, cx: &mut Context<Self>) {
+        let language = cx.global::<Preferences>().language;
+        let secrets = cx.global::<Secrets>();
+        let (vault, state) = (secrets.vault.clone(), secrets.state());
+        let account = dialog
+            .read(cx)
+            .dialog
+            .fields
+            .first()
+            .map(|field| field.input.text().to_owned())
+            .filter(|text| !text.is_empty());
+        // Open, the vault knows; closed, only what was noted of it.
+        let kept = account.and_then(|principal| {
+            vault.with(|vault| match state {
+                VaultState::Open => Some(vault.secret(&SecretId::Kerberos(principal)).is_some()),
+                VaultState::Absent => Some(false),
+                VaultState::Locked => vault
+                    .noted_kerberos()
+                    .map(|accounts| accounts.contains(&principal)),
+            })
+        });
+        dialog.update(cx, |view, cx| {
+            view.dialog.note_kept_password(language, state, kept);
+            cx.notify();
+        });
     }
 
     fn ticket_chosen(
@@ -1331,8 +1360,10 @@ impl MainWindow {
     ) {
         let DialogEvent::Chosen(role) = event;
         match role {
-            Role::Accept | Role::Renew if dialog.read(cx).dialog.is_waiting() => {}
+            Role::Accept | Role::Renew | Role::SaveTicketChoices
+                if dialog.read(cx).dialog.is_waiting() => {}
             Role::Accept => self.sign_in(dialog, window, cx),
+            Role::SaveTicketChoices => self.save_ticket_choices(dialog, window, cx),
             Role::Renew => {
                 let TicketStatus::Valid(held) = &cx.global::<Tickets>().status else {
                     return;
@@ -1350,6 +1381,56 @@ impl MainWindow {
             Role::KerberosSetup => self.ask_kerberos(window, cx),
             _ => self.dismiss(window, cx),
         }
+    }
+
+    /// Keeps what the dialog chose for the ticket, and obtains nothing.
+    fn save_ticket_choices(
+        &mut self,
+        dialog: &Entity<DialogView>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let language = cx.global::<Preferences>().language;
+        let secrets = cx.global::<Secrets>();
+        if dialog.read(cx).dialog.ticket_forgets() && secrets.state() == VaultState::Locked {
+            let gate = cx.new(|cx| VaultGate::new(window, cx));
+            let waiting = dialog.clone();
+            cx.subscribe_in(&gate, window, move |main, _, event, window, cx| {
+                let GateEvent::Closed { done } = event;
+                Self::note_kept_password(&waiting, cx);
+                main.show(Overlay::Ticket(waiting.clone()), window, cx);
+                // The vault open, what was asked goes on by itself.
+                if *done {
+                    waiting.update(cx, |_, cx| {
+                        cx.emit(DialogEvent::Chosen(Role::SaveTicketChoices))
+                    });
+                }
+            })
+            .detach();
+            self.show(Overlay::Gate(gate), window, cx);
+            return;
+        }
+        let form = dialog.update(cx, |view, _| view.dialog.ticket_form());
+        let (preferences, forget) = (form.preferences, form.forget);
+        let Some(principal) = preferences.principal.clone() else {
+            dialog.update(cx, |view, _| {
+                view.dialog
+                    .refused(language.text(Text::AccountNeeded).to_owned());
+                view.dialog.focus(Target::Field(0));
+            });
+            return;
+        };
+        if !preferences.remember || forget {
+            // A password no longer to be kept leaves the open vault.
+            let id = SecretId::Kerberos(principal);
+            let vault = cx.global::<Secrets>().vault.clone();
+            let _ = vault.with(|vault| match vault.secret(&id) {
+                Some(_) => vault.forget(&id),
+                None => Ok(()),
+            });
+        }
+        tickets::choose(preferences, cx);
+        self.dismiss(window, cx);
     }
 
     /// Obtains a ticket with what the dialog holds.
@@ -1370,11 +1451,21 @@ impl MainWindow {
             .fields
             .get(1)
             .is_some_and(|f| !f.input.text().is_empty());
-        if remember && typed && state != VaultState::Open {
+        // Left empty with the vault locked: the password kept is behind it.
+        let kept_behind = remember && !typed && state == VaultState::Locked;
+        let forgetting = dialog.read(cx).dialog.ticket_forgets();
+        let erase_behind = forgetting && state == VaultState::Locked;
+        if (remember && (typed && state != VaultState::Open || kept_behind)) || erase_behind {
             let gate = cx.new(|cx| VaultGate::new(window, cx));
             let waiting = dialog.clone();
-            cx.subscribe_in(&gate, window, move |main, _, _, window, cx| {
+            cx.subscribe_in(&gate, window, move |main, _, event, window, cx| {
+                let GateEvent::Closed { done } = event;
+                Self::note_kept_password(&waiting, cx);
                 main.show(Overlay::Ticket(waiting.clone()), window, cx);
+                // The vault open, what was asked goes on by itself.
+                if *done {
+                    waiting.update(cx, |_, cx| cx.emit(DialogEvent::Chosen(Role::Accept)));
+                }
             })
             .detach();
             self.show(Overlay::Gate(gate), window, cx);
@@ -1386,7 +1477,6 @@ impl MainWindow {
             view.dialog.ticket_form()
         });
         let preferences = form.preferences;
-        let valid = matches!(cx.global::<Tickets>().status, TicketStatus::Valid(_));
         let Some(principal) = preferences.principal.clone() else {
             dialog.update(cx, |view, _| {
                 view.dialog
@@ -1395,28 +1485,22 @@ impl MainWindow {
             });
             return;
         };
+        if form.forget {
+            let id = SecretId::Kerberos(principal.clone());
+            let _ = vault.with(|vault| match vault.secret(&id) {
+                Some(_) => vault.forget(&id),
+                None => Ok(()),
+            });
+        }
         let kept = vault.with(|vault| vault.secret(&SecretId::Kerberos(principal.clone())));
         let typed = form.password.is_some();
         let Some(password) = form.password.or(kept.filter(|_| preferences.remember)) else {
-            if valid {
-                // Nothing to obtain: only what to do with the ticket changed.
-                if !preferences.remember {
-                    // A password no longer to be kept leaves the open vault.
-                    let id = SecretId::Kerberos(principal);
-                    let _ = vault.with(|vault| match vault.secret(&id) {
-                        Some(_) => vault.forget(&id),
-                        None => Ok(()),
-                    });
-                }
-                tickets::choose(preferences, cx);
-                self.dismiss(window, cx);
-            } else {
-                tickets::choose(preferences, cx);
-                dialog.update(cx, |view, _| {
-                    view.dialog
-                        .refused(language.text(Text::PasswordNeeded).to_owned());
-                });
-            }
+            // A ticket is what was asked for: without a password, say so.
+            tickets::choose(preferences, cx);
+            dialog.update(cx, |view, _| {
+                view.dialog
+                    .refused(language.text(Text::PasswordNeeded).to_owned());
+            });
             return;
         };
         // Nothing is chosen before the realm answered: the watch would otherwise

@@ -2240,6 +2240,18 @@ texts! {
         "Mémoriser le mot de passe dans le coffre",
         "Guardar la contraseña en el cofre"
     ),
+    /// Under the password: the vault holds it already.
+    PasswordKept => (
+        "Kept in the vault for the account above. Empty: the kept one is used.",
+        "Gardé dans le coffre pour le compte ci-dessus. Vide : celui qui est gardé sert.",
+        "Se guarda en el cofre para la cuenta de arriba. Vacío: se usa la guardada."
+    ),
+    /// Under the password: the vault must be opened to read it.
+    PasswordInLockedVault => (
+        "The vault is locked: it will ask to open to use the kept password.",
+        "Le coffre est verrouillé : il demandera à s'ouvrir pour utiliser le mot de passe gardé.",
+        "El cofre está bloqueado: pedirá abrirse para usar la contraseña guardada."
+    ),
     /// A ticket is being asked for.
     AskingRealm => (
         "Asking the realm…",

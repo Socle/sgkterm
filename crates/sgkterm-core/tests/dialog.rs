@@ -1169,7 +1169,12 @@ fn the_ticket_dialog_signs_in_and_keeps_what_was_chosen() {
     let mut dialog = ticket_dialog(&TicketStatus::Absent, &TicketPreferences::default());
     assert_eq!(
         roles(&dialog),
-        [Role::Accept, Role::KerberosSetup, Role::Cancel]
+        [
+            Role::Accept,
+            Role::SaveTicketChoices,
+            Role::KerberosSetup,
+            Role::Cancel
+        ]
     );
     assert_eq!(dialog.target(), Target::Field(0));
     let masked: Vec<_> = dialog.fields.iter().map(|f| f.input.masked).collect();
@@ -1218,6 +1223,7 @@ fn the_ticket_dialog_starts_from_what_is_known() {
             Role::Accept,
             Role::Renew,
             Role::Stop,
+            Role::SaveTicketChoices,
             Role::KerberosSetup,
             Role::Cancel
         ]
@@ -1577,4 +1583,55 @@ fn return_alone_does_not_replace_a_server_key() {
     }
     assert_eq!(dialog.submit(), Some(Role::Cancel));
     assert_eq!(dialog.answer(Role::Accept), Answer::Accept);
+}
+
+#[test]
+fn the_ticket_dialog_says_whether_the_vault_holds_the_password() {
+    use sgkterm_core::vault::VaultState;
+
+    let preferences = TicketPreferences {
+        principal: Some("alice@SGKTERM.TEST".into()),
+        remember: true,
+        ..TicketPreferences::default()
+    };
+    let note = |preferences: &TicketPreferences, state, kept| {
+        let mut dialog = ticket_dialog(&TicketStatus::Absent, preferences);
+        dialog.note_kept_password(Language::English, state, kept);
+        dialog
+    };
+    // Open and holding it: the field says it is saved, and it can be erased.
+    let dialog = note(&preferences, VaultState::Open, Some(true));
+    assert!(dialog.ticket_keeps_password());
+    assert!(
+        dialog.fields[1]
+            .hint
+            .as_ref()
+            .is_some_and(|text| text.contains("Empty"))
+    );
+    // Locked, but noted as kept: still said, with the vault to be opened.
+    let dialog = note(&preferences, VaultState::Locked, Some(true));
+    assert!(dialog.ticket_keeps_password());
+    assert!(
+        dialog.fields[1]
+            .hint
+            .as_ref()
+            .is_some_and(|text| text.contains("locked"))
+    );
+    // Locked and not known: only the vault is said to open.
+    let dialog = note(&preferences, VaultState::Locked, None);
+    assert!(!dialog.ticket_keeps_password());
+    assert!(dialog.fields[1].hint.is_some());
+    // Nothing kept, or not to be kept: nothing is promised.
+    assert!(!note(&preferences, VaultState::Open, Some(false)).ticket_keeps_password());
+    let forgetting = TicketPreferences {
+        remember: false,
+        ..preferences
+    };
+    assert!(!note(&forgetting, VaultState::Open, Some(true)).ticket_keeps_password());
+    // Erasing is asked and taken back.
+    let mut dialog = note(&forgetting, VaultState::Open, Some(true));
+    dialog.toggle_ticket_forget();
+    assert!(dialog.ticket_forgets());
+    dialog.toggle_ticket_forget();
+    assert!(!dialog.ticket_forgets());
 }
