@@ -1635,3 +1635,97 @@ fn the_ticket_dialog_says_whether_the_vault_holds_the_password() {
     dialog.toggle_ticket_forget();
     assert!(!dialog.ticket_forgets());
 }
+
+#[test]
+fn the_form_of_a_theme_is_filled_with_its_colours_and_read_back() {
+    use sgkterm_core::{
+        theme::{Rgb, Theme},
+        themes::ThemeError,
+    };
+
+    let theme = Theme::dark();
+    let mut form = Dialog::theme_form(Language::English, "Night", &theme, false);
+    assert_eq!(form.title, "Edit theme");
+    assert!(form.notice.is_none());
+    // The name, the four colours, the opacity, then the sixteen of the palette.
+    assert_eq!(form.fields.len(), 22);
+    assert_eq!(form.fields[0].input.text(), "Night");
+    // Each colour says what it is for, and a sample shows it.
+    assert!(form.sample);
+    for (rank, field) in form.fields.iter().enumerate().skip(1) {
+        assert!(field.hint.is_some(), "{rank}");
+        assert_eq!(field.swatch, rank != 5, "{rank}");
+    }
+    // The opacity is a number, not a colour: no swatch, nor picker.
+    assert!(!form.fields[5].swatch);
+    assert_eq!(form.fields[5].input.text(), "100");
+    let hex = |colour: Rgb| format!("#{:02x}{:02x}{:02x}", colour.r, colour.g, colour.b);
+    assert_eq!(form.fields[1].input.text(), hex(theme.foreground));
+    assert_eq!(form.fields[2].input.text(), hex(theme.background));
+    assert_eq!(form.fields[21].input.text(), hex(theme.ansi[15]));
+    // Left as it is, the theme comes back as it was, the bar included.
+    assert_eq!(
+        form.theme_values(Language::English),
+        Ok(("Night".to_owned(), theme))
+    );
+
+    // Typed over: the name and a colour.
+    form.focus(Target::Field(0));
+    form.field_mut().unwrap().select_all();
+    form.field_mut().unwrap().insert("Dusk");
+    form.focus(Target::Field(2));
+    form.field_mut().unwrap().select_all();
+    form.field_mut().unwrap().insert("102030");
+    let (name, edited) = form.theme_values(Language::English).unwrap();
+    assert_eq!(name, "Dusk");
+    assert_eq!(edited.background, Rgb::hex(0x0010_2030));
+    assert_eq!(edited.foreground, theme.foreground);
+    // The bar follows a background that changed.
+    assert_ne!(edited.chrome, theme.chrome);
+
+    // A colour that is none says which.
+    form.focus(Target::Field(3));
+    form.field_mut().unwrap().select_all();
+    form.field_mut().unwrap().insert("blue");
+    assert!(matches!(
+        form.theme_values(Language::English),
+        Err(ThemeError::BadColour(label)) if label == form.fields[3].label
+    ));
+}
+
+#[test]
+fn the_opacity_of_a_theme_is_typed_as_a_percentage_within_bounds() {
+    use sgkterm_core::{theme::Theme, themes::ThemeError};
+
+    let mut form = Dialog::theme_form(Language::English, "Glass", &Theme::dark(), false);
+    let mut type_opacity = |text: &str| {
+        form.focus(Target::Field(5));
+        form.field_mut().unwrap().select_all();
+        form.field_mut().unwrap().insert(text);
+        form.theme_values(Language::English)
+    };
+    assert_eq!(type_opacity("60").unwrap().1.opacity, 60);
+    assert_eq!(type_opacity(" 85 % ").unwrap().1.opacity, 85);
+    assert_eq!(type_opacity("10").unwrap().1.opacity, 10);
+    assert_eq!(type_opacity("100").unwrap().1.opacity, 100);
+    for refused in ["9", "101", "0", "-5", "half", "", "60.5"] {
+        assert!(
+            matches!(type_opacity(refused), Err(ThemeError::BadOpacity)),
+            "{refused:?}"
+        );
+    }
+}
+
+#[test]
+fn customising_a_shipped_theme_says_it_makes_a_new_one() {
+    use sgkterm_core::theme::Theme;
+
+    let form = Dialog::theme_form(Language::English, "SGKterm Dark", &Theme::dark(), true);
+    assert_eq!(form.title, "Customise theme");
+    assert!(
+        form.notice
+            .as_deref()
+            .is_some_and(|text| text.contains("new one"))
+    );
+    assert_eq!(form.fields[0].input.text(), "SGKterm Dark");
+}

@@ -2061,9 +2061,10 @@ impl Render for TerminalView {
             cx.defer_in(window, Self::propose_vault);
         }
         // The theme follows the system and the choice of the user.
-        self.terminal
-            .set_theme(appearance::theme(window.appearance(), cx));
-        let background = appearance::colour(self.terminal.background());
+        let theme = appearance::theme(window.appearance(), cx);
+        self.terminal.set_theme(theme);
+        // Less than opaque lets what is behind the window be seen.
+        let background = appearance::translucent(self.terminal.background(), theme.opacity);
         div()
             .id("terminal-view")
             .relative()

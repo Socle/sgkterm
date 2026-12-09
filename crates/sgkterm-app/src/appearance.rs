@@ -110,3 +110,10 @@ pub fn chip(alert: &Alert, cx: &App) -> Option<Div> {
 pub fn colour(colour: Rgb) -> Hsla {
     rgb(colour.value()).into()
 }
+
+/// The background of the terminals: a colour of which `opacity` percent is shown.
+pub fn translucent(colour: Rgb, opacity: u8) -> Hsla {
+    let mut shown = self::colour(colour);
+    shown.a = f32::from(opacity.min(100)) / 100.0;
+    shown
+}

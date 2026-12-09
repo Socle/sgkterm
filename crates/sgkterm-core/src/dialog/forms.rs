@@ -998,7 +998,7 @@ impl Dialog {
         }
     }
 
-    fn with_field_hint(mut self, hint: String) -> Self {
+    pub(super) fn with_field_hint(mut self, hint: String) -> Self {
         if let Some(field) = self.fields.last_mut() {
             field.hint = Some(hint);
         }

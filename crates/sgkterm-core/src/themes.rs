@@ -18,12 +18,16 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     ssh::printable,
-    theme::{Rgb, Theme, palette},
+    theme::{LEAST_OPACITY, Rgb, Theme, palette},
 };
 
 /// A theme file is a few kilobytes: anything far larger is something else.
 const LARGEST: u64 = 256 * 1024;
 const EXTENSION: &str = "itermcolors";
+/// What a theme of SGKterm adds to the colours of a terminal: the bar around it.
+const CHROME: &str = "SGKterm Chrome Color";
+/// How much of the background is shown, from 0 to 1.
+const OPACITY: &str = "SGKterm Opacity";
 /// Longest name of an imported theme, in characters.
 const LONGEST_NAME: usize = 80;
 const DEFAULT_LIGHT: &str = "SGKterm Light";
@@ -51,6 +55,16 @@ pub enum ThemeError {
     Malformed,
     /// A colour every theme needs is absent.
     Missing(String),
+    /// The name cannot be that of a theme: empty, too long, or not fit for a file.
+    BadName,
+    /// Another theme already bears the name.
+    Taken(String),
+    /// A colour is not written as hexadecimal, such as `#1a2b3c`.
+    BadColour(String),
+    /// The opacity is not a percentage within bounds.
+    BadOpacity,
+    /// The theme to change is not there.
+    NoSuchTheme,
 }
 
 /// The themes SGKterm ships. Their contrast is tested.
@@ -62,6 +76,7 @@ pub fn builtin() -> Vec<NamedTheme> {
         cursor: Rgb::hex(0x00ff_cc66),
         selection: Rgb::hex(0x0026_4f78),
         chrome: Rgb::hex(0x001f_2430),
+        opacity: 100,
         ansi: palette([
             0x003a_3f4b,
             0x00ff_8080,
@@ -88,6 +103,7 @@ pub fn builtin() -> Vec<NamedTheme> {
         cursor: Rgb::hex(0x00ff_ff00),
         selection: Rgb::hex(0x0000_44aa),
         chrome: Rgb::hex(0x0026_2626),
+        opacity: 100,
         ansi: palette([
             0x0040_4040,
             0x00ff_6b6b,
@@ -114,6 +130,7 @@ pub fn builtin() -> Vec<NamedTheme> {
         cursor: Rgb::hex(0x002b_2620),
         selection: Rgb::hex(0x00e8_d3a8),
         chrome: Rgb::hex(0x00e6_ded0),
+        opacity: 100,
         ansi: palette([
             0x002b_2620,
             0x009f_1d20,
@@ -140,6 +157,7 @@ pub fn builtin() -> Vec<NamedTheme> {
         cursor: Rgb::hex(0x0000_0000),
         selection: Rgb::hex(0x00b3_d4ff),
         chrome: Rgb::hex(0x00dd_dddd),
+        opacity: 100,
         ansi: palette([
             0x0000_0000,
             0x008b_0000,
@@ -199,16 +217,144 @@ pub fn parse_itermcolors(content: &[u8]) -> Result<Theme, ThemeError> {
     for (index, entry) in ansi.iter_mut().enumerate() {
         *entry = required(&format!("Ansi {index} Color"))?;
     }
-    Ok(Theme::derived(
+    let mut theme = Theme::derived(
         required(background)?,
         required("Foreground Color")?,
         ansi,
         optional("Cursor Color"),
         optional("Selection Color"),
-    ))
+    );
+    // The bar around the terminals, when a file of SGKterm says it.
+    if let Some(chrome) = optional(CHROME) {
+        theme.chrome = chrome;
+    }
+    // Between 0 and 1 in the file, in percent here, and never out of bounds.
+    let opacity = match colours.get(OPACITY) {
+        Some(Value::Real(value)) => Some(*value),
+        Some(Value::Integer(value)) => value.as_signed().map(|value| value as f64),
+        _ => None,
+    };
+    if let Some(opacity) = opacity.filter(|value| value.is_finite()) {
+        // Rounding to a percent is the intent.
+        theme.opacity =
+            ((opacity * 100.0).round() as i64).clamp(i64::from(LEAST_OPACITY), 100) as u8;
+    }
+    Ok(theme)
 }
 
-/// A colour written as three components between 0 and 1.
+/// A colour typed as hexadecimal, `#rrggbb` or `#rgb`, the `#` being optional.
+pub fn parse_hex(text: &str) -> Option<Rgb> {
+    let digits = text.trim().trim_start_matches('#');
+    if !digits.chars().all(|digit| digit.is_ascii_hexdigit()) {
+        return None;
+    }
+    let value = u32::from_str_radix(digits, 16).ok()?;
+    match digits.len() {
+        6 => Some(Rgb::hex(value)),
+        3 => {
+            let nibble = |shift: u32| ((value >> shift) & 0xf) * 0x11;
+            Some(Rgb::hex(nibble(8) << 16 | nibble(4) << 8 | nibble(0)))
+        }
+        _ => None,
+    }
+}
+
+/// A colour as hue (0 to 360), saturation and value (0 to 1), which is how it is
+/// chosen on a square and a slider.
+pub fn rgb_to_hsv(colour: Rgb) -> (f64, f64, f64) {
+    let (r, g, b) = (
+        f64::from(colour.r) / 255.0,
+        f64::from(colour.g) / 255.0,
+        f64::from(colour.b) / 255.0,
+    );
+    let top = r.max(g).max(b);
+    let spread = top - r.min(g).min(b);
+    let hue = if spread == 0.0 {
+        0.0
+    } else if top == r {
+        60.0 * (((g - b) / spread) % 6.0)
+    } else if top == g {
+        60.0 * ((b - r) / spread + 2.0)
+    } else {
+        60.0 * ((r - g) / spread + 4.0)
+    };
+    let saturation = if top == 0.0 { 0.0 } else { spread / top };
+    (hue.rem_euclid(360.0), saturation, top)
+}
+
+/// The colour of a hue (0 to 360), a saturation and a value (0 to 1).
+pub fn hsv_to_rgb(hue: f64, saturation: f64, value: f64) -> Rgb {
+    let (saturation, value) = (saturation.clamp(0.0, 1.0), value.clamp(0.0, 1.0));
+    let chroma = value * saturation;
+    let sector = hue.rem_euclid(360.0) / 60.0;
+    let slope = chroma * (1.0 - (sector % 2.0 - 1.0).abs());
+    let (r, g, b) = match sector as u32 {
+        0 => (chroma, slope, 0.0),
+        1 => (slope, chroma, 0.0),
+        2 => (0.0, chroma, slope),
+        3 => (0.0, slope, chroma),
+        4 => (slope, 0.0, chroma),
+        _ => (chroma, 0.0, slope),
+    };
+    let base = value - chroma;
+    // Rounding to a byte is the intent.
+    let byte = |part: f64| ((part + base).clamp(0.0, 1.0) * 255.0).round() as u8;
+    Rgb::new(byte(r), byte(g), byte(b))
+}
+
+/// The file of a theme, in sRGB: the colours a theme is made of, and nothing
+/// more.
+pub fn write_itermcolors(theme: &Theme) -> Vec<u8> {
+    let mut colours = Dictionary::new();
+    let mut put = |name: String, colour: Rgb| {
+        let mut parts = Dictionary::new();
+        for (key, value) in [
+            ("Red Component", colour.r),
+            ("Green Component", colour.g),
+            ("Blue Component", colour.b),
+        ] {
+            parts.insert(key.to_owned(), Value::Real(f64::from(value) / 255.0));
+        }
+        parts.insert("Alpha Component".to_owned(), Value::Real(1.0));
+        parts.insert("Color Space".to_owned(), Value::String("sRGB".to_owned()));
+        colours.insert(name, Value::Dictionary(parts));
+    };
+    for (index, colour) in theme.ansi.iter().enumerate() {
+        put(format!("Ansi {index} Color"), *colour);
+    }
+    put("Background Color".to_owned(), theme.background);
+    put("Foreground Color".to_owned(), theme.foreground);
+    put("Cursor Color".to_owned(), theme.cursor);
+    put("Selection Color".to_owned(), theme.selection);
+    put(CHROME.to_owned(), theme.chrome);
+    colours.insert(
+        OPACITY.to_owned(),
+        Value::Real(f64::from(theme.opacity) / 100.0),
+    );
+    let mut content = Vec::new();
+    // Writing into memory cannot fail.
+    let _ = plist::to_writer_xml(&mut content, &Value::Dictionary(colours));
+    content
+}
+
+/// What a theme may be called: something a file can bear, and a person read.
+fn valid_name(name: &str) -> Result<String, ThemeError> {
+    let name = name.trim();
+    let forbidden = |c: char| matches!(c, '/' | '\\' | ':') || c.is_control();
+    if name.is_empty()
+        || name.starts_with('.')
+        || name.chars().count() > LONGEST_NAME
+        || name.chars().any(forbidden)
+    {
+        return Err(ThemeError::BadName);
+    }
+    Ok(name.to_owned())
+}
+
+/// A colour written as three components between 0 and 1, in the colour space
+/// the file names. What iTerm shows is what the screen shows of that space, so
+/// the colour is brought to sRGB, the space of the terminals here: a Display P3
+/// colour read as if it were sRGB would not look the same.
 fn colour(colours: &Dictionary, name: &str) -> Option<Rgb> {
     let parts = colours.get(name)?.as_dictionary()?;
     let component = |name| {
@@ -216,14 +362,67 @@ fn colour(colours: &Dictionary, name: &str) -> Option<Rgb> {
         let value = value
             .as_real()
             .or_else(|| value.as_signed_integer().map(|whole| whole as f64))?;
-        // Rounding to a byte is the intent.
-        Some((value.clamp(0.0, 1.0) * 255.0).round() as u8)
+        Some(value.clamp(0.0, 1.0))
     };
-    Some(Rgb::new(
+    let (r, g, b) = (
         component("Red Component")?,
         component("Green Component")?,
         component("Blue Component")?,
-    ))
+    );
+    let space = parts.get("Color Space").and_then(Value::as_string);
+    let (r, g, b) = match space {
+        Some(space) if space.eq_ignore_ascii_case("P3") => display_p3_to_srgb(r, g, b),
+        Some(space) if space.eq_ignore_ascii_case("Calibrated") => generic_rgb_to_srgb(r, g, b),
+        _ => (r, g, b),
+    };
+    // Rounding to a byte is the intent.
+    let byte = |value: f64| (value.clamp(0.0, 1.0) * 255.0).round() as u8;
+    Some(Rgb::new(byte(r), byte(g), byte(b)))
+}
+
+/// The value of a colour of sRGB or Display P3, without its curve.
+fn linear(value: f64) -> f64 {
+    if value <= 0.04045 {
+        value / 12.92
+    } else {
+        ((value + 0.055) / 1.055).powf(2.4)
+    }
+}
+
+/// The value of a colour of sRGB or Display P3, with its curve.
+fn curved(value: f64) -> f64 {
+    let value = value.clamp(0.0, 1.0);
+    if value <= 0.003_130_8 {
+        value * 12.92
+    } else {
+        1.055 * value.powf(1.0 / 2.4) - 0.055
+    }
+}
+
+/// A colour of the generic RGB space of macOS, which iTerm names "Calibrated",
+/// as sRGB. The space has a curve of 1.8, and primaries of its own; the matrix
+/// goes from its colorants to those of sRGB, both read in the colour profiles
+/// macOS ships.
+fn generic_rgb_to_srgb(r: f64, g: f64, b: f64) -> (f64, f64, f64) {
+    const CURVE: f64 = 1.800_781_25;
+    let (r, g, b) = (r.powf(CURVE), g.powf(CURVE), b.powf(CURVE));
+    (
+        curved(1.025_252_119 * r - 0.026_561_771 * g + 0.001_300_629 * b),
+        curved(0.019_407_870 * r + 0.948_042_885 * g + 0.032_593_301 * b),
+        curved(-0.001_762_918 * r - 0.001_436_452 * g + 1.003_214_924 * b),
+    )
+}
+
+/// A Display P3 colour as sRGB. Both share their curve and white point, only
+/// the primaries differ; what sRGB cannot show is brought to its edge.
+fn display_p3_to_srgb(r: f64, g: f64, b: f64) -> (f64, f64, f64) {
+    let (r, g, b) = (linear(r), linear(g), linear(b));
+    // Each row sums to one, so that a grey stays a grey.
+    (
+        curved((1.0 + 0.224_940_176_3) * r - 0.224_940_176_3 * g),
+        curved(-0.042_056_954_7 * r + (1.0 + 0.042_056_954_7) * g),
+        curved(-0.019_637_554_6 * r - 0.078_636_045_6 * g + (1.0 + 0.098_273_600_2) * b),
+    )
 }
 
 fn unreadable(error: io::Error) -> ThemeError {
@@ -331,6 +530,68 @@ impl Library {
         });
     }
 
+    /// Keeps a theme under a name: an imported one is changed where it stands,
+    /// its file following its name; a shipped one, which stays as it is, gives
+    /// a new theme. Nothing changes when it fails. Gives the name it is known
+    /// by.
+    pub fn save(&mut self, from: &str, name: &str, theme: Theme) -> Result<String, ThemeError> {
+        let source = self
+            .themes
+            .iter()
+            .position(|entry| entry.name == from)
+            .ok_or(ThemeError::NoSuchTheme)?;
+        let name = valid_name(name)?;
+        let in_place = self.themes[source].imported;
+        let taken = self
+            .themes
+            .iter()
+            .enumerate()
+            .any(|(rank, entry)| entry.name == name && !(in_place && rank == source));
+        let target = self.file(&name);
+        if taken || (target.exists() && !(in_place && name == from)) {
+            return Err(ThemeError::Taken(name));
+        }
+        // What is kept is what will be read back: whether it is dark follows from
+        // the background, the bar is the one given.
+        let theme = Theme {
+            chrome: theme.chrome,
+            opacity: theme.opacity.clamp(LEAST_OPACITY, 100),
+            ..Theme::derived(
+                theme.background,
+                theme.foreground,
+                theme.ansi,
+                Some(theme.cursor),
+                Some(theme.selection),
+            )
+        };
+        let content = write_itermcolors(&theme);
+        fs::create_dir_all(&self.folder).map_err(unreadable)?;
+        if in_place {
+            crate::files::replace(&target, &content).map_err(unreadable)?;
+            let old = self.files.remove(from);
+            if let Some(old) = old.filter(|old| *old != target) {
+                match fs::remove_file(old) {
+                    Err(error) if error.kind() != io::ErrorKind::NotFound => {
+                        return Err(unreadable(error));
+                    }
+                    _ => {}
+                }
+            }
+            self.files.insert(name.clone(), target);
+            self.themes[source] = NamedTheme {
+                name: name.clone(),
+                theme,
+                imported: true,
+            };
+        } else {
+            fs::File::create_new(&target)
+                .and_then(|mut file| file.write_all(&content))
+                .map_err(unreadable)?;
+            self.keep(name.clone(), theme, target);
+        }
+        Ok(name)
+    }
+
     /// Removes an imported theme and its kept file. Other names are left alone.
     pub fn remove(&mut self, name: &str) -> Result<(), ThemeError> {
         let Some(file) = self.files.get(name) else {
@@ -349,6 +610,11 @@ impl Library {
 
     fn file(&self, name: &str) -> PathBuf {
         self.folder.join(format!("{name}.{EXTENSION}"))
+    }
+
+    /// A name no theme bears yet, from the one wanted, numbered when needed.
+    pub fn free_theme_name(&self, wanted: &str) -> String {
+        self.free_name(wanted)
     }
 
     /// A name no theme bears yet, numbered when needed. A kept file of that name

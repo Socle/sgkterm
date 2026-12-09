@@ -1438,6 +1438,64 @@ texts! {
         "Un espace de travail de même nom est remplacé.",
         "Se sustituye un espacio de trabajo del mismo nombre."
     ),
+    /// Changes the chosen imported theme.
+    EditTheme => ("Edit…", "Modifier…", "Editar…"),
+    /// Changes a copy of the chosen shipped theme.
+    CustomiseTheme => ("Customise…", "Personnaliser…", "Personalizar…"),
+    /// Title of the form of an imported theme.
+    EditThemeTitle => ("Edit theme", "Modifier le thème", "Editar tema"),
+    /// Title of the form of a copy of a shipped theme.
+    CustomiseThemeTitle => ("Customise theme", "Personnaliser le thème", "Personalizar tema"),
+    /// Says what customising a shipped theme does.
+    ShippedThemeStays => (
+        "A shipped theme stays as it is: this makes a new one, under the name below.",
+        "Un thème fourni reste tel quel : ceci en crée un nouveau, sous le nom ci-dessous.",
+        "Un tema incluido no cambia: esto crea uno nuevo, con el nombre de abajo."
+    ),
+    /// Labels the text of a theme.
+    ForegroundColour => ("Text", "Texte", "Texto"),
+    /// Labels the background of a theme.
+    BackgroundColour => ("Background", "Fond", "Fondo"),
+    /// Labels the cursor of a theme.
+    CursorColour => ("Cursor", "Curseur", "Cursor"),
+    /// Labels the selection of a theme.
+    SelectionColour => ("Selection", "Sélection", "Selección"),
+    /// Says what the colour of the text is for.
+    ForegroundHint => (
+        "Everything printed without a colour of its own: most of what you read.",
+        "Tout ce qui s'affiche sans couleur propre : l'essentiel de ce que vous lisez.",
+        "Todo lo que se muestra sin color propio: casi todo lo que lee."
+    ),
+    /// Says what the colour of the background is for.
+    BackgroundHint => (
+        "The background of the terminal.",
+        "Le fond du terminal.",
+        "El fondo del terminal."
+    ),
+    /// Says what the colour of the cursor is for.
+    CursorHint => (
+        "The block or bar where you type.",
+        "Le bloc ou la barre où vous tapez.",
+        "El bloque o la barra donde escribe."
+    ),
+    /// Names the opacity of a theme.
+    OpacityField => (
+        "Opacity (%)",
+        "Opacité (%)",
+        "Opacidad (%)"
+    ),
+    /// Says what the opacity of a theme does.
+    OpacityHint => (
+        "100 is opaque. Less lets what is behind the window show through the background of the terminals (10 to 100).",
+        "100 est opaque. Moins laisse voir ce qui est derrière la fenêtre à travers le fond des terminaux (10 à 100).",
+        "100 es opaco. Menos deja ver lo que hay detrás de la ventana a través del fondo de los terminales (10 a 100)."
+    ),
+    /// Says what the colour of the selection is for.
+    SelectionHint => (
+        "The background of the text you select with the mouse.",
+        "Le fond du texte sélectionné à la souris.",
+        "El fondo del texto seleccionado con el ratón."
+    ),
     /// Starts or stops synchronized input.
     ToggleSync => (
         "Synchronize input",
@@ -2856,6 +2914,41 @@ impl Language {
                     "not a theme file",
                     "ce n’est pas un fichier de thème",
                     "no es un archivo de tema",
+                )
+                .to_owned(),
+            ThemeError::BadName => self
+                .choose(
+                    "this name cannot be used",
+                    "ce nom ne peut pas servir",
+                    "este nombre no puede usarse",
+                )
+                .to_owned(),
+            ThemeError::Taken(name) => {
+                let name = printable(name);
+                self.choose(
+                    format!("a theme is already called “{name}”"),
+                    format!("un thème s’appelle déjà « {name} »"),
+                    format!("ya hay un tema llamado «{name}»"),
+                )
+            }
+            ThemeError::BadOpacity => self.choose(
+                "The opacity is a number from 10 to 100".to_owned(),
+                "L’opacité est un nombre de 10 à 100".to_owned(),
+                "La opacidad es un número de 10 a 100".to_owned(),
+            ),
+            ThemeError::BadColour(colour) => {
+                let colour = printable(colour);
+                self.choose(
+                    format!("“{colour}” is not a colour such as #1a2b3c"),
+                    format!("« {colour} » n’est pas une couleur comme #1a2b3c"),
+                    format!("«{colour}» no es un color como #1a2b3c"),
+                )
+            }
+            ThemeError::NoSuchTheme => self
+                .choose(
+                    "this theme is gone",
+                    "ce thème n’existe plus",
+                    "este tema ya no existe",
                 )
                 .to_owned(),
             ThemeError::Missing(colour) => {
@@ -4610,6 +4703,90 @@ impl Language {
                 "Servidores de confianza",
             ),
             Delegation::Always => self.choose("Always", "Toujours", "Siempre"),
+        }
+    }
+
+    /// What a colour of the palette is used for, as programs ask for it by its
+    /// number.
+    pub fn palette_use(self, index: usize) -> String {
+        const USES: [(&str, &str, &str); 8] = [
+            (
+                "dim text, the background of some bars",
+                "texte discret, fond de certaines barres",
+                "texto tenue, fondo de algunas barras",
+            ),
+            (
+                "errors, removed lines",
+                "erreurs, lignes supprimées",
+                "errores, líneas eliminadas",
+            ),
+            (
+                "success, added lines",
+                "succès, lignes ajoutées",
+                "éxito, líneas añadidas",
+            ),
+            (
+                "warnings, changes",
+                "avertissements, modifications",
+                "avisos, cambios",
+            ),
+            (
+                "folders, links, commands",
+                "dossiers, liens, commandes",
+                "carpetas, enlaces, comandos",
+            ),
+            (
+                "special files, highlights",
+                "fichiers spéciaux, mises en avant",
+                "archivos especiales, resaltados",
+            ),
+            (
+                "symbolic links, information",
+                "liens symboliques, informations",
+                "enlaces simbólicos, información",
+            ),
+            ("ordinary text", "texte ordinaire", "texto ordinario"),
+        ];
+        let (english, french, spanish) = USES[index % 8];
+        let used = self.choose(english, french, spanish);
+        if index < 8 {
+            let prefix = self.choose("Used for", "Sert à", "Sirve para");
+            format!("{prefix} {used}.")
+        } else {
+            let prefix = self.choose(
+                "The brighter variant, for the same uses:",
+                "La variante vive, pour les mêmes usages :",
+                "La variante viva, para los mismos usos:",
+            );
+            format!("{prefix} {used}.")
+        }
+    }
+
+    /// The name proposed for the copy of a shipped theme that is customised.
+    pub fn customised(self, name: &str) -> String {
+        let suffix = self.choose("custom", "personnalisé", "personalizado");
+        format!("{name} {suffix}")
+    }
+
+    /// Labels a colour of the palette of a theme.
+    pub fn palette_colour(self, index: usize) -> String {
+        const NAMES: [(&str, &str, &str); 8] = [
+            ("black", "noir", "negro"),
+            ("red", "rouge", "rojo"),
+            ("green", "vert", "verde"),
+            ("yellow", "jaune", "amarillo"),
+            ("blue", "bleu", "azul"),
+            ("magenta", "magenta", "magenta"),
+            ("cyan", "cyan", "cian"),
+            ("white", "blanc", "blanco"),
+        ];
+        let (english, french, spanish) = NAMES[index % 8];
+        let name = self.choose(english, french, spanish);
+        let bright = self.choose("bright", "clair", "brillante");
+        if index < 8 {
+            format!("{index} · {name}")
+        } else {
+            format!("{index} · {name} ({bright})")
         }
     }
 

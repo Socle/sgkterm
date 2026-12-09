@@ -147,8 +147,31 @@ pictures. Kitty and Sixel are not read.
 - *Import* takes `.itermcolors` files, copied to the `themes` folder; the choice
   is kept in `themes.toml`.
 - *Delete* (asked twice) removes the copy of an imported theme.
-- Imported colours apply as they are; if their text is hard to read, dialogs and
-  the tab bar keep the default colours.
+- Colours are read in the colour space the file names, as iTerm does: a Display P3
+  file (what recent iTerm versions write) is brought to sRGB, so that it looks the
+  same. The older *Calibrated* space (generic RGB of macOS) is converted too. Colours
+  of a file that names no space, or sRGB, are taken as they are.
+- *Edit…* changes an imported theme: its name (its file follows) and each colour,
+  typed as `#rrggbb`: text, background, cursor, selection and the sixteen colours
+  of the palette. It is saved as an sRGB file. On a shipped theme the button reads
+  *Customise…*: the shipped theme stays as it is and a new theme is made, proposed as
+  *name custom*, under the name you give. Unchanged, the copy looks exactly like the
+  original: the bar around the terminals is kept in the file with the colours. A name another theme bears is refused. A sample of a terminal at
+  the top shows the colours typed, and each field says what its colour is for. Each
+  colour shows in a square beside its field (crossed out if what is typed is none); the
+  field that has the keyboard opens a picker under it: a square (saturation and
+  brightness), a hue slider, and the colours already in the form to take one for
+  another. What you change shows at once behind the form, on the
+  terminals and the bars; *Cancel* gives the theme back as it was.
+- *Opacity (%)*, from 10 to 100, is set in the same form, after the colours: typed, or
+  with a slider that opens under the field (the sample shows stripes through its
+  background, as the window will). Under
+  100, the background of the terminals lets what is behind the window show
+  through (the text, the colours of a program and the bars stay opaque). The home
+  page, which is no terminal, stays opaque. The opacity belongs to the theme and is
+  kept in its file (`SGKterm Opacity`, ignored by iTerm).
+- If the text of an imported theme is hard to read, dialogs and the tab bar keep
+  the default colours.
 
 ## Shortcuts
 

@@ -17,6 +17,8 @@ use crate::{
     server_address::ServerAddress,
     ssh::{Answer, Hop, Question, Secret, printable},
     text_area::TextArea,
+    theme::{LEAST_OPACITY, Rgb, Theme},
+    themes::{ThemeError, parse_hex},
     ticket::{TicketPreferences, TicketStatus},
     vault::{SecretId, VaultError, VaultState},
 };
@@ -44,6 +46,9 @@ pub use tags::{Chip, Kept, TagInput, TagOrigin};
 
 /// Most suggestions shown at once: more would slow the drawing down, and nobody
 /// reads that far.
+/// The place of the opacity among the fields of a theme form: after the name and
+/// the four colours, before the palette.
+const OPACITY_FIELD: usize = 5;
 const SHOWN: usize = 100;
 /// Fewest characters of a master password.
 const SHORTEST: usize = 8;
@@ -63,6 +68,8 @@ pub struct Field {
     pub picks_folder: bool,
     /// Whether a file of this computer may be chosen for it.
     pub picks_file: bool,
+    /// Whether it holds a colour, shown beside it and chosen from a palette.
+    pub swatch: bool,
     /// What a form reads it as.
     key: Option<forms::Key>,
     /// What holds while it is left empty.
@@ -88,6 +95,7 @@ impl Field {
             hint: None,
             picks_folder: false,
             picks_file: false,
+            swatch: false,
             inherited: None,
             key: None,
         }
@@ -355,6 +363,7 @@ enum Kind {
     SyncPaste,
     CutTransfers,
     WorkspaceName,
+    ThemeForm,
     FileName,
     GroupCommand,
     GroupConfirm,
@@ -439,6 +448,14 @@ pub struct Dialog {
     /// What must not go unseen, shown apart under the title: a warning, not a
     /// failure.
     pub notice: Option<String>,
+    /// Whether what is behind is to be seen through, as a change shows there
+    /// while it is made.
+    pub see_through: bool,
+    /// Whether a sample of a terminal, in the colours typed, stands above.
+    pub sample: bool,
+    /// The theme a theme form started from: its bar is kept while the colours
+    /// it follows from are.
+    theme_base: Option<Theme>,
     /// Whether the answer of the realm is awaited.
     awaiting: bool,
     /// The fields, from the top.
@@ -517,6 +534,9 @@ impl Dialog {
             body: Vec::new(),
             error: None,
             notice: None,
+            see_through: false,
+            sample: false,
+            theme_base: None,
             awaiting: false,
             fields: Vec::new(),
             choices: Vec::new(),
@@ -818,6 +838,110 @@ impl Dialog {
                 .push(language.text(Text::WorkspaceReplaces).to_owned()),
         }
         dialog
+    }
+
+    /// The form of a theme: its name and its colours, each as `#rrggbb`.
+    /// `shipped` themes stay as they are: the form makes a new one.
+    pub fn theme_form(language: Language, name: &str, theme: &Theme, shipped: bool) -> Self {
+        let title = if shipped {
+            Text::CustomiseThemeTitle
+        } else {
+            Text::EditThemeTitle
+        };
+        let hex = |colour: Rgb| format!("#{:02x}{:02x}{:02x}", colour.r, colour.g, colour.b);
+        let mut dialog = Self::new(Kind::ThemeForm, language.text(title))
+            .field(language.text(Text::WorkspaceNameField).to_owned(), false);
+        let colours = [
+            (Text::ForegroundColour, theme.foreground),
+            (Text::BackgroundColour, theme.background),
+            (Text::CursorColour, theme.cursor),
+            (Text::SelectionColour, theme.selection),
+        ];
+        let said = [
+            Text::ForegroundHint,
+            Text::BackgroundHint,
+            Text::CursorHint,
+            Text::SelectionHint,
+        ];
+        for ((label, colour), hint) in colours.into_iter().zip(said) {
+            dialog = dialog.field(language.text(label).to_owned(), false);
+            dialog.write_field(dialog.fields.len() - 1, &hex(colour));
+            dialog = dialog.with_field_hint(language.text(hint).to_owned());
+        }
+        // How much of the background is shown, after the colours of the terminal.
+        dialog = dialog.field(language.text(Text::OpacityField).to_owned(), false);
+        dialog.write_field(dialog.fields.len() - 1, &theme.opacity.to_string());
+        dialog = dialog.with_field_hint(language.text(Text::OpacityHint).to_owned());
+        for (index, colour) in theme.ansi.iter().enumerate() {
+            dialog = dialog.field(language.palette_colour(index), false);
+            dialog.write_field(dialog.fields.len() - 1, &hex(*colour));
+            dialog = dialog.with_field_hint(language.palette_use(index));
+        }
+        dialog.sample = true;
+        dialog.theme_base = Some(*theme);
+        dialog.write_field(0, name);
+        // The colours show theirs; the opacity, a number, has none.
+        for (rank, field) in dialog.fields.iter_mut().enumerate().skip(1) {
+            field.swatch = rank != OPACITY_FIELD;
+        }
+        // What is changed shows behind the form while it is made.
+        dialog.see_through = true;
+        if shipped {
+            dialog.notice = Some(language.text(Text::ShippedThemeStays).to_owned());
+        }
+        dialog.buttons(
+            language,
+            &[(Text::Save, Role::Accept), (Text::Cancel, Role::Cancel)],
+        )
+    }
+
+    /// Whether a field of this form is the opacity of a theme.
+    pub fn is_opacity_field(&self, rank: usize) -> bool {
+        self.kind == Kind::ThemeForm && rank == OPACITY_FIELD
+    }
+
+    /// The name and the colours a theme form holds, or the colour that is none.
+    pub fn theme_values(&self, _language: Language) -> Result<(String, Theme), ThemeError> {
+        let typed = |rank: usize| self.fields.get(rank).map_or("", |f| f.input.text());
+        let colour = |rank: usize| {
+            parse_hex(typed(rank)).ok_or_else(|| {
+                ThemeError::BadColour(
+                    self.fields
+                        .get(rank)
+                        .map(|f| f.label.clone())
+                        .unwrap_or_default(),
+                )
+            })
+        };
+        let mut ansi = [Rgb::default(); 16];
+        for (index, entry) in ansi.iter_mut().enumerate() {
+            *entry = colour(OPACITY_FIELD + 1 + index)?;
+        }
+        // A whole percentage, the sign being the user's own habit.
+        let opacity = typed(OPACITY_FIELD)
+            .trim()
+            .trim_end_matches('%')
+            .trim()
+            .parse::<u8>()
+            .ok()
+            .filter(|opacity| (LEAST_OPACITY..=100).contains(opacity))
+            .ok_or(ThemeError::BadOpacity)?;
+        let mut theme = Theme::derived(
+            colour(2)?,
+            colour(1)?,
+            ansi,
+            Some(colour(3)?),
+            Some(colour(4)?),
+        );
+        theme.opacity = opacity;
+        // The bar follows the background and the text: as they were, it stays as
+        // it was, even if it was not made that way.
+        if let Some(base) = self.theme_base.filter(|base| {
+            base.background == theme.background && base.foreground == theme.foreground
+        }) {
+            theme.chrome = base.chrome;
+        }
+        Ok((typed(0).trim().to_owned(), theme))
     }
 
     /// Asks for the name of a new folder of a server, or the new name of

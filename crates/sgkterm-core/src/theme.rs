@@ -121,7 +121,13 @@ pub struct Theme {
     pub chrome: Rgb,
     /// The eight ANSI colours, then their bright variants.
     pub ansi: [Rgb; 16],
+    /// How much of the background of the terminals is shown, in percent: less
+    /// lets what is behind the window be seen.
+    pub opacity: u8,
 }
+
+/// The least opacity of a theme, in percent: below, text could not be read.
+pub const LEAST_OPACITY: u8 = 10;
 
 pub(crate) const fn palette(values: [u32; 16]) -> [Rgb; 16] {
     let mut colours = [Rgb::hex(0); 16];
@@ -151,6 +157,7 @@ impl Theme {
             selection: selection.unwrap_or_else(|| background.mixed(foreground, 25)),
             chrome: background.mixed(foreground, 12),
             ansi,
+            opacity: 100,
         }
     }
 
@@ -249,6 +256,7 @@ impl Theme {
             cursor: Rgb::hex(0x00e6_e6e6),
             selection: Rgb::hex(0x0033_467c),
             chrome: Rgb::hex(0x002c_3039),
+            opacity: 100,
             ansi: palette([
                 0x003b_3f4a,
                 0x00ff_7b72,
@@ -279,6 +287,7 @@ impl Theme {
             cursor: Rgb::hex(0x001f_2328),
             selection: Rgb::hex(0x00ad_d6ff),
             chrome: Rgb::hex(0x00e4_e7eb),
+            opacity: 100,
             ansi: palette([
                 0x0024_292f,
                 0x00b3_1d28,

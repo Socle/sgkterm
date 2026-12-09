@@ -42,7 +42,7 @@ use crate::{
         ShowShortcuts, ShowSnippets, ShowTicket, ShowTunnels, ShowVault, ShowWorkspaces,
         SplitColumns, SplitRows, Synchronise, TogglePane, ToggleSync, Zoom,
     },
-    appearance,
+    appearance::{self, Themes},
     diagnosis_view::{DiagnosisEvent, DiagnosisView},
     dialog_view::{DialogEvent, DialogView},
     group_run_view::GroupRunView,
@@ -213,6 +213,9 @@ pub struct MainWindow {
     /// Whether that page is shown in the place of the tabs. It always is when
     /// no tab is open.
     at_home: bool,
+    /// Whether the window lets what is behind it be seen, as last told to the
+    /// system.
+    see_through: bool,
     overlay: Option<Overlay>,
     /// Whether the user said to end the application whatever is transferred.
     leaving: bool,
@@ -257,6 +260,7 @@ impl MainWindow {
             focus: cx.focus_handle(),
             home,
             at_home: true,
+            see_through: false,
             overlay: None,
             leaving: false,
             side: None,
@@ -386,13 +390,93 @@ impl MainWindow {
     }
 
     fn choose_theme(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.show_themes(None, window, cx);
+    }
+
+    /// The list of themes, with `name` highlighted when it is given.
+    fn show_themes(&mut self, name: Option<&str>, window: &mut Window, cx: &mut Context<Self>) {
         let themes = cx.new(|cx| ThemeView::new(window, cx));
-        cx.subscribe_in(&themes, window, |main, _, event, window, cx| {
-            let ThemeEvent::Closed = event;
-            main.dismiss(window, cx);
+        if let Some(name) = name {
+            themes.update(cx, |view, cx| view.choose(name, cx));
+        }
+        cx.subscribe_in(&themes, window, |main, _, event, window, cx| match event {
+            ThemeEvent::Closed => main.dismiss(window, cx),
+            ThemeEvent::Edit(name) => main.edit_theme(name, window, cx),
         })
         .detach();
         self.show(Overlay::Themes(themes), window, cx);
+    }
+
+    /// The form of a theme. Saved, it comes back to the list, on that theme.
+    fn edit_theme(&mut self, from: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let language = cx.global::<Preferences>().language;
+        let library = &cx.global::<Themes>().library;
+        let Some(entry) = library.themes().iter().find(|entry| entry.name == from) else {
+            self.show_themes(None, window, cx);
+            return;
+        };
+        // A shipped theme stays: its copy is offered under a name of its own.
+        let name = if entry.imported {
+            entry.name.clone()
+        } else {
+            library.free_theme_name(&language.customised(&entry.name))
+        };
+        let form = Dialog::theme_form(language, &name, &entry.theme, !entry.imported);
+        let shown = entry.theme;
+        let dialog = cx.new(|cx| DialogView::new(form, cx));
+        cx.global_mut::<Themes>().preview = Some(shown);
+        let from = from.to_owned();
+        // What is typed shows at once, as far as it is a theme.
+        cx.observe(&dialog, move |_, dialog, cx| {
+            if let Ok((_, theme)) = dialog.read(cx).dialog.theme_values(language) {
+                cx.global_mut::<Themes>().preview = Some(theme);
+                cx.refresh_windows();
+            }
+        })
+        .detach();
+        cx.subscribe_in(&dialog, window, move |main, dialog, event, window, cx| {
+            let DialogEvent::Chosen(role) = event;
+            cx.global_mut::<Themes>().preview = None;
+            if *role != Role::Accept {
+                main.show_themes(Some(&from), window, cx);
+                return;
+            }
+            let saved = dialog
+                .read(cx)
+                .dialog
+                .theme_values(language)
+                .and_then(|(name, theme)| {
+                    cx.global_mut::<Themes>().library.save(&from, &name, theme)
+                });
+            match saved {
+                Ok(name) => {
+                    let themes = cx.global_mut::<Themes>();
+                    // What was chosen under the old name follows the new one.
+                    if name != from {
+                        for chosen in [
+                            &mut themes.choice.theme,
+                            &mut themes.choice.light,
+                            &mut themes.choice.dark,
+                        ] {
+                            if *chosen == from {
+                                chosen.clone_from(&name);
+                            }
+                        }
+                        if let Some(file) = &themes.file {
+                            let _ = themes.choice.save(file);
+                        }
+                    }
+                    cx.refresh_windows();
+                    main.show_themes(Some(&name), window, cx);
+                }
+                Err(error) => dialog.update(cx, |view, cx| {
+                    view.dialog.error = Some(language.theme_error("", &error));
+                    cx.notify();
+                }),
+            }
+        })
+        .detach();
+        self.show(Overlay::Form(dialog), window, cx);
     }
 
     fn show_shortcuts(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1755,6 +1839,19 @@ impl MainWindow {
 impl Render for MainWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = appearance::interface(window.appearance(), cx);
+        // A theme less than opaque makes the window see-through; the home page,
+        // which is no terminal, stays opaque.
+        let opacity = appearance::theme(window.appearance(), cx).opacity;
+        let see_through = opacity < 100;
+        if see_through != self.see_through {
+            self.see_through = see_through;
+            window.set_background_appearance(if see_through {
+                gpui::WindowBackgroundAppearance::Transparent
+            } else {
+                gpui::WindowBackgroundAppearance::Opaque
+            });
+        }
+        let behind = if self.at_home { 100 } else { opacity };
         // The window is drawn after every change: an update about to restart
         // the application knows what that would cut short.
         self.tell_the_updater(cx);
@@ -1777,7 +1874,7 @@ impl Render for MainWindow {
             .size_full()
             .flex()
             .flex_col()
-            .bg(appearance::colour(theme.background))
+            .bg(appearance::translucent(theme.background, behind))
             .track_focus(&self.focus)
             .on_action(cx.listener(|main, _: &NewTab, window, cx| {
                 main.open_local(window, cx);
