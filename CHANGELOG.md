@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.7.0](https://github.com/Socle/sgkterm/compare/v0.6.0...v0.7.0) (2026-12-10)
+
+
+### Features
+
+* a click beside a form closes it, after a warning when it holds ([24c8bf4](https://github.com/Socle/sgkterm/commit/24c8bf44eadd916e75ee72adc5d6d68b6f7bae37))
+* a list of identities seen from a server or a folder can make one ([24c8bf4](https://github.com/Socle/sgkterm/commit/24c8bf44eadd916e75ee72adc5d6d68b6f7bae37))
+* a server can be duplicated into the form of a new server ([24c8bf4](https://github.com/Socle/sgkterm/commit/24c8bf44eadd916e75ee72adc5d6d68b6f7bae37))
+* SSH agent per server, themes, fonts, identities and form clicks ([#44](https://github.com/Socle/sgkterm/issues/44)) ([24c8bf4](https://github.com/Socle/sgkterm/commit/24c8bf44eadd916e75ee72adc5d6d68b6f7bae37))
+* the font of the terminals can be chosen from a list with a preview ([24c8bf4](https://github.com/Socle/sgkterm/commit/24c8bf44eadd916e75ee72adc5d6d68b6f7bae37))
+* the SSH agent can be chosen for a server, a folder or all servers ([24c8bf4](https://github.com/Socle/sgkterm/commit/24c8bf44eadd916e75ee72adc5d6d68b6f7bae37))
+* themes can be edited, renamed and made see-through, and iTerm ([24c8bf4](https://github.com/Socle/sgkterm/commit/24c8bf44eadd916e75ee72adc5d6d68b6f7bae37))
+
+
+### Bug Fixes
+
+* a key held down repeats on macOS instead of offering accents ([24c8bf4](https://github.com/Socle/sgkterm/commit/24c8bf44eadd916e75ee72adc5d6d68b6f7bae37))
+* the bundle gate carries the licences of the fonts shipped ([24c8bf4](https://github.com/Socle/sgkterm/commit/24c8bf44eadd916e75ee72adc5d6d68b6f7bae37))
+* the Kerberos ticket window says when the password is already kept ([24c8bf4](https://github.com/Socle/sgkterm/commit/24c8bf44eadd916e75ee72adc5d6d68b6f7bae37))
+
 ## [0.6.0](https://github.com/Socle/sgkterm/compare/v0.5.1...v0.6.0) (2026-12-07)
 
 
