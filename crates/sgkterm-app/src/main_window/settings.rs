@@ -12,7 +12,9 @@ use sgkterm_core::{
 
 use super::{MainWindow, Overlay};
 use crate::{
+    appearance,
     dialog_view::{DialogEvent, DialogView},
+    font_view::{FontEvent, FontView},
     preferences::{self, Preferences},
 };
 
@@ -82,6 +84,42 @@ impl MainWindow {
         let preferences = cx.global_mut::<Preferences>();
         preferences.settings = settings;
         preferences.problem = None;
+        // The font applies at once.
+        appearance::Fonts::reload(cx);
+        cx.refresh_windows();
+    }
+
+    /// The list of fonts. The font chosen is written in the settings file at once,
+    /// as a theme is.
+    pub(super) fn choose_font(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // A preview would be left behind.
+        if matches!(self.overlay, Some(Overlay::Themes(_))) {
+            return;
+        }
+        let Some(folder) = preferences::folder() else {
+            return;
+        };
+        let file = folder.join("settings.toml");
+        // What the file holds now: it may have been changed by hand.
+        let settings = match Settings::load(&file) {
+            Ok(settings) => settings,
+            Err(error) => {
+                let language = cx.global::<Preferences>().language;
+                self.tell_settings(&language.invalid_settings(&error.to_string()), cx);
+                return;
+            }
+        };
+        let fonts = cx.new(|cx| FontView::new(settings.font.as_deref(), cx));
+        cx.subscribe_in(&fonts, window, move |main, _, event, window, cx| {
+            main.dismiss(window, cx);
+            if let FontEvent::Chosen(font) = event {
+                let mut settings = settings.clone();
+                settings.font = font.clone();
+                main.keep_settings(settings, cx);
+            }
+        })
+        .detach();
+        self.show(Overlay::Fonts(fonts), window, cx);
     }
 
     fn show_highlights(

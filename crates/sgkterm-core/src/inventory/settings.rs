@@ -146,6 +146,11 @@ pub struct ServerSettings {
     /// The name of the identity opened by default.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub identity: Option<String>,
+    /// The SSH agent a session uses, and lends when it may: the path of its
+    /// socket, absolute or under `~/`, or `none` for no agent; empty to take
+    /// none from above and leave it to the SSH configuration.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub agent: Option<String>,
     /// The list of identities a place once offered; any identity may be chosen
     /// now.
     #[doc(hidden)]
@@ -179,6 +184,7 @@ impl ServerSettings {
             record: self.record.or(under.record),
             proxy: self.proxy.or_else(|| under.proxy.clone()),
             identity: self.identity.or_else(|| under.identity.clone()),
+            agent: self.agent.or_else(|| under.agent.clone()),
             offered: super::identity::Dropped,
         }
     }
@@ -216,6 +222,11 @@ impl ServerSettings {
         {
             return Err(OrganisationError::BadName(name.clone()));
         }
+        if let Some(agent) = &self.agent
+            && !is_agent(agent)
+        {
+            return Err(OrganisationError::BadAgent(agent.clone()));
+        }
         if let Some(file) = &self.key_file
             && file.chars().any(char::is_control)
         {
@@ -245,6 +256,18 @@ impl ServerSettings {
         }
         Ok(())
     }
+}
+
+/// Whether `text` says an agent: nothing, `none`, or the absolute path of a
+/// socket, written from the home folder if it starts with `~/`.
+pub(crate) fn is_agent(text: &str) -> bool {
+    if text.is_empty() || text == "none" {
+        return true;
+    }
+    let path = text.strip_prefix("~/").unwrap_or(text);
+    !path.is_empty()
+        && !path.chars().any(char::is_control)
+        && (text.starts_with('/') || text.starts_with("~/"))
 }
 
 /// The variables of a line `NAME=value; OTHER=value`, none for an empty line;

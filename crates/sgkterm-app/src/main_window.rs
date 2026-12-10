@@ -35,16 +35,17 @@ use sgkterm_core::{
 use crate::{
     Preferences,
     actions::{
-        About, BalancePanes, ChangeMasterPassword, ChooseTheme, ClosePane, CloseTab, CopyData,
-        Diagnose, Keys, LockVault, MachineSummary, Minimize, NewTab, NextTab, PaneDown, PaneLeft,
-        PaneRight, PaneToTab, PaneUp, PreviousTab, QuickConnect, Reconnect, ReplaceVault,
+        About, BalancePanes, ChangeMasterPassword, ChooseFont, ChooseTheme, ClosePane, CloseTab,
+        CopyData, Diagnose, Keys, LockVault, MachineSummary, Minimize, NewTab, NextTab, PaneDown,
+        PaneLeft, PaneRight, PaneToTab, PaneUp, PreviousTab, QuickConnect, Reconnect, ReplaceVault,
         SaveWorkspace, ShowFiles, ShowKerberos, ShowKeys, ShowPalette, ShowServers, ShowSettings,
         ShowShortcuts, ShowSnippets, ShowTicket, ShowTunnels, ShowVault, ShowWorkspaces,
         SplitColumns, SplitRows, Synchronise, TogglePane, ToggleSync, Zoom,
     },
-    appearance,
+    appearance::{self, Themes},
     diagnosis_view::{DiagnosisEvent, DiagnosisView},
     dialog_view::{DialogEvent, DialogView},
+    font_view::FontView,
     group_run_view::GroupRunView,
     inventory_view::{InventoryEvent, InventoryView},
     palette_view::PaletteView,
@@ -98,6 +99,8 @@ enum Overlay {
     Connect(Entity<DialogView>),
     /// The choice of themes.
     Themes(Entity<ThemeView>),
+    /// The choice of the font of the terminals, from the settings.
+    Fonts(Entity<FontView>),
     /// The shortcuts.
     Shortcuts(Entity<ShortcutsView>),
     /// The creation or opening of the vault.
@@ -160,6 +163,7 @@ impl Overlay {
             | Self::Sync(view) => view.focus_handle(cx),
             Self::Shortcuts(view) => view.focus_handle(cx),
             Self::Themes(view) => view.focus_handle(cx),
+            Self::Fonts(view) => view.focus_handle(cx),
             Self::Gate(view) | Self::TouchIdRemoval(view) => view.focus_handle(cx),
             Self::Panel(view) => view.focus_handle(cx),
             Self::Diagnosis(view) => view.focus_handle(cx),
@@ -186,6 +190,7 @@ impl Overlay {
             | Self::Sync(view) => view.clone().into_any_element(),
             Self::Shortcuts(view) => view.clone().into_any_element(),
             Self::Themes(view) => view.clone().into_any_element(),
+            Self::Fonts(view) => view.clone().into_any_element(),
             Self::Gate(view) | Self::TouchIdRemoval(view) => view.clone().into_any_element(),
             Self::Panel(view) => view.clone().into_any_element(),
             Self::Diagnosis(view) => view.clone().into_any_element(),
@@ -213,6 +218,9 @@ pub struct MainWindow {
     /// Whether that page is shown in the place of the tabs. It always is when
     /// no tab is open.
     at_home: bool,
+    /// Whether the window lets what is behind it be seen, as last told to the
+    /// system.
+    see_through: bool,
     overlay: Option<Overlay>,
     /// Whether the user said to end the application whatever is transferred.
     leaving: bool,
@@ -257,6 +265,7 @@ impl MainWindow {
             focus: cx.focus_handle(),
             home,
             at_home: true,
+            see_through: false,
             overlay: None,
             leaving: false,
             side: None,
@@ -299,6 +308,10 @@ impl MainWindow {
     }
 
     fn show(&mut self, overlay: Overlay, window: &mut Window, cx: &mut Context<Self>) {
+        // A font shown while choosing goes with its list.
+        if !matches!(overlay, Overlay::Fonts(_)) {
+            cx.global_mut::<appearance::Fonts>().preview = None;
+        }
         window.focus(&overlay.focus_handle(cx), cx);
         self.overlay = Some(overlay);
         cx.notify();
@@ -315,8 +328,9 @@ impl MainWindow {
     }
 
     fn dismiss(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        // The themes shown while choosing go with their list.
+        // The themes and the font shown while choosing go with their list.
         self.overlay = None;
+        cx.global_mut::<appearance::Fonts>().preview = None;
         self.close_menus(cx);
         self.focus_active(window, cx);
     }
@@ -386,13 +400,93 @@ impl MainWindow {
     }
 
     fn choose_theme(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.show_themes(None, window, cx);
+    }
+
+    /// The list of themes, with `name` highlighted when it is given.
+    fn show_themes(&mut self, name: Option<&str>, window: &mut Window, cx: &mut Context<Self>) {
         let themes = cx.new(|cx| ThemeView::new(window, cx));
-        cx.subscribe_in(&themes, window, |main, _, event, window, cx| {
-            let ThemeEvent::Closed = event;
-            main.dismiss(window, cx);
+        if let Some(name) = name {
+            themes.update(cx, |view, cx| view.choose(name, cx));
+        }
+        cx.subscribe_in(&themes, window, |main, _, event, window, cx| match event {
+            ThemeEvent::Closed => main.dismiss(window, cx),
+            ThemeEvent::Edit(name) => main.edit_theme(name, window, cx),
         })
         .detach();
         self.show(Overlay::Themes(themes), window, cx);
+    }
+
+    /// The form of a theme. Saved, it comes back to the list, on that theme.
+    fn edit_theme(&mut self, from: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let language = cx.global::<Preferences>().language;
+        let library = &cx.global::<Themes>().library;
+        let Some(entry) = library.themes().iter().find(|entry| entry.name == from) else {
+            self.show_themes(None, window, cx);
+            return;
+        };
+        // A shipped theme stays: its copy is offered under a name of its own.
+        let name = if entry.imported {
+            entry.name.clone()
+        } else {
+            library.free_theme_name(&language.customised(&entry.name))
+        };
+        let form = Dialog::theme_form(language, &name, &entry.theme, !entry.imported);
+        let shown = entry.theme;
+        let dialog = cx.new(|cx| DialogView::new(form, cx));
+        cx.global_mut::<Themes>().preview = Some(shown);
+        let from = from.to_owned();
+        // What is typed shows at once, as far as it is a theme.
+        cx.observe(&dialog, move |_, dialog, cx| {
+            if let Ok((_, theme)) = dialog.read(cx).dialog.theme_values(language) {
+                cx.global_mut::<Themes>().preview = Some(theme);
+                cx.refresh_windows();
+            }
+        })
+        .detach();
+        cx.subscribe_in(&dialog, window, move |main, dialog, event, window, cx| {
+            let DialogEvent::Chosen(role) = event;
+            cx.global_mut::<Themes>().preview = None;
+            if *role != Role::Accept {
+                main.show_themes(Some(&from), window, cx);
+                return;
+            }
+            let saved = dialog
+                .read(cx)
+                .dialog
+                .theme_values(language)
+                .and_then(|(name, theme)| {
+                    cx.global_mut::<Themes>().library.save(&from, &name, theme)
+                });
+            match saved {
+                Ok(name) => {
+                    let themes = cx.global_mut::<Themes>();
+                    // What was chosen under the old name follows the new one.
+                    if name != from {
+                        for chosen in [
+                            &mut themes.choice.theme,
+                            &mut themes.choice.light,
+                            &mut themes.choice.dark,
+                        ] {
+                            if *chosen == from {
+                                chosen.clone_from(&name);
+                            }
+                        }
+                        if let Some(file) = &themes.file {
+                            let _ = themes.choice.save(file);
+                        }
+                    }
+                    cx.refresh_windows();
+                    main.show_themes(Some(&name), window, cx);
+                }
+                Err(error) => dialog.update(cx, |view, cx| {
+                    view.dialog.error = Some(language.theme_error("", &error));
+                    cx.notify();
+                }),
+            }
+        })
+        .detach();
+        self.show(Overlay::Form(dialog), window, cx);
     }
 
     fn show_shortcuts(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1058,6 +1152,8 @@ impl MainWindow {
             let mut said = None;
             match role {
                 Role::Cancel => {}
+                // The list closes, and the form underneath takes the identity.
+                Role::UseAsDefault => dialog.update(cx, |view, _| view.dialog.choose_default()),
                 // A form that cannot be applied stays, and says why.
                 Role::Accept => {
                     let done = dialog.update(cx, |view, cx| {
@@ -1315,11 +1411,40 @@ impl MainWindow {
             dialog.suggest_kerberos(language);
         }
         let dialog = cx.new(|cx| DialogView::new(dialog, cx));
+        Self::note_kept_password(&dialog, cx);
         cx.subscribe_in(&dialog, window, Self::ticket_chosen)
             .detach();
         self.show(Overlay::Ticket(dialog), window, cx);
         // The dialog was drawn from what was last seen.
         tickets::look(cx).detach();
+    }
+
+    /// Says under the password whether the vault holds it.
+    fn note_kept_password(dialog: &Entity<DialogView>, cx: &mut Context<Self>) {
+        let language = cx.global::<Preferences>().language;
+        let secrets = cx.global::<Secrets>();
+        let (vault, state) = (secrets.vault.clone(), secrets.state());
+        let account = dialog
+            .read(cx)
+            .dialog
+            .fields
+            .first()
+            .map(|field| field.input.text().to_owned())
+            .filter(|text| !text.is_empty());
+        // Open, the vault knows; closed, only what was noted of it.
+        let kept = account.and_then(|principal| {
+            vault.with(|vault| match state {
+                VaultState::Open => Some(vault.secret(&SecretId::Kerberos(principal)).is_some()),
+                VaultState::Absent => Some(false),
+                VaultState::Locked => vault
+                    .noted_kerberos()
+                    .map(|accounts| accounts.contains(&principal)),
+            })
+        });
+        dialog.update(cx, |view, cx| {
+            view.dialog.note_kept_password(language, state, kept);
+            cx.notify();
+        });
     }
 
     fn ticket_chosen(
@@ -1331,8 +1456,10 @@ impl MainWindow {
     ) {
         let DialogEvent::Chosen(role) = event;
         match role {
-            Role::Accept | Role::Renew if dialog.read(cx).dialog.is_waiting() => {}
+            Role::Accept | Role::Renew | Role::SaveTicketChoices
+                if dialog.read(cx).dialog.is_waiting() => {}
             Role::Accept => self.sign_in(dialog, window, cx),
+            Role::SaveTicketChoices => self.save_ticket_choices(dialog, window, cx),
             Role::Renew => {
                 let TicketStatus::Valid(held) = &cx.global::<Tickets>().status else {
                     return;
@@ -1350,6 +1477,56 @@ impl MainWindow {
             Role::KerberosSetup => self.ask_kerberos(window, cx),
             _ => self.dismiss(window, cx),
         }
+    }
+
+    /// Keeps what the dialog chose for the ticket, and obtains nothing.
+    fn save_ticket_choices(
+        &mut self,
+        dialog: &Entity<DialogView>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let language = cx.global::<Preferences>().language;
+        let secrets = cx.global::<Secrets>();
+        if dialog.read(cx).dialog.ticket_forgets() && secrets.state() == VaultState::Locked {
+            let gate = cx.new(|cx| VaultGate::new(window, cx));
+            let waiting = dialog.clone();
+            cx.subscribe_in(&gate, window, move |main, _, event, window, cx| {
+                let GateEvent::Closed { done } = event;
+                Self::note_kept_password(&waiting, cx);
+                main.show(Overlay::Ticket(waiting.clone()), window, cx);
+                // The vault open, what was asked goes on by itself.
+                if *done {
+                    waiting.update(cx, |_, cx| {
+                        cx.emit(DialogEvent::Chosen(Role::SaveTicketChoices))
+                    });
+                }
+            })
+            .detach();
+            self.show(Overlay::Gate(gate), window, cx);
+            return;
+        }
+        let form = dialog.update(cx, |view, _| view.dialog.ticket_form());
+        let (preferences, forget) = (form.preferences, form.forget);
+        let Some(principal) = preferences.principal.clone() else {
+            dialog.update(cx, |view, _| {
+                view.dialog
+                    .refused(language.text(Text::AccountNeeded).to_owned());
+                view.dialog.focus(Target::Field(0));
+            });
+            return;
+        };
+        if !preferences.remember || forget {
+            // A password no longer to be kept leaves the open vault.
+            let id = SecretId::Kerberos(principal);
+            let vault = cx.global::<Secrets>().vault.clone();
+            let _ = vault.with(|vault| match vault.secret(&id) {
+                Some(_) => vault.forget(&id),
+                None => Ok(()),
+            });
+        }
+        tickets::choose(preferences, cx);
+        self.dismiss(window, cx);
     }
 
     /// Obtains a ticket with what the dialog holds.
@@ -1370,11 +1547,21 @@ impl MainWindow {
             .fields
             .get(1)
             .is_some_and(|f| !f.input.text().is_empty());
-        if remember && typed && state != VaultState::Open {
+        // Left empty with the vault locked: the password kept is behind it.
+        let kept_behind = remember && !typed && state == VaultState::Locked;
+        let forgetting = dialog.read(cx).dialog.ticket_forgets();
+        let erase_behind = forgetting && state == VaultState::Locked;
+        if (remember && (typed && state != VaultState::Open || kept_behind)) || erase_behind {
             let gate = cx.new(|cx| VaultGate::new(window, cx));
             let waiting = dialog.clone();
-            cx.subscribe_in(&gate, window, move |main, _, _, window, cx| {
+            cx.subscribe_in(&gate, window, move |main, _, event, window, cx| {
+                let GateEvent::Closed { done } = event;
+                Self::note_kept_password(&waiting, cx);
                 main.show(Overlay::Ticket(waiting.clone()), window, cx);
+                // The vault open, what was asked goes on by itself.
+                if *done {
+                    waiting.update(cx, |_, cx| cx.emit(DialogEvent::Chosen(Role::Accept)));
+                }
             })
             .detach();
             self.show(Overlay::Gate(gate), window, cx);
@@ -1386,7 +1573,6 @@ impl MainWindow {
             view.dialog.ticket_form()
         });
         let preferences = form.preferences;
-        let valid = matches!(cx.global::<Tickets>().status, TicketStatus::Valid(_));
         let Some(principal) = preferences.principal.clone() else {
             dialog.update(cx, |view, _| {
                 view.dialog
@@ -1395,28 +1581,22 @@ impl MainWindow {
             });
             return;
         };
+        if form.forget {
+            let id = SecretId::Kerberos(principal.clone());
+            let _ = vault.with(|vault| match vault.secret(&id) {
+                Some(_) => vault.forget(&id),
+                None => Ok(()),
+            });
+        }
         let kept = vault.with(|vault| vault.secret(&SecretId::Kerberos(principal.clone())));
         let typed = form.password.is_some();
         let Some(password) = form.password.or(kept.filter(|_| preferences.remember)) else {
-            if valid {
-                // Nothing to obtain: only what to do with the ticket changed.
-                if !preferences.remember {
-                    // A password no longer to be kept leaves the open vault.
-                    let id = SecretId::Kerberos(principal);
-                    let _ = vault.with(|vault| match vault.secret(&id) {
-                        Some(_) => vault.forget(&id),
-                        None => Ok(()),
-                    });
-                }
-                tickets::choose(preferences, cx);
-                self.dismiss(window, cx);
-            } else {
-                tickets::choose(preferences, cx);
-                dialog.update(cx, |view, _| {
-                    view.dialog
-                        .refused(language.text(Text::PasswordNeeded).to_owned());
-                });
-            }
+            // A ticket is what was asked for: without a password, say so.
+            tickets::choose(preferences, cx);
+            dialog.update(cx, |view, _| {
+                view.dialog
+                    .refused(language.text(Text::PasswordNeeded).to_owned());
+            });
             return;
         };
         // Nothing is chosen before the realm answered: the watch would otherwise
@@ -1671,6 +1851,19 @@ impl MainWindow {
 impl Render for MainWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = appearance::interface(window.appearance(), cx);
+        // A theme less than opaque makes the window see-through; the home page,
+        // which is no terminal, stays opaque.
+        let opacity = appearance::theme(window.appearance(), cx).opacity;
+        let see_through = opacity < 100;
+        if see_through != self.see_through {
+            self.see_through = see_through;
+            window.set_background_appearance(if see_through {
+                gpui::WindowBackgroundAppearance::Transparent
+            } else {
+                gpui::WindowBackgroundAppearance::Opaque
+            });
+        }
+        let behind = if self.at_home { 100 } else { opacity };
         // The window is drawn after every change: an update about to restart
         // the application knows what that would cut short.
         self.tell_the_updater(cx);
@@ -1693,7 +1886,7 @@ impl Render for MainWindow {
             .size_full()
             .flex()
             .flex_col()
-            .bg(appearance::colour(theme.background))
+            .bg(appearance::translucent(theme.background, behind))
             .track_focus(&self.focus)
             .on_action(cx.listener(|main, _: &NewTab, window, cx| {
                 main.open_local(window, cx);
@@ -1780,6 +1973,9 @@ impl Render for MainWindow {
             }))
             .on_action(cx.listener(|main, _: &ChooseTheme, window, cx| {
                 main.choose_theme(window, cx);
+            }))
+            .on_action(cx.listener(|main, _: &ChooseFont, window, cx| {
+                main.choose_font(window, cx);
             }))
             .on_action(cx.listener(|main, _: &ShowShortcuts, window, cx| {
                 main.show_shortcuts(window, cx);

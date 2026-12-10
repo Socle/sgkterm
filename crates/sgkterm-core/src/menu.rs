@@ -98,6 +98,8 @@ pub enum Command {
     ShowTicket,
     /// Choose a theme.
     Themes,
+    /// Choose the font of the terminals.
+    Fonts,
     /// Change the shortcuts.
     Shortcuts,
     /// Change the settings.
@@ -120,7 +122,7 @@ pub enum Command {
 
 impl Command {
     /// Every command, in the order they are listed to the user.
-    pub const ALL: [Self; 52] = [
+    pub const ALL: [Self; 53] = [
         Self::NewTab,
         Self::QuickConnect,
         Self::CloseTab,
@@ -162,6 +164,7 @@ impl Command {
         Self::ShowTicket,
         Self::KerberosConfiguration,
         Self::Themes,
+        Self::Fonts,
         Self::Shortcuts,
         Self::Settings,
         Self::About,
@@ -221,6 +224,7 @@ impl Command {
             Self::KerberosConfiguration => "kerberos-configuration",
             Self::ShowTicket => "show-ticket",
             Self::Themes => "themes",
+            Self::Fonts => "fonts",
             Self::Shortcuts => "shortcuts",
             Self::Settings => "settings",
             Self::About => "about",
@@ -279,6 +283,7 @@ impl Command {
             Self::KerberosConfiguration => Text::KerberosMenu,
             Self::ShowTicket => Text::ShowTicket,
             Self::Themes => Text::Themes,
+            Self::Fonts => Text::Fonts,
             Self::Shortcuts => Text::ShortcutsMenu,
             Self::Settings => Text::SettingsMenu,
             Self::About => Text::AboutMenu,
@@ -316,7 +321,7 @@ pub const SECTIONS: [(Text, Groups); 7] = {
                 &[C::Find, C::FindOlder, C::FindNewer],
             ],
         ),
-        (Text::ViewMenu, &[&[C::Palette], &[C::Themes]]),
+        (Text::ViewMenu, &[&[C::Palette], &[C::Themes, C::Fonts]]),
         (
             Text::SecurityMenu,
             &[
@@ -561,6 +566,7 @@ pub fn terminal_menu(language: Language, place: TerminalPlace) -> Vec<Entry> {
         item(Command::CloseTab, Text::CloseTab, true),
         Entry::Separator,
         item(Command::Themes, Text::Themes, true),
+        item(Command::Fonts, Text::Fonts, true),
         item(Command::Shortcuts, Text::ShortcutsMenu, true),
     ];
     // What a local terminal, or a pane alone, will never offer is left out

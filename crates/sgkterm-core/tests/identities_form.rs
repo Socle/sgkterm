@@ -813,3 +813,285 @@ fn an_identity_made_from_a_new_folder_waits_for_it_and_belongs_to_it_alone() {
         }
     );
 }
+
+fn copying(world: &World, name: &str) -> Dialog {
+    let mut browser = world.browser();
+    search(&mut browser, name);
+    world.form(&browser, BrowserAction::CopyServer)
+}
+
+fn value(form: &Dialog, label: &str) -> String {
+    let field = form.fields.iter().find(|field| field.label == label);
+    field.map(|field| field.input.text().to_owned()).unwrap()
+}
+
+#[test]
+fn a_server_is_copied_into_a_form_and_nothing_is_made_until_it_is_saved() {
+    let mut world = World::new();
+    let folder = world
+        .organisation
+        .add_folder(FolderId::ROOT, "prod")
+        .unwrap();
+    let id = world
+        .organisation
+        .add_server(NewServer {
+            name: "web".to_owned(),
+            address: "web.example.test".to_owned(),
+            folder,
+            tags: vec!["front".to_owned()],
+            settings: ServerSettings {
+                port: Some(2222),
+                ..ServerSettings::default()
+            },
+            ..NewServer::default()
+        })
+        .unwrap();
+    let mut form = copying(&world, "web");
+    assert_eq!(form.title, "New server");
+    assert_eq!(value(&form, "Name"), "web copy");
+    assert_eq!(value(&form, "Address"), "web.example.test");
+    assert_eq!(value(&form, "Port"), "2222");
+    assert!(form.notice.is_none(), "no identity, nothing to warn of");
+    // Cancelled: nothing was made.
+    assert_eq!(world.organisation.servers().count(), 1);
+    // Saved: the copy exists beside the original, in the same folder.
+    assert!(world.apply(&mut form), "{:?}", form.error);
+    let names: Vec<_> = world
+        .organisation
+        .servers()
+        .map(|server| (server.name.clone(), server.folder))
+        .collect();
+    assert_eq!(names.len(), 2);
+    assert!(names.contains(&("web copy".to_owned(), folder)));
+    assert!(world.organisation.server(id).is_some());
+    let copy = world
+        .organisation
+        .servers()
+        .find(|server| server.name == "web copy")
+        .unwrap();
+    assert_eq!(copy.tags, ["front"]);
+    assert_eq!(copy.settings.port, Some(2222));
+}
+
+#[test]
+fn the_identities_of_a_server_are_said_not_to_be_copied() {
+    let mut world = World::new();
+    let id = world
+        .organisation
+        .add_server(NewServer {
+            name: "web".to_owned(),
+            address: "web.example.test".to_owned(),
+            settings: ServerSettings {
+                identity: Some("alice".to_owned()),
+                ..ServerSettings::default()
+            },
+            ..NewServer::default()
+        })
+        .unwrap();
+    world
+        .organisation
+        .add_server_identity(&ServerId::Manual(id), identity("alice", "alice"))
+        .unwrap();
+    let mut form = copying(&world, "web");
+    assert!(
+        form.notice
+            .as_deref()
+            .is_some_and(|line| line.contains("alice") && line.contains("not duplicated")),
+        "{:?}",
+        form.notice
+    );
+    assert!(world.apply(&mut form), "{:?}", form.error);
+    let copy = world
+        .organisation
+        .servers()
+        .find(|server| server.name == "web copy")
+        .unwrap();
+    // It has no identity of its own, and does not default to one it lacks.
+    assert!(copy.identities.is_empty());
+    assert_eq!(copy.settings.identity, None);
+    // The original keeps its own.
+    let original = world.organisation.server(id).unwrap();
+    assert_eq!(original.identities.len(), 1);
+}
+
+#[test]
+fn a_copy_is_offered_for_one_server_only() {
+    let mut world = World::new();
+    world.server("web", ServerSettings::default());
+    world.server("db", ServerSettings::default());
+    let mut browser = world.browser();
+    search(&mut browser, "web");
+    assert!(
+        browser
+            .buttons
+            .iter()
+            .any(|button| button.action == BrowserAction::CopyServer)
+    );
+    search(&mut browser, "example");
+    browser.mark_all();
+    assert!(
+        !browser
+            .buttons
+            .iter()
+            .any(|button| button.action == BrowserAction::CopyServer)
+    );
+}
+
+/// The identity chosen as the default in the form of a server or of a folder.
+fn default_of(form: &Dialog) -> String {
+    form.choices
+        .iter()
+        .find(|choice| choice.label == "Default identity")
+        .map(|choice| choice.chosen_text().to_owned())
+        .expect("a default identity")
+}
+
+fn has_button(form: &Dialog, label: &str) -> bool {
+    form.buttons.iter().any(|button| button.label == label)
+}
+
+#[test]
+fn an_identity_made_from_a_server_is_not_taken_as_its_default_unasked() {
+    let mut world = World::new();
+    world.server("web", ServerSettings::default());
+    let language = Language::English;
+    let mut browser = world.browser();
+    search(&mut browser, "web");
+    let mut parent = world.form(&browser, BrowserAction::EditServer);
+    let mut list = parent
+        .opens(Role::ManageIdentities, language, &world.catalog())
+        .expect("the list of the identities");
+    let mut child = list
+        .opens(Role::AddRule, language, &world.catalog())
+        .expect("the identity form");
+    assert!(child.toggles.is_empty());
+    fill(&mut child, "Name", "alice");
+    assert!(world.apply(&mut child), "{:?}", child.error);
+    list.resume(&child, language, &world.catalog());
+    parent.resume(&list, language, &world.catalog());
+    assert_eq!(default_of(&parent), "Inherited");
+}
+
+#[test]
+fn the_list_offers_to_use_the_identity_selected_as_the_default_and_closes_on_it() {
+    let mut world = World::new();
+    let id = world.server("web", ServerSettings::default());
+    world
+        .organisation
+        .add_server_identity(&id, identity("alice", "alice"))
+        .unwrap();
+    world
+        .organisation
+        .add_server_identity(&id, identity("bob", "bob"))
+        .unwrap();
+    let language = Language::English;
+    let mut browser = world.browser();
+    search(&mut browser, "web");
+    let mut parent = world.form(&browser, BrowserAction::EditServer);
+    let mut list = parent
+        .opens(Role::ManageIdentities, language, &world.catalog())
+        .expect("the list of the identities");
+    // The row highlighted is the one acted on, as for the other buttons.
+    assert!(has_button(&list, "Use by default"));
+    list.click_row(1);
+    assert!(has_button(&list, "Use by default"));
+    list.choose_default();
+    parent.resume(&list, language, &world.catalog());
+    assert_eq!(default_of(&parent), "bob");
+    assert!(world.apply(&mut parent), "{:?}", parent.error);
+}
+
+#[test]
+fn the_button_is_not_there_for_a_single_use_identity_or_from_the_home_page() {
+    let mut world = World::new();
+    let id = world.server("web", ServerSettings::default());
+    world
+        .organisation
+        .add_server_identity(&id, identity("alice", "alice"))
+        .unwrap();
+    world
+        .organisation
+        .add_server_identity(
+            &id,
+            Identity {
+                single_use: true,
+                ..identity("rescue", "root")
+            },
+        )
+        .unwrap();
+    let language = Language::English;
+    let mut browser = world.browser();
+    search(&mut browser, "web");
+    let parent = world.form(&browser, BrowserAction::EditServer);
+    let mut list = parent
+        .opens(Role::ManageIdentities, language, &world.catalog())
+        .expect("the list of the identities");
+    let single = list
+        .table_rows()
+        .iter()
+        .position(|row| row.cells.iter().any(|cell| cell == "yes"))
+        .unwrap();
+    list.click_row(single);
+    assert!(!has_button(&list, "Use by default"));
+    list.click_row(1 - single);
+    assert!(has_button(&list, "Use by default"));
+    // From the home page there is nothing to be the default of.
+    let browser = world.browser();
+    let mut home = world.form(&browser, BrowserAction::Identities);
+    home.click_row(0);
+    assert!(!has_button(&home, "Use by default"));
+}
+
+#[test]
+fn an_identity_for_a_new_server_waiting_in_the_list_may_be_used_as_its_default() {
+    let mut world = World::new();
+    let language = Language::English;
+    let browser = world.browser();
+    let mut parent = world.form(&browser, BrowserAction::NewServer);
+    fill(&mut parent, "Name", "web");
+    let mut list = parent
+        .opens(Role::ManageIdentities, language, &world.catalog())
+        .expect("the list of the identities");
+    let mut child = list
+        .opens(Role::AddRule, language, &world.catalog())
+        .expect("the identity form");
+    fill(&mut child, "Name", "alice");
+    assert!(world.apply(&mut child), "{:?}", child.error);
+    list.resume(&child, language, &world.catalog());
+    list.click_row(0);
+    assert!(has_button(&list, "Use by default"));
+    list.choose_default();
+    parent.resume(&list, language, &world.catalog());
+    assert_eq!(default_of(&parent), "alice");
+}
+
+#[test]
+fn the_identity_just_made_is_the_one_selected_in_the_list() {
+    let mut world = World::new();
+    let id = world.server("web", ServerSettings::default());
+    world
+        .organisation
+        .add_server_identity(&id, identity("alice", "alice"))
+        .unwrap();
+    let language = Language::English;
+    let mut browser = world.browser();
+    search(&mut browser, "web");
+    let parent = world.form(&browser, BrowserAction::EditServer);
+    let mut list = parent
+        .opens(Role::ManageIdentities, language, &world.catalog())
+        .expect("the list of the identities");
+    let mut child = list
+        .opens(Role::AddRule, language, &world.catalog())
+        .expect("the identity form");
+    fill(&mut child, "Name", "zoe");
+    assert!(world.apply(&mut child), "{:?}", child.error);
+    list.resume(&child, language, &world.catalog());
+    let rows = list.table_rows();
+    let current = rows.iter().find(|row| row.current).expect("a current row");
+    assert_eq!(current.cells[0], "zoe");
+    // So the button acts on it.
+    list.choose_default();
+    let mut parent = parent;
+    parent.resume(&list, language, &world.catalog());
+    assert_eq!(default_of(&parent), "zoe");
+}

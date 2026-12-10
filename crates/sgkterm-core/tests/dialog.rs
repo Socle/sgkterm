@@ -1169,7 +1169,12 @@ fn the_ticket_dialog_signs_in_and_keeps_what_was_chosen() {
     let mut dialog = ticket_dialog(&TicketStatus::Absent, &TicketPreferences::default());
     assert_eq!(
         roles(&dialog),
-        [Role::Accept, Role::KerberosSetup, Role::Cancel]
+        [
+            Role::Accept,
+            Role::SaveTicketChoices,
+            Role::KerberosSetup,
+            Role::Cancel
+        ]
     );
     assert_eq!(dialog.target(), Target::Field(0));
     let masked: Vec<_> = dialog.fields.iter().map(|f| f.input.masked).collect();
@@ -1218,6 +1223,7 @@ fn the_ticket_dialog_starts_from_what_is_known() {
             Role::Accept,
             Role::Renew,
             Role::Stop,
+            Role::SaveTicketChoices,
             Role::KerberosSetup,
             Role::Cancel
         ]
@@ -1577,4 +1583,187 @@ fn return_alone_does_not_replace_a_server_key() {
     }
     assert_eq!(dialog.submit(), Some(Role::Cancel));
     assert_eq!(dialog.answer(Role::Accept), Answer::Accept);
+}
+
+#[test]
+fn the_ticket_dialog_says_whether_the_vault_holds_the_password() {
+    use sgkterm_core::vault::VaultState;
+
+    let preferences = TicketPreferences {
+        principal: Some("alice@SGKTERM.TEST".into()),
+        remember: true,
+        ..TicketPreferences::default()
+    };
+    let note = |preferences: &TicketPreferences, state, kept| {
+        let mut dialog = ticket_dialog(&TicketStatus::Absent, preferences);
+        dialog.note_kept_password(Language::English, state, kept);
+        dialog
+    };
+    // Open and holding it: the field says it is saved, and it can be erased.
+    let dialog = note(&preferences, VaultState::Open, Some(true));
+    assert!(dialog.ticket_keeps_password());
+    assert!(
+        dialog.fields[1]
+            .hint
+            .as_ref()
+            .is_some_and(|text| text.contains("Empty"))
+    );
+    // Locked, but noted as kept: still said, with the vault to be opened.
+    let dialog = note(&preferences, VaultState::Locked, Some(true));
+    assert!(dialog.ticket_keeps_password());
+    assert!(
+        dialog.fields[1]
+            .hint
+            .as_ref()
+            .is_some_and(|text| text.contains("locked"))
+    );
+    // Locked and not known: only the vault is said to open.
+    let dialog = note(&preferences, VaultState::Locked, None);
+    assert!(!dialog.ticket_keeps_password());
+    assert!(dialog.fields[1].hint.is_some());
+    // Nothing kept, or not to be kept: nothing is promised.
+    assert!(!note(&preferences, VaultState::Open, Some(false)).ticket_keeps_password());
+    let forgetting = TicketPreferences {
+        remember: false,
+        ..preferences
+    };
+    assert!(!note(&forgetting, VaultState::Open, Some(true)).ticket_keeps_password());
+    // Erasing is asked and taken back.
+    let mut dialog = note(&forgetting, VaultState::Open, Some(true));
+    dialog.toggle_ticket_forget();
+    assert!(dialog.ticket_forgets());
+    dialog.toggle_ticket_forget();
+    assert!(!dialog.ticket_forgets());
+}
+
+#[test]
+fn the_form_of_a_theme_is_filled_with_its_colours_and_read_back() {
+    use sgkterm_core::{
+        theme::{Rgb, Theme},
+        themes::ThemeError,
+    };
+
+    let theme = Theme::dark();
+    let mut form = Dialog::theme_form(Language::English, "Night", &theme, false);
+    assert_eq!(form.title, "Edit theme");
+    assert!(form.notice.is_none());
+    // The name, the four colours, the opacity, then the sixteen of the palette.
+    assert_eq!(form.fields.len(), 22);
+    assert_eq!(form.fields[0].input.text(), "Night");
+    // Each colour says what it is for, and a sample shows it.
+    assert!(form.sample);
+    for (rank, field) in form.fields.iter().enumerate().skip(1) {
+        assert!(field.hint.is_some(), "{rank}");
+        assert_eq!(field.swatch, rank != 5, "{rank}");
+    }
+    // The opacity is a number, not a colour: no swatch, nor picker.
+    assert!(!form.fields[5].swatch);
+    assert_eq!(form.fields[5].input.text(), "100");
+    let hex = |colour: Rgb| format!("#{:02x}{:02x}{:02x}", colour.r, colour.g, colour.b);
+    assert_eq!(form.fields[1].input.text(), hex(theme.foreground));
+    assert_eq!(form.fields[2].input.text(), hex(theme.background));
+    assert_eq!(form.fields[21].input.text(), hex(theme.ansi[15]));
+    // Left as it is, the theme comes back as it was, the bar included.
+    assert_eq!(
+        form.theme_values(Language::English),
+        Ok(("Night".to_owned(), theme))
+    );
+
+    // Typed over: the name and a colour.
+    form.focus(Target::Field(0));
+    form.field_mut().unwrap().select_all();
+    form.field_mut().unwrap().insert("Dusk");
+    form.focus(Target::Field(2));
+    form.field_mut().unwrap().select_all();
+    form.field_mut().unwrap().insert("102030");
+    let (name, edited) = form.theme_values(Language::English).unwrap();
+    assert_eq!(name, "Dusk");
+    assert_eq!(edited.background, Rgb::hex(0x0010_2030));
+    assert_eq!(edited.foreground, theme.foreground);
+    // The bar follows a background that changed.
+    assert_ne!(edited.chrome, theme.chrome);
+
+    // A colour that is none says which.
+    form.focus(Target::Field(3));
+    form.field_mut().unwrap().select_all();
+    form.field_mut().unwrap().insert("blue");
+    assert!(matches!(
+        form.theme_values(Language::English),
+        Err(ThemeError::BadColour(label)) if label == form.fields[3].label
+    ));
+}
+
+#[test]
+fn the_opacity_of_a_theme_is_typed_as_a_percentage_within_bounds() {
+    use sgkterm_core::{theme::Theme, themes::ThemeError};
+
+    let mut form = Dialog::theme_form(Language::English, "Glass", &Theme::dark(), false);
+    let mut type_opacity = |text: &str| {
+        form.focus(Target::Field(5));
+        form.field_mut().unwrap().select_all();
+        form.field_mut().unwrap().insert(text);
+        form.theme_values(Language::English)
+    };
+    assert_eq!(type_opacity("60").unwrap().1.opacity, 60);
+    assert_eq!(type_opacity(" 85 % ").unwrap().1.opacity, 85);
+    assert_eq!(type_opacity("10").unwrap().1.opacity, 10);
+    assert_eq!(type_opacity("100").unwrap().1.opacity, 100);
+    for refused in ["9", "101", "0", "-5", "half", "", "60.5"] {
+        assert!(
+            matches!(type_opacity(refused), Err(ThemeError::BadOpacity)),
+            "{refused:?}"
+        );
+    }
+}
+
+#[test]
+fn customising_a_shipped_theme_says_it_makes_a_new_one() {
+    use sgkterm_core::theme::Theme;
+
+    let form = Dialog::theme_form(Language::English, "SGKterm Dark", &Theme::dark(), true);
+    assert_eq!(form.title, "Customise theme");
+    assert!(
+        form.notice
+            .as_deref()
+            .is_some_and(|text| text.contains("new one"))
+    );
+    assert_eq!(form.fields[0].input.text(), "SGKterm Dark");
+}
+
+#[test]
+fn a_form_knows_whether_it_was_changed_since_it_was_shown() {
+    use sgkterm_core::settings::Settings;
+
+    let mut form = Dialog::settings_window(Language::English, &Settings::default());
+    let shown = form.state();
+    assert_eq!(form.state(), shown);
+    // Typing in a field changes it, and typing it back does not.
+    form.focus(Target::Field(0));
+    let before = form.field_mut().unwrap().text().to_owned();
+    form.field_mut().unwrap().insert("9");
+    assert_ne!(form.state(), shown);
+    form.field_mut().unwrap().select_all();
+    form.field_mut().unwrap().insert(&before);
+    assert_eq!(form.state(), shown);
+    // A choice changes it too.
+    form.choices[0].chosen = 1;
+    assert_ne!(form.state(), shown);
+    form.choices[0].chosen = 0;
+    assert_eq!(form.state(), shown);
+}
+
+#[test]
+fn a_dialog_is_closed_from_outside_only_where_it_can_be_cancelled() {
+    use sgkterm_core::{settings::Settings, theme::Theme};
+
+    // A form with a Cancel button.
+    assert!(Dialog::settings_window(Language::English, &Settings::default()).can_be_dismissed());
+    assert!(
+        Dialog::theme_form(Language::English, "Night", &Theme::dark(), false).can_be_dismissed()
+    );
+    // What only informs, or whose Cancel button quits, is not: a click beside
+    // it must not do that.
+    let about = Dialog::about(Language::English, "1.0", Edition::Trial, false);
+    assert!(!about.can_be_dismissed());
+    assert!(!Dialog::already_open(Language::English, Edition::Trial).can_be_dismissed());
 }

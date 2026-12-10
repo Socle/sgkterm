@@ -52,7 +52,7 @@ sound() {
     printf 'minos=11.0\n' >"$contents/MacOS/sgkterm"
     printf 'minos=26.0\n' >"$contents/Frameworks/libkrb5.dylib"
     printf 'minos=26.0\n' >"$contents/PlugIns/krb5/tls/k5tls.so"
-    for carried in JetBrains-Mono Lucide MIT-Kerberos OpenSSL Rust-crates Sparkle; do
+    for carried in JetBrains-Mono Source-Code-Pro IBM-Plex-Mono Hack Roboto-Mono Inconsolata Fira-Mono Lucide MIT-Kerberos OpenSSL Rust-crates Sparkle; do
         echo licence >"$contents/Resources/Licenses/$carried.txt"
     done
 }
@@ -112,7 +112,7 @@ sound
 : >"$contents/MacOS/sgkterm"
 refused "a program that names no version" "sgkterm names no minimum macOS"
 
-for name in JetBrains-Mono Lucide MIT-Kerberos OpenSSL Rust-crates Sparkle; do
+for name in JetBrains-Mono Source-Code-Pro IBM-Plex-Mono Hack Roboto-Mono Inconsolata Fira-Mono Lucide MIT-Kerberos OpenSSL Rust-crates Sparkle; do
     sound
     rm "$contents/Resources/Licenses/$name.txt"
     refused "no licence of $name" "$name.txt is missing"

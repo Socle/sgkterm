@@ -93,12 +93,38 @@ ticket with your password and, if the account needs one, a one-time code.
 - With the password kept in the vault, and no code, the next ticket is obtained
   by itself once the vault is open.
 - A refused sign-in is never retried by itself, so that the account is not locked.
+- *Get ticket* always asks for a ticket. With the password kept in the vault, leave the
+  field empty: the field says it is saved, and *Erase* removes it. *Save* keeps what you chose for
+  the ticket without asking for one.
+
+## The SSH agent
+
+The keys of the agent come second in the [order above](#order-of-the-sign-in-methods).
+Which agent is asked, from the strongest word:
+
+1. the *SSH agent* of the server, then of its folders (*Access* tab): the path of
+   a socket, written absolutely or under `~/`, or `none` for no agent;
+2. `IdentityAgent` of `~/.ssh/config`;
+3. `ssh_agent` of the [settings](settings.md);
+4. `SSH_AUTH_SOCK`.
+
+An application opened from the Dock or the Finder does not have the agent of your
+terminal: an agent of a password manager (its socket is in `~/.ssh` or in a
+folder of the application) is chosen here, once for a folder or in the settings
+for all servers.
+
+The socket cannot be picked in a file window, which does not list it: type the
+path, or paste it (in the Finder, select the file and press ⌥⌘C).
+
+*Diagnose Connection…* says which agent was asked and how many keys it holds, or
+that it did not answer, in which case the key files are tried.
 
 ## Agent forwarding
 
 A server is lent your SSH agent only if the
 [inventory](servers.md#settings-of-a-folder-or-a-server) or the SSH configuration
-says so. Nothing does by default.
+says so. Nothing does by default. The agent lent is the one described
+[above](#the-ssh-agent).
 
 - The programs of that server, its administrators included, can then **use** the
   keys of the agent, though not read them, for as long as the session lasts.

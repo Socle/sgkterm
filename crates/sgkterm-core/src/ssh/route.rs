@@ -35,6 +35,18 @@ const USUAL_KEYS: [&str; 3] = ["id_ed25519", "id_ecdsa", "id_rsa"];
 /// Longest chain of jump hosts a configuration may lead through.
 const LONGEST: usize = 16;
 
+/// The socket an agent setting says: none for `none`, a path under the home
+/// folder for `~/`.
+pub fn agent_socket(written: &str, home: &Path) -> Option<PathBuf> {
+    if written == "none" {
+        return None;
+    }
+    Some(match written.strip_prefix("~/") {
+        Some(rest) => home.join(rest),
+        None => PathBuf::from(written),
+    })
+}
+
 /// What a typed destination leaves unsaid.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Defaults {
@@ -350,6 +362,8 @@ pub struct Applied {
     pub sensitive: Setting<bool>,
     /// Whether the server may use the keys of the SSH agent.
     pub forward_agent: Setting<bool>,
+    /// The socket of the SSH agent a session uses, none when it has none.
+    pub agent: Setting<Option<String>>,
     /// Whether a session reads the summary of the machine once connected.
     pub summary: Setting<bool>,
     /// Whether the kept password is offered at the prompts of `sudo` and `su`.
@@ -469,6 +483,23 @@ pub fn applied(entry: &Entry, defaults: &Defaults) -> Applied {
         (None, Some(lent)) => from(lent, SettingOrigin::SshConfig),
         (None, None) => from(false, SettingOrigin::Application),
     };
+    let home = &defaults.home;
+    let shown = |socket: Option<PathBuf>| socket.map(|path| path.display().to_string());
+    let agent = match (
+        effective.agent.filter(|agent| !agent.value.is_empty()),
+        &settings.identity_agent,
+    ) {
+        (Some(agent), _) => from(shown(agent_socket(&agent.value, home)), agent.from.into()),
+        (None, Some(raw)) => {
+            let socket = match raw.text.as_str() {
+                "none" => None,
+                "SSH_AUTH_SOCK" => defaults.agent.clone(),
+                written => agent_socket(written, home),
+            };
+            from(shown(socket), SettingOrigin::SshConfig)
+        }
+        (None, None) => from(shown(defaults.agent.clone()), SettingOrigin::Application),
+    };
     let summary = effective.summary.map_or_else(
         || from(false, SettingOrigin::Application),
         |summary| from(summary.value, summary.from.into()),
@@ -514,6 +545,7 @@ pub fn applied(entry: &Entry, defaults: &Defaults) -> Applied {
         script,
         summary,
         forward_agent,
+        agent,
         sensitive,
         host,
         user,
@@ -933,6 +965,14 @@ impl Resolver<'_> {
                 .then(|| consult.to_owned()),
         };
         self.apply(&mut hop, consult, &settings)?;
+        // The inventory outranks the file; empty leaves it to the file.
+        if let Some(agent) = effective
+            .agent
+            .as_ref()
+            .filter(|agent| !agent.value.is_empty())
+        {
+            hop.agent = agent_socket(&agent.value, &self.defaults.home);
+        }
         if let Some(methods) = &effective.methods {
             hop.methods = ordered(&methods.value);
             allowed(&mut hop.methods, &settings);

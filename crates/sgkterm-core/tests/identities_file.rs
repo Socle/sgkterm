@@ -141,7 +141,7 @@ fn a_name_that_nothing_defines_is_kept() {
 fn a_file_of_a_newer_version_is_refused_not_rewritten() {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("organisation.toml");
-    fs::write(&file, "version = 14\nsurprise = true\n").unwrap();
+    fs::write(&file, "version = 15\nsurprise = true\n").unwrap();
     assert_eq!(Organisation::load(&file), Err(LoadError::Newer));
 }
 

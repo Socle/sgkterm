@@ -644,6 +644,69 @@ fn recording_is_off_unless_a_server_or_folder_asks_and_off_cuts_it() {
 }
 
 #[test]
+fn an_agent_comes_from_a_server_or_folder_before_the_ssh_configuration() {
+    let said = |agent: &str| ServerSettings {
+        agent: Some(agent.to_owned()),
+        ..nothing()
+    };
+    let mut world =
+        World::configured("Host configured.example.test\n  IdentityAgent /run/from-file\n");
+    let folder = world.folder(FolderId::ROOT, "f", said("/run/folder.sock"));
+    world.server("web", folder, nothing());
+    world.server("own", folder, said("~/agents/own.sock"));
+    world.server("none", folder, said("none"));
+    world.server("configured", folder, nothing());
+    world.server("plain", FolderId::ROOT, nothing());
+    let home = world.home.path().to_path_buf();
+    // A server and then its folders say; the file and the usual agent follow.
+    assert_eq!(
+        world.target("web").agent,
+        Some(PathBuf::from("/run/folder.sock"))
+    );
+    assert_eq!(
+        world.target("own").agent,
+        Some(home.join("agents/own.sock"))
+    );
+    assert_eq!(world.target("none").agent, None);
+    assert_eq!(
+        world.target("configured").agent,
+        Some(PathBuf::from("/run/folder.sock")),
+        "the inventory outranks IdentityAgent"
+    );
+    assert_eq!(
+        world.target("plain").agent,
+        Some(PathBuf::from("/run/agent"))
+    );
+    // Without a word from the inventory, the file still says.
+    let mut world =
+        World::configured("Host configured.example.test\n  IdentityAgent /run/from-file\n");
+    world.server("configured", FolderId::ROOT, nothing());
+    assert_eq!(
+        world.target("configured").agent,
+        Some(PathBuf::from("/run/from-file"))
+    );
+}
+
+#[test]
+fn an_agent_that_cannot_be_applied_is_refused() {
+    let mut world = World::new();
+    let folder = world.organisation.add_folder(FolderId::ROOT, "f").unwrap();
+    let mut set = |agent: &str| {
+        let settings = ServerSettings {
+            agent: Some(agent.to_owned()),
+            ..nothing()
+        };
+        world.organisation.set_folder_settings(folder, settings)
+    };
+    for bad in ["relative/agent.sock", "/run/a\nb", "~other/agent"] {
+        assert!(set(bad).is_err(), "{bad:?} was accepted");
+    }
+    for good in ["/run/agent.sock", "~/agent.sock", "none", ""] {
+        assert!(set(good).is_ok(), "{good:?} was refused");
+    }
+}
+
+#[test]
 fn a_proxy_comes_from_a_server_or_folder_and_empty_cuts_it() {
     use sgkterm_core::ssh::{ProxyKind, ProxySpec};
     let mut world = World::new();

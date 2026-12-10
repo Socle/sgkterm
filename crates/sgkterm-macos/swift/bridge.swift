@@ -163,6 +163,14 @@ public func pretendSleep() {
         name: NSWorkspace.willSleepNotification, object: nil)
 }
 
+/// Makes a key held down repeat, instead of offering the accents of the letter,
+/// which a terminal and a text field cannot use. Registered, so that nothing is
+/// written to the preferences of the user, and before the interface starts.
+@_cdecl("sgkterm_keys_repeat")
+public func keysRepeat() {
+    UserDefaults.standard.register(defaults: ["ApplePressAndHoldEnabled": false])
+}
+
 /// Keeps other programs from reading the keyboard. Calls must be balanced.
 @_cdecl("sgkterm_secure_input")
 public func secureInput(_ on: Bool) -> Bool {

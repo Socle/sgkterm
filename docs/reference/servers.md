@@ -24,6 +24,10 @@ tabs. It comes back when the last tab closes.
 - Tab moves through search, cards, servers, actions, folders. Arrows move within
   a part. Return opens.
 - Right click on a server shows its actions.
+- *Duplicate* (one server chosen) opens the form of a new server filled with the chosen one:
+  its name followed by *copy*, its address, settings, tags and folder. Nothing is made
+  until you save; cancelling leaves nothing behind. The identities defined for that server
+  alone are not copied, and the form says so.
 - Right click on a folder chooses it and shows *New folder* (inside it), *Edit folder* and
   *Delete folder*, after opening or running on all it holds. *Unsorted* offers
   only *Edit folder*.
@@ -83,11 +87,13 @@ Each is inherited on its own:
 - port, jump hosts (*Go through*: the servers the connection passes by to reach
   this one), the proxy;
 - the default identity, ticket delegation,
-  [agent forwarding](connecting.md#agent-forwarding);
+  [agent forwarding](connecting.md#agent-forwarding) and the
+  [SSH agent](connecting.md#the-ssh-agent) it uses;
 - warning colour, [sensitive](terminals.md#synchronized-input) mark.
 
 **Priority:** what you type, then the server, its folder, the folders above,
-`~/.ssh/config`, then the usual value.
+`~/.ssh/config`, then the usual value. For the SSH agent, the usual value is the
+`ssh_agent` of the [settings](settings.md), then `SSH_AUTH_SOCK`.
 
 - `none` as jump hosts goes directly.
 - A method the SSH configuration disables stays disabled.
@@ -118,7 +124,10 @@ for that server alone, unless you choose its folder or the whole organisation in
 of a server or of a folder that is not saved yet, *This new server* (or *This
 new folder*) comes first and is chosen: the identity waits in the form, and is
 written, with its password, only when you save; cancelling the form drops it.
-Choose it as the default afterwards.
+From the list opened from a server or a folder, *Use by default* makes the identity
+selected the default one of that server or folder and closes the list: the form
+shows it chosen, and nothing is written until you save it. It is not offered for a
+single-use identity, which is never the default, nor from the home page.
 
 The window of an identity is one page: its name, where it is defined, the
 account, the password, the key file, the sign-in order, the warning colour and

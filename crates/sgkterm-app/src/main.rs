@@ -14,6 +14,7 @@ mod field_line;
 mod file_window;
 mod files_view;
 mod find_view;
+mod font_view;
 mod group_run_view;
 mod icons;
 mod inventory_view;
@@ -96,6 +97,8 @@ fn already_open() {
         let language = preferences.language;
         cx.set_global(preferences);
         cx.set_global(appearance::Themes::load());
+        let fonts = appearance::Fonts::load(cx);
+        cx.set_global(fonts);
         cx.on_window_closed(|cx, _| cx.quit()).detach();
         let bounds = Bounds::centered(None, size(px(520.0), px(240.0)), cx);
         let options = WindowOptions {
@@ -145,6 +148,8 @@ fn main() {
         println!("{}", preferences::EDITION.name());
         return;
     }
+    // Before the interface exists: a key held down repeats the letter.
+    sgkterm_macos::repeat_held_keys();
     enter_environment();
     let folder = preferences::folder();
     // Asked before anything is written there.
@@ -185,6 +190,8 @@ fn main() {
         updater::start(cx);
         actions::install(cx);
         cx.set_global(appearance::Themes::load());
+        let fonts = appearance::Fonts::load(cx);
+        cx.set_global(fonts);
         cx.set_global(secrets::Secrets::load());
         secrets::watch(cx);
         cx.set_global(tickets::Tickets::load());

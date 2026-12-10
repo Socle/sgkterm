@@ -611,3 +611,262 @@ fn the_colours_of_commands_can_be_read_on_every_theme() {
         assert!(pale.syntax(token).contrast(pale.chrome) >= 4.5, "{token:?}");
     }
 }
+
+/// A colour written in a colour space of its own, in components between 0 and 1.
+fn spaced(name: &str, space: Option<&str>, r: f64, g: f64, b: f64) -> String {
+    let space = space.map_or(String::new(), |space| {
+        format!("<key>Color Space</key><string>{space}</string>")
+    });
+    format!(
+        "<key>{name}</key><dict><key>Alpha Component</key><real>1</real>\
+         <key>Blue Component</key><real>{b}</real>{space}\
+         <key>Green Component</key><real>{g}</real>\
+         <key>Red Component</key><real>{r}</real></dict>"
+    )
+}
+
+fn in_space(space: Option<&str>) -> Vec<u8> {
+    let mut entries: Vec<String> = (0..16)
+        .map(|index| spaced(&format!("Ansi {index} Color"), space, 0.778, 0.207, 0.11))
+        .collect();
+    entries.push(spaced("Background Color", space, 0.0, 0.0, 0.0));
+    entries.push(spaced("Foreground Color", space, 0.781, 0.781, 0.781));
+    entries.push(spaced("Selection Color", space, 0.5, 0.5, 0.5));
+    file(&entries)
+}
+
+#[test]
+fn a_display_p3_colour_is_brought_to_srgb_as_iterm_shows_it() {
+    let theme = parse_itermcolors(&in_space(Some("P3"))).unwrap();
+    // Black and white stay, a grey stays a grey, and what is out of the gamut of
+    // sRGB is brought to its edge.
+    assert_eq!(theme.background, Rgb::new(0, 0, 0));
+    assert_eq!(theme.foreground, Rgb::new(199, 199, 199));
+    assert_eq!(theme.selection, Rgb::new(128, 128, 128));
+    assert_eq!(theme.ansi[1], Rgb::new(216, 30, 0));
+    let red = Rgb::new(255, 0, 0);
+    let mut entries: Vec<String> = (1..16)
+        .map(|index| spaced(&format!("Ansi {index} Color"), Some("P3"), 0.0, 0.0, 0.0))
+        .collect();
+    entries.push(spaced("Ansi 0 Color", Some("P3"), 1.0, 0.0, 0.0));
+    entries.push(spaced("Background Color", Some("P3"), 0.0, 0.0, 0.0));
+    entries.push(spaced("Foreground Color", Some("P3"), 1.0, 1.0, 1.0));
+    let theme = parse_itermcolors(&file(&entries)).unwrap();
+    assert_eq!(theme.ansi[0], red);
+    assert_eq!(theme.foreground, Rgb::new(255, 255, 255));
+}
+
+#[test]
+fn an_srgb_colour_or_one_without_a_space_is_taken_as_it_is() {
+    for space in [Some("sRGB"), None] {
+        let theme = parse_itermcolors(&in_space(space)).unwrap();
+        assert_eq!(theme.foreground, Rgb::new(199, 199, 199), "{space:?}");
+        assert_eq!(theme.ansi[1], Rgb::new(198, 53, 28), "{space:?}");
+    }
+}
+
+fn imported(library: &mut Library, home: &Path, name: &str) -> String {
+    let path = source(home, &format!("{name}.itermcolors"), &night());
+    library.import(&path).unwrap()
+}
+
+#[test]
+fn an_imported_theme_is_renamed_with_its_file_and_its_colours() {
+    let home = tempfile::tempdir().unwrap();
+    let kept = home.path().join("themes");
+    let mut library = Library::load(&kept);
+    imported(&mut library, home.path(), "Night");
+    let theme = library.theme("Night").unwrap();
+    assert_eq!(
+        library.save("Night", "  Dusk ", theme),
+        Ok("Dusk".to_owned())
+    );
+    assert!(library.theme("Night").is_none());
+    assert_eq!(library.theme("Dusk"), Some(theme));
+    assert!(!kept.join("Night.itermcolors").exists());
+    assert!(kept.join("Dusk.itermcolors").exists());
+    // The place in the list is kept, and what was kept is read back.
+    let reloaded = Library::load(&kept);
+    assert_eq!(reloaded.themes(), library.themes());
+    assert!(
+        reloaded
+            .themes()
+            .last()
+            .is_some_and(|entry| entry.name == "Dusk")
+    );
+}
+
+#[test]
+fn an_imported_theme_is_edited_in_place_and_read_back_the_same() {
+    let home = tempfile::tempdir().unwrap();
+    let kept = home.path().join("themes");
+    let mut library = Library::load(&kept);
+    imported(&mut library, home.path(), "Night");
+    let mut theme = library.theme("Night").unwrap();
+    theme.foreground = Rgb::hex(0x00ab_cdef);
+    theme.ansi[3] = Rgb::hex(0x0012_3456);
+    theme.cursor = Rgb::hex(0x00ff_0000);
+    theme.selection = Rgb::hex(0x0000_8800);
+    let name = library.save("Night", "Night", theme).unwrap();
+    assert_eq!(name, "Night");
+    let edited = library.theme("Night").unwrap();
+    assert_eq!(edited.foreground, theme.foreground);
+    assert_eq!(edited.ansi[3], theme.ansi[3]);
+    assert_eq!(edited.cursor, theme.cursor);
+    assert_eq!(edited.selection, theme.selection);
+    assert_eq!(Library::load(&kept).theme("Night"), Some(edited));
+    // Still one file, and still one theme of that name.
+    assert_eq!(Library::load(&kept).themes().len(), builtin().len() + 1);
+}
+
+#[test]
+fn a_shipped_theme_is_customised_into_a_new_one_and_stays_as_it_is() {
+    let home = tempfile::tempdir().unwrap();
+    let kept = home.path().join("themes");
+    let mut library = Library::load(&kept);
+    let mut theme = Theme::dark();
+    theme.background = Rgb::hex(0x0001_0203);
+    let name = library.save("SGKterm Dark", "My dark", theme).unwrap();
+    assert_eq!(name, "My dark");
+    assert_eq!(library.theme("SGKterm Dark"), Some(Theme::dark()));
+    assert_eq!(
+        library.theme("My dark").map(|theme| theme.background),
+        Some(Rgb::hex(0x0001_0203))
+    );
+    assert!(library.themes().last().is_some_and(|entry| entry.imported));
+    assert_eq!(
+        Library::load(&kept).theme("My dark"),
+        library.theme("My dark")
+    );
+}
+
+#[test]
+fn a_name_that_cannot_serve_is_refused_and_nothing_changes() {
+    let home = tempfile::tempdir().unwrap();
+    let kept = home.path().join("themes");
+    let mut library = Library::load(&kept);
+    imported(&mut library, home.path(), "Night");
+    imported(&mut library, home.path(), "Dawn");
+    let theme = library.theme("Night").unwrap();
+    for bad in ["", "   ", "a/b", "..", ".hidden", "a\\b", "x:y"] {
+        assert_eq!(
+            library.save("Night", bad, theme),
+            Err(ThemeError::BadName),
+            "{bad:?}"
+        );
+    }
+    let long = "x".repeat(200);
+    assert_eq!(
+        library.save("Night", &long, theme),
+        Err(ThemeError::BadName)
+    );
+    // A name another theme bears, shipped or not, is not taken over.
+    for taken in ["Dawn", "SGKterm Light"] {
+        assert_eq!(
+            library.save("Night", taken, theme),
+            Err(ThemeError::Taken(taken.to_owned()))
+        );
+    }
+    assert!(library.theme("Night").is_some());
+    assert_eq!(Library::load(&kept).themes().len(), builtin().len() + 2);
+    // A theme that is not there cannot be saved over.
+    assert_eq!(
+        library.save("Absent", "New", theme),
+        Err(ThemeError::NoSuchTheme)
+    );
+}
+
+#[test]
+fn colours_are_typed_as_hexadecimal() {
+    use sgkterm_core::themes::parse_hex;
+
+    assert_eq!(parse_hex("#102030"), Some(Rgb::hex(0x0010_2030)));
+    assert_eq!(parse_hex(" ABCDEF "), Some(Rgb::hex(0x00ab_cdef)));
+    assert_eq!(parse_hex("#fa0"), Some(Rgb::hex(0x00ff_aa00)));
+    for bad in ["", "#", "#12345", "#1234567", "#ggg", "red", "#12 34 56"] {
+        assert_eq!(parse_hex(bad), None, "{bad:?}");
+    }
+}
+
+#[test]
+fn a_colour_is_chosen_by_hue_saturation_and_value_and_comes_back_the_same() {
+    use sgkterm_core::themes::{hsv_to_rgb, rgb_to_hsv};
+
+    assert_eq!(hsv_to_rgb(0.0, 1.0, 1.0), Rgb::new(255, 0, 0));
+    assert_eq!(hsv_to_rgb(120.0, 1.0, 1.0), Rgb::new(0, 255, 0));
+    assert_eq!(hsv_to_rgb(240.0, 1.0, 1.0), Rgb::new(0, 0, 255));
+    assert_eq!(hsv_to_rgb(60.0, 0.0, 1.0), Rgb::new(255, 255, 255));
+    assert_eq!(hsv_to_rgb(300.0, 1.0, 0.0), Rgb::new(0, 0, 0));
+    assert_eq!(rgb_to_hsv(Rgb::new(0, 0, 255)), (240.0, 1.0, 1.0));
+    assert_eq!(rgb_to_hsv(Rgb::new(128, 128, 128)).1, 0.0);
+    // Every colour of a regular sampling comes back to itself.
+    for r in (0..=255).step_by(15) {
+        for g in (0..=255).step_by(15) {
+            for b in (0..=255).step_by(15) {
+                let colour = Rgb::new(r, g, b);
+                let (h, s, v) = rgb_to_hsv(colour);
+                assert_eq!(hsv_to_rgb(h, s, v), colour, "{colour:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_customised_shipped_theme_keeps_its_bar_and_gets_a_free_name() {
+    let home = tempfile::tempdir().unwrap();
+    let kept = home.path().join("themes");
+    let mut library = Library::load(&kept);
+    let theme = Theme::dark();
+    let name = library.free_theme_name("SGKterm Dark custom");
+    assert_eq!(name, "SGKterm Dark custom");
+    let saved = library.save("SGKterm Dark", &name, theme).unwrap();
+    // Unchanged, it is the shipped theme, the bar and all, and so it stays.
+    assert_eq!(library.theme(&saved), Some(theme));
+    assert_eq!(Library::load(&kept).theme(&saved), Some(theme));
+    assert_eq!(
+        library.free_theme_name("SGKterm Dark custom"),
+        "SGKterm Dark custom (2)"
+    );
+}
+
+#[test]
+fn the_opacity_of_a_theme_is_kept_in_its_file_and_absent_means_opaque() {
+    use sgkterm_core::themes::{parse_itermcolors, write_itermcolors};
+
+    let mut theme = Theme::dark();
+    assert_eq!(theme.opacity, 100);
+    // A file of iTerm says nothing of it: opaque.
+    assert_eq!(
+        parse_itermcolors(&write_itermcolors(&theme))
+            .unwrap()
+            .opacity,
+        100
+    );
+    theme.opacity = 65;
+    let written = write_itermcolors(&theme);
+    assert_eq!(parse_itermcolors(&written).unwrap(), theme);
+    // What a file says beyond the bounds is brought back to them.
+    let text = String::from_utf8(written).unwrap();
+    let too_much = text.replace("<real>0.65</real>", "<real>7</real>");
+    assert_eq!(parse_itermcolors(too_much.as_bytes()).unwrap().opacity, 100);
+    let too_little = text.replace("<real>0.65</real>", "<real>0.01</real>");
+    assert_eq!(
+        parse_itermcolors(too_little.as_bytes()).unwrap().opacity,
+        10
+    );
+}
+
+#[test]
+fn an_imported_theme_keeps_the_opacity_it_is_saved_with() {
+    let home = tempfile::tempdir().unwrap();
+    let kept = home.path().join("themes");
+    let mut library = Library::load(&kept);
+    let mut theme = Theme::dark();
+    theme.opacity = 40;
+    let saved = library.save("SGKterm Dark", "Glass", theme).unwrap();
+    assert_eq!(library.theme(&saved).map(|t| t.opacity), Some(40));
+    assert_eq!(
+        Library::load(&kept).theme(&saved).map(|t| t.opacity),
+        Some(40)
+    );
+}

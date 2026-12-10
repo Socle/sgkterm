@@ -55,6 +55,9 @@ pub(crate) fn notices_start(_told: extern "C" fn(u64, i32)) -> bool {
     false
 }
 
+/// Nothing to change: a held key repeats.
+pub fn repeat_held_keys() {}
+
 pub(crate) fn notice(_title: &str, _body: &str, _tag: u64) {}
 
 pub(crate) fn attention(application: &str, on: bool) {

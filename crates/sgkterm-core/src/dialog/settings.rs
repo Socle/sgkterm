@@ -7,6 +7,8 @@
 
 use std::path::PathBuf;
 
+use crate::inventory::OrganisationError;
+
 use super::{Dialog, Kind, Role, Table, Target, Toggle, forms::Key};
 use crate::{
     i18n::{Language, Text},
@@ -46,6 +48,7 @@ impl Dialog {
             .field(label(Text::NotifyField), false)
             .field(label(Text::AuthorityField), false)
             .field(label(Text::LockField), false)
+            .field(label(Text::AgentField), false)
             .buttons(
                 language,
                 &[
@@ -65,6 +68,8 @@ impl Dialog {
         let lock = settings.lock_after.map(|minutes| minutes.to_string());
         dialog.write_field(3, lock.as_deref().unwrap_or_default());
         dialog.fields[3].hint = Some(label(Text::LockHint));
+        dialog.write_field(4, settings.ssh_agent.as_deref().unwrap_or_default());
+        dialog.fields[4].hint = Some(label(Text::AgentHint));
 
         let mut languages = vec![label(Text::SystemLanguage)];
         languages.extend(LANGUAGES.map(|(_, name)| name.to_owned()));
@@ -114,6 +119,11 @@ impl Dialog {
                 .map_or_else(String::new, |field| field.input.text().trim().to_owned())
         };
         let (history, after, authority, lock) = (typed(0), typed(1), typed(2), typed(3));
+        let agent = typed(4);
+        if !crate::inventory::is_agent(&agent) {
+            self.error = Some(language.organisation_error(&OrganisationError::BadAgent(agent)));
+            return None;
+        }
         let after = match after.as_str() {
             "" => Some(None),
             text => text.parse().ok().filter(|&seconds| seconds > 0).map(Some),
@@ -153,6 +163,9 @@ impl Dialog {
             shell_marks: base.shell_marks,
             lock_after,
             highlight: base.highlight.clone(),
+            ssh_agent: Some(agent).filter(|agent| !agent.is_empty()),
+            // The list of fonts says it, not a field.
+            font: base.font.clone(),
         })
     }
 

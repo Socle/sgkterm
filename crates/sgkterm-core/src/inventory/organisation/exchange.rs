@@ -720,6 +720,7 @@ fn keep_risks(settings: &mut ServerSettings, mine: &ServerSettings) {
     settings.proxy.clone_from(&mine.proxy);
     settings.jumps.clone_from(&mine.jumps);
     settings.key_file.clone_from(&mine.key_file);
+    settings.agent.clone_from(&mine.agent);
     settings.forward_agent = mine.forward_agent;
     settings.delegation = mine.delegation;
     settings.fill_passwords = mine.fill_passwords;

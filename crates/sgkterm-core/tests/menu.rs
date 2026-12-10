@@ -65,6 +65,7 @@ fn offers_the_clipboard_then_the_panes_and_the_tabs() {
             Some((Command::CloseTab, true)),
             None,
             Some((Command::Themes, true)),
+            Some((Command::Fonts, true)),
             Some((Command::Shortcuts, true)),
         ]
     );

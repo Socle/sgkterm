@@ -9,6 +9,10 @@
   "ignorePresets": [
     ":pinDevDependencies"
   ],
+  "lockfileMaintenance": {
+    "description": "Cargo.lock is renewed each week: a release withdrawn since fails the dependency policy of every branch",
+    "enabled": true
+  },
   "minimumReleaseAge": "3 days",
   "osvVulnerabilityAlerts": true,
   "semanticCommits": "enabled",

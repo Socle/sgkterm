@@ -28,7 +28,9 @@ pub(super) mod exchange;
 
 /// The newest version of the file this one reads. A file stays in the oldest
 /// version that holds all it says.
-const VERSION: u32 = 13;
+const VERSION: u32 = 14;
+/// The first version with a choice of SSH agent.
+const WITH_AGENT: u32 = 14;
 /// The first version with named identities.
 const WITH_IDENTITIES: u32 = 13;
 /// The first version with variables for sessions.
@@ -299,6 +301,8 @@ pub enum OrganisationError {
     BadJump(String),
     /// A key file is a path.
     BadKeyFile,
+    /// This agent is neither `none` nor the absolute path of a socket.
+    BadAgent(String),
     /// An opening script is lines of text, without control characters.
     BadScript,
     /// Variables are written `NAME=value`, separated by semicolons.
@@ -896,6 +900,9 @@ impl Organisation {
                 .chain(self.notes.values().map(|note| &note.settings))
         };
         let several_commands = |script: &String| script.contains('\n');
+        if settings().any(|settings| settings.agent.is_some()) {
+            return WITH_AGENT;
+        }
         if !self.identities.is_empty()
             || self.identity_top != 0
             || self

@@ -319,6 +319,11 @@ impl Diagnosis {
                     server(&mut masking, name);
                     account(&mut masking, user);
                 }
+                // The path of a socket may name the account of the computer.
+                Told::Step(Step::Agent {
+                    socket: Some(socket),
+                    ..
+                }) => masking.add_file(&socket.display().to_string()),
                 // The name of a key file may tell what it opens.
                 Told::Step(Step::Key {
                     place: KeyPlace::File(file),

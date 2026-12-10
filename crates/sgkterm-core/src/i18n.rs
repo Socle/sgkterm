@@ -850,6 +850,14 @@ texts! {
     LockField => ("Lock the vault after (minutes)", "Verrouiller le coffre après (minutes)", "Bloquear la caja fuerte tras (minutos)"),
     /// What that field needs.
     LockHint => ("Empty: never by itself (it still locks before the computer sleeps).", "Vide : jamais de lui-même (il se verrouille quand même avant la veille).", "Vacío: nunca por sí mismo (se bloquea igualmente antes de suspender)."),
+    /// The SSH agent of the application.
+    AgentField => ("SSH agent (socket)", "Agent SSH (socket)", "Agente SSH (socket)"),
+    /// What the SSH agent field takes.
+    AgentHint => (
+        "Absolute path, ~/ then a path, or none. Empty: the agent the application inherited (SSH_AUTH_SOCK).",
+        "Chemin absolu, ~/ puis un chemin, ou none. Vide : l’agent hérité par l’application (SSH_AUTH_SOCK).",
+        "Ruta absoluta, ~/ y una ruta, o none. Vacío: el agente heredado por la aplicación (SSH_AUTH_SOCK)."
+    ),
     /// The authority of the Kerberos realm.
     AuthorityField => ("Kerberos realm authority (file)", "Autorité du royaume Kerberos (fichier)", "Autoridad del reino Kerberos (archivo)"),
     /// The language of the interface.
@@ -868,6 +876,47 @@ texts! {
     NotANumber => ("Write a whole number.", "Écrivez un nombre entier.", "Escriba un número entero."),
     /// The button to the highlighted words.
     HighlightedWords => ("Highlighted words…", "Mots surlignés…", "Palabras resaltadas…"),
+    /// The command that chooses the font of the terminals.
+    Fonts => ("Fonts…", "Fontes…", "Fuentes…"),
+    /// The placeholder of the search among fonts.
+    FontsSearch => ("Search a font…", "Chercher une fonte…", "Buscar una fuente…"),
+    /// The title of the choice of the font.
+    FontsTitle => ("Terminal font", "Fonte du terminal", "Fuente del terminal"),
+    /// How the list of fonts is narrowed down.
+    FontsSearchHint => (
+        "Only fonts whose letters all have the same width are listed, as a terminal needs.",
+        "Seules les fontes dont toutes les lettres ont la même largeur sont listées, comme un terminal l'exige.",
+        "Solo se listan las fuentes cuyas letras tienen todas el mismo ancho, como exige un terminal."
+    ),
+    /// The box that lists every font, not only those a terminal suits.
+    FontsShowAll => ("Show all fonts", "Afficher toutes les fontes", "Mostrar todas las fuentes"),
+    /// What to expect of a font whose letters differ in width.
+    FontsAllWarning => (
+        "A font whose letters differ in width misaligns the columns of a terminal and its cursor.",
+        "Une fonte dont les lettres ont des largeurs différentes décale les colonnes d'un terminal et son curseur.",
+        "Una fuente cuyas letras tienen anchos distintos desalinea las columnas de un terminal y su cursor."
+    ),
+    /// Said of a font whose letters differ in width.
+    FontNotFixed => ("not fixed-width", "chasse variable", "ancho variable"),
+    /// Said when a form is left by a click beside it while it holds changes.
+    UnsavedChanges => (
+        "Unsaved changes. Click outside again to discard them, or save them first.",
+        "Modifications non enregistrées. Cliquez à nouveau à l'extérieur pour les abandonner, ou enregistrez-les d'abord.",
+        "Cambios sin guardar. Haga clic de nuevo fuera para descartarlos, o guárdelos antes."
+    ),
+    /// The button that makes the identity selected the default one of the server
+    /// or of the folder the list was opened from.
+    UseAsDefault => ("Use by default", "Utiliser par défaut", "Usar por defecto"),
+    /// No font holds what was typed.
+    FontsNone => ("No font matches.", "Aucune fonte ne correspond.", "Ninguna fuente coincide."),
+    /// Said of the font shipped with the application.
+    FontShipped => ("shipped", "fournie", "incluida"),
+    /// A line of text to judge a font by: letters easily mistaken, brackets, an arrow.
+    FontSample => (
+        "The quick brown fox 0O 1lI {}[]() -> != été",
+        "Portez ce vieux whisky 0O 1lI {}[]() -> != été",
+        "El veloz zorro 0O 1lI {}[]() -> != été"
+    ),
     /// The window of the highlighted words.
     HighlightsTitle => ("Highlighted words", "Mots surlignés", "Palabras resaltadas"),
     /// What highlighting does.
@@ -916,6 +965,8 @@ texts! {
     EditServer => ("Edit server", "Modifier le serveur", "Editar servidor"),
     /// Changes a server.
     EditButton => ("Edit", "Modifier", "Editar"),
+    /// Makes a new server from the chosen one.
+    CopyServerButton => ("Duplicate", "Dupliquer", "Duplicar"),
     /// Puts servers elsewhere.
     MoveButton => ("Move", "Déplacer", "Mover"),
     /// Removes servers.
@@ -955,6 +1006,14 @@ texts! {
     /// Left to the folders above.
     Inherited => ("Inherited", "Hérité", "Heredado"),
     /// Label of the setting lending the SSH agent to a server.
+    AgentDetail => ("SSH agent", "Agent SSH", "Agente SSH"),
+    /// Asks for the SSH agent of a server or folder.
+    AgentLabel => (
+        "SSH agent (socket path, ~/…, or \"none\")",
+        "Agent SSH (chemin du socket, ~/…, ou « none »)",
+        "Agente SSH (ruta del socket, ~/…, o \"none\")"
+    ),
+    /// Lends the agent.
     AgentForwardingLabel => ("Agent forwarding", "Transfert d’agent", "Reenvío del agente"),
     /// What marking a server sensitive does.
     SensitiveNote => (
@@ -1419,6 +1478,64 @@ texts! {
         "A workspace of the same name is replaced.",
         "Un espace de travail de même nom est remplacé.",
         "Se sustituye un espacio de trabajo del mismo nombre."
+    ),
+    /// Changes the chosen imported theme.
+    EditTheme => ("Edit…", "Modifier…", "Editar…"),
+    /// Changes a copy of the chosen shipped theme.
+    CustomiseTheme => ("Customise…", "Personnaliser…", "Personalizar…"),
+    /// Title of the form of an imported theme.
+    EditThemeTitle => ("Edit theme", "Modifier le thème", "Editar tema"),
+    /// Title of the form of a copy of a shipped theme.
+    CustomiseThemeTitle => ("Customise theme", "Personnaliser le thème", "Personalizar tema"),
+    /// Says what customising a shipped theme does.
+    ShippedThemeStays => (
+        "A shipped theme stays as it is: this makes a new one, under the name below.",
+        "Un thème fourni reste tel quel : ceci en crée un nouveau, sous le nom ci-dessous.",
+        "Un tema incluido no cambia: esto crea uno nuevo, con el nombre de abajo."
+    ),
+    /// Labels the text of a theme.
+    ForegroundColour => ("Text", "Texte", "Texto"),
+    /// Labels the background of a theme.
+    BackgroundColour => ("Background", "Fond", "Fondo"),
+    /// Labels the cursor of a theme.
+    CursorColour => ("Cursor", "Curseur", "Cursor"),
+    /// Labels the selection of a theme.
+    SelectionColour => ("Selection", "Sélection", "Selección"),
+    /// Says what the colour of the text is for.
+    ForegroundHint => (
+        "Everything printed without a colour of its own: most of what you read.",
+        "Tout ce qui s'affiche sans couleur propre : l'essentiel de ce que vous lisez.",
+        "Todo lo que se muestra sin color propio: casi todo lo que lee."
+    ),
+    /// Says what the colour of the background is for.
+    BackgroundHint => (
+        "The background of the terminal.",
+        "Le fond du terminal.",
+        "El fondo del terminal."
+    ),
+    /// Says what the colour of the cursor is for.
+    CursorHint => (
+        "The block or bar where you type.",
+        "Le bloc ou la barre où vous tapez.",
+        "El bloque o la barra donde escribe."
+    ),
+    /// Names the opacity of a theme.
+    OpacityField => (
+        "Opacity (%)",
+        "Opacité (%)",
+        "Opacidad (%)"
+    ),
+    /// Says what the opacity of a theme does.
+    OpacityHint => (
+        "100 is opaque. Less lets what is behind the window show through the background of the terminals (10 to 100).",
+        "100 est opaque. Moins laisse voir ce qui est derrière la fenêtre à travers le fond des terminaux (10 à 100).",
+        "100 es opaco. Menos deja ver lo que hay detrás de la ventana a través del fondo de los terminales (10 a 100)."
+    ),
+    /// Says what the colour of the selection is for.
+    SelectionHint => (
+        "The background of the text you select with the mouse.",
+        "Le fond du texte sélectionné à la souris.",
+        "El fondo del texto seleccionado con el ratón."
     ),
     /// Starts or stops synchronized input.
     ToggleSync => (
@@ -2224,6 +2341,18 @@ texts! {
         "Mémoriser le mot de passe dans le coffre",
         "Guardar la contraseña en el cofre"
     ),
+    /// Under the password: the vault holds it already.
+    PasswordKept => (
+        "Kept in the vault for the account above. Empty: the kept one is used.",
+        "Gardé dans le coffre pour le compte ci-dessus. Vide : celui qui est gardé sert.",
+        "Se guarda en el cofre para la cuenta de arriba. Vacío: se usa la guardada."
+    ),
+    /// Under the password: the vault must be opened to read it.
+    PasswordInLockedVault => (
+        "The vault is locked: it will ask to open to use the kept password.",
+        "Le coffre est verrouillé : il demandera à s'ouvrir pour utiliser le mot de passe gardé.",
+        "El cofre está bloqueado: pedirá abrirse para usar la contraseña guardada."
+    ),
     /// A ticket is being asked for.
     AskingRealm => (
         "Asking the realm…",
@@ -2826,6 +2955,41 @@ impl Language {
                     "not a theme file",
                     "ce n’est pas un fichier de thème",
                     "no es un archivo de tema",
+                )
+                .to_owned(),
+            ThemeError::BadName => self
+                .choose(
+                    "this name cannot be used",
+                    "ce nom ne peut pas servir",
+                    "este nombre no puede usarse",
+                )
+                .to_owned(),
+            ThemeError::Taken(name) => {
+                let name = printable(name);
+                self.choose(
+                    format!("a theme is already called “{name}”"),
+                    format!("un thème s’appelle déjà « {name} »"),
+                    format!("ya hay un tema llamado «{name}»"),
+                )
+            }
+            ThemeError::BadOpacity => self.choose(
+                "The opacity is a number from 10 to 100".to_owned(),
+                "L’opacité est un nombre de 10 à 100".to_owned(),
+                "La opacidad es un número de 10 a 100".to_owned(),
+            ),
+            ThemeError::BadColour(colour) => {
+                let colour = printable(colour);
+                self.choose(
+                    format!("“{colour}” is not a colour such as #1a2b3c"),
+                    format!("« {colour} » n’est pas une couleur comme #1a2b3c"),
+                    format!("«{colour}» no es un color como #1a2b3c"),
+                )
+            }
+            ThemeError::NoSuchTheme => self
+                .choose(
+                    "this theme is gone",
+                    "ce thème n’existe plus",
+                    "este tema ya no existe",
                 )
                 .to_owned(),
             ThemeError::Missing(colour) => {
@@ -4355,6 +4519,35 @@ impl Language {
                     format!("Probando: {method}."),
                 )
             }
+            Step::Agent { socket: None, .. } => self
+                .choose(
+                    "No SSH agent is asked.",
+                    "Aucun agent SSH n’est interrogé.",
+                    "No se consulta ningún agente SSH.",
+                )
+                .to_owned(),
+            Step::Agent {
+                socket: Some(socket),
+                keys,
+            } => {
+                let socket = printable(&socket.display().to_string());
+                match keys {
+                    Some(count) => self.choose(
+                        format!("SSH agent {socket}: {count} key(s)."),
+                        format!("Agent SSH {socket} : {count} clé(s)."),
+                        format!("Agente SSH {socket}: {count} clave(s)."),
+                    ),
+                    None => self.choose(
+                        format!("SSH agent {socket}: no answer; the key files are used."),
+                        format!(
+                            "Agent SSH {socket} : pas de réponse ; les fichiers de clés servent."
+                        ),
+                        format!(
+                            "Agente SSH {socket}: sin respuesta; se usan los archivos de clave."
+                        ),
+                    ),
+                }
+            }
             Step::Key {
                 algorithm,
                 fingerprint,
@@ -4554,6 +4747,90 @@ impl Language {
         }
     }
 
+    /// What a colour of the palette is used for, as programs ask for it by its
+    /// number.
+    pub fn palette_use(self, index: usize) -> String {
+        const USES: [(&str, &str, &str); 8] = [
+            (
+                "dim text, the background of some bars",
+                "texte discret, fond de certaines barres",
+                "texto tenue, fondo de algunas barras",
+            ),
+            (
+                "errors, removed lines",
+                "erreurs, lignes supprimées",
+                "errores, líneas eliminadas",
+            ),
+            (
+                "success, added lines",
+                "succès, lignes ajoutées",
+                "éxito, líneas añadidas",
+            ),
+            (
+                "warnings, changes",
+                "avertissements, modifications",
+                "avisos, cambios",
+            ),
+            (
+                "folders, links, commands",
+                "dossiers, liens, commandes",
+                "carpetas, enlaces, comandos",
+            ),
+            (
+                "special files, highlights",
+                "fichiers spéciaux, mises en avant",
+                "archivos especiales, resaltados",
+            ),
+            (
+                "symbolic links, information",
+                "liens symboliques, informations",
+                "enlaces simbólicos, información",
+            ),
+            ("ordinary text", "texte ordinaire", "texto ordinario"),
+        ];
+        let (english, french, spanish) = USES[index % 8];
+        let used = self.choose(english, french, spanish);
+        if index < 8 {
+            let prefix = self.choose("Used for", "Sert à", "Sirve para");
+            format!("{prefix} {used}.")
+        } else {
+            let prefix = self.choose(
+                "The brighter variant, for the same uses:",
+                "La variante vive, pour les mêmes usages :",
+                "La variante viva, para los mismos usos:",
+            );
+            format!("{prefix} {used}.")
+        }
+    }
+
+    /// The name proposed for the copy of a shipped theme that is customised.
+    pub fn customised(self, name: &str) -> String {
+        let suffix = self.choose("custom", "personnalisé", "personalizado");
+        format!("{name} {suffix}")
+    }
+
+    /// Labels a colour of the palette of a theme.
+    pub fn palette_colour(self, index: usize) -> String {
+        const NAMES: [(&str, &str, &str); 8] = [
+            ("black", "noir", "negro"),
+            ("red", "rouge", "rojo"),
+            ("green", "vert", "verde"),
+            ("yellow", "jaune", "amarillo"),
+            ("blue", "bleu", "azul"),
+            ("magenta", "magenta", "magenta"),
+            ("cyan", "cyan", "cian"),
+            ("white", "blanc", "blanco"),
+        ];
+        let (english, french, spanish) = NAMES[index % 8];
+        let name = self.choose(english, french, spanish);
+        let bright = self.choose("bright", "clair", "brillante");
+        if index < 8 {
+            format!("{index} · {name}")
+        } else {
+            format!("{index} · {name} ({bright})")
+        }
+    }
+
     /// The name of an alert colour, or of having none.
     pub fn colour(self, colour: Option<AlertColour>) -> &'static str {
         match colour {
@@ -4585,6 +4862,31 @@ impl Language {
             format!("L’identité par défaut « {name} » n’existe plus ou est à usage unique : les réglages habituels s’appliquent."),
             format!("La identidad por defecto «{name}» ya no existe o es de un solo uso: se aplican los ajustes habituales."),
         )
+    }
+
+    /// The name of the copy of a server.
+    pub fn copy_of(self, name: &str) -> String {
+        let suffix = self.choose("copy", "copie", "copia");
+        format!("{name} {suffix}")
+    }
+
+    /// Warns that the identities of a server are not in its copy.
+    pub fn identities_not_copied(self, names: &[String]) -> String {
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        let listed = self.listed(&names);
+        if names.len() == 1 {
+            self.choose(
+                format!("The identity {listed} of this server is not duplicated."),
+                format!("L'identité {listed} de ce serveur n'est pas dupliquée."),
+                format!("La identidad {listed} de este servidor no se duplica."),
+            )
+        } else {
+            self.choose(
+                format!("The identities of this server ({listed}) are not duplicated."),
+                format!("Les identités de ce serveur ({listed}) ne sont pas dupliquées."),
+                format!("Las identidades de este servidor ({listed}) no se duplican."),
+            )
+        }
     }
 
     /// Says that the SSH configuration places a server.
@@ -5093,6 +5395,12 @@ impl Language {
                 "This jump host cannot be read",
                 "Rebond illisible",
                 "No se puede leer este salto",
+            ),
+            OrganisationError::BadAgent(agent) => quoted(
+                agent,
+                "An agent is the absolute path of a socket, ~/ then a path, or none",
+                "Un agent est le chemin absolu d’un socket, ~/ puis un chemin, ou none",
+                "Un agente es la ruta absoluta de un socket, ~/ y una ruta, o none",
             ),
             OrganisationError::BadKeyFile => said(
                 "The key file is not a path.",

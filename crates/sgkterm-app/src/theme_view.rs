@@ -27,6 +27,9 @@ use crate::{
 pub enum ThemeEvent {
     /// The user is done.
     Closed,
+    /// The user wants to change the theme of this name, or to make a new one
+    /// from it when it is shipped.
+    Edit(String),
 }
 
 /// The choice of themes on screen.
@@ -103,6 +106,18 @@ impl ThemeView {
         cx.global_mut::<Themes>().preview = None;
         cx.refresh_windows();
         cx.emit(ThemeEvent::Closed);
+    }
+
+    /// Leaves for the form of the highlighted theme.
+    fn edit(&mut self, cx: &mut Context<Self>) {
+        let themes = cx.global_mut::<Themes>();
+        let rank = self.picker.selected(&themes.library);
+        let Some(name) = themes.library.themes().get(rank).map(|e| e.name.clone()) else {
+            return;
+        };
+        themes.preview = None;
+        cx.refresh_windows();
+        cx.emit(ThemeEvent::Edit(name));
     }
 
     fn apply(&mut self, cx: &mut Context<Self>) {
@@ -196,6 +211,7 @@ impl ThemeView {
             "left" => self.change(|picker, _| picker.switch(Slot::Light), cx),
             "right" => self.change(|picker, _| picker.switch(Slot::Dark), cx),
             "enter" => self.apply(cx),
+            "e" if event.keystroke.modifiers.platform => self.edit(cx),
             "backspace" | "delete" => self.remove(cx),
             "escape" if self.picker.removal_armed() => {
                 self.picker.withdraw_removal();
@@ -247,6 +263,11 @@ impl Render for ThemeView {
         let selected = self.picker.selected(&themes.library);
         let entries = themes.library.themes().to_vec();
         let removable = self.picker.removable(&themes.library);
+        let editing = if removable {
+            Text::EditTheme
+        } else {
+            Text::CustomiseTheme
+        };
         let armed = self.picker.removal_armed();
 
         let follows = self.picker.follows();
@@ -364,6 +385,10 @@ impl Render for ThemeView {
                         button("import", Text::ImportThemes)
                             .on_click(cx.listener(|view, _, window, cx| view.import(window, cx))),
                     )
+                    .child(
+                        button("edit", editing)
+                            .on_click(cx.listener(|view, _, _, cx| view.edit(cx))),
+                    )
                     .children(removal),
             )
             .child(
@@ -381,6 +406,8 @@ impl Render for ThemeView {
             );
 
         let card = div()
+            // A click on the card is not one beside it.
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .flex()
             .flex_col()
             .gap_3()
@@ -436,7 +463,14 @@ impl Render for ThemeView {
             .track_focus(&self.focus)
             .key_context("Themes")
             .occlude()
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            // A click beside the card leaves the list, as Cancel does.
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|view, _, _, cx| {
+                    cx.stop_propagation();
+                    view.close(cx);
+                }),
+            )
             .on_scroll(|_, _, cx| cx.stop_propagation())
             .on_key_down(cx.listener(Self::key_down))
             .child(card)

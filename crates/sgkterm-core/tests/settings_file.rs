@@ -31,6 +31,8 @@ fn what_was_chosen_is_read_back() {
         shell_marks: false,
         lock_after: Some(30),
         highlight: vec![pattern("error", Colour::Red), pattern("ok", Colour::Green)],
+        ssh_agent: Some("/run/agent.sock".into()),
+        font: Some("Fira Code".into()),
     };
     let text = settings.rewritten("").unwrap();
     assert_eq!(Settings::parse(&text).unwrap(), settings);
@@ -83,6 +85,29 @@ fn a_file_that_cannot_be_applied_is_not_written_over() {
     fs::write(&file, "unknown = 1\n").unwrap();
     assert!(Settings::default().save(&file).is_err());
     assert_eq!(fs::read_to_string(&file).unwrap(), "unknown = 1\n");
+}
+
+#[test]
+fn an_agent_that_is_not_a_socket_is_refused_and_not_written() {
+    for bad in ["relative.sock", "~other/x", "/run/a\nb"] {
+        let text = format!("ssh_agent = {bad:?}\n");
+        assert!(Settings::parse(&text).is_err(), "{bad:?} was read");
+        let settings = Settings {
+            ssh_agent: Some(bad.to_owned()),
+            ..Settings::default()
+        };
+        assert!(settings.rewritten("").is_err(), "{bad:?} was written");
+    }
+    for good in ["/run/agent.sock", "~/agent.sock", "none"] {
+        let settings = Settings::parse(&format!("ssh_agent = {good:?}\n")).unwrap();
+        assert_eq!(settings.ssh_agent.as_deref(), Some(good));
+    }
+    // Empty takes the setting out of the file.
+    let settings = Settings::default();
+    let text = settings
+        .rewritten("ssh_agent = \"/run/agent.sock\"\n")
+        .unwrap();
+    assert!(!text.contains("ssh_agent"), "{text}");
 }
 
 #[test]
@@ -187,4 +212,33 @@ fn never_locking_is_written_as_zero_and_read_back() {
     assert_eq!(Settings::parse(&back).unwrap().lock_after, Some(15));
     // Left alone, a file is not touched.
     assert_eq!(Settings::default().rewritten("").unwrap(), "");
+}
+
+#[test]
+fn the_font_of_the_terminals_is_a_name_read_and_written_with_care() {
+    assert_eq!(Settings::default().font, None);
+    let settings = Settings::parse("font = \"Fira Code\"\n").unwrap();
+    assert_eq!(settings.font.as_deref(), Some("Fira Code"));
+    // A name that is none is refused, in the file and on its way to it.
+    for bad in ["", "   ", "a\nb", &"x".repeat(101)] {
+        let text = format!("font = {bad:?}\n");
+        assert!(Settings::parse(&text).is_err(), "{bad:?} was read");
+        let settings = Settings {
+            font: Some(bad.to_owned()),
+            ..Settings::default()
+        };
+        assert!(settings.rewritten("").is_err(), "{bad:?} was written");
+    }
+    // Written beside what the user wrote, and taken out when none is chosen.
+    let settings = Settings {
+        font: Some("Menlo".to_owned()),
+        ..Settings::default()
+    };
+    let text = settings.rewritten("# mine\nhistory_lines = 10\n").unwrap();
+    assert!(
+        text.contains("# mine") && text.contains("font = \"Menlo\""),
+        "{text}"
+    );
+    let back = Settings::default().rewritten(&text).unwrap();
+    assert!(!back.contains("font"), "{back}");
 }

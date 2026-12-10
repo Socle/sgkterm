@@ -7,13 +7,13 @@
 
 use crate::file_window;
 use std::collections::HashMap;
-use std::io;
+use std::{cell::Cell, io, rc::Rc};
 
 use gpui::{
-    AnyElement, App, ClipboardItem, Context, ElementInputHandler, EventEmitter, FocusHandle,
-    Focusable, KeyDownEvent, Keystroke, MouseButton, MouseDownEvent, PathPromptOptions,
-    ScrollHandle, SharedString, Subscription, Window, anchored, canvas, deferred, div, prelude::*,
-    px, rgba,
+    AnyElement, App, Bounds, ClipboardItem, Context, ElementInputHandler, EventEmitter,
+    FocusHandle, Focusable, KeyDownEvent, Keystroke, MouseButton, MouseDownEvent, MouseMoveEvent,
+    PathPromptOptions, Pixels, Point, ScrollHandle, SharedString, Subscription, Window, anchored,
+    canvas, deferred, div, prelude::*, px, rgba,
 };
 use sgkterm_core::{
     dialog::{Choice, Dialog, Role, RowList, TagOrigin, Target, TextField},
@@ -22,7 +22,8 @@ use sgkterm_core::{
     recent,
     ssh::printable,
     text_area::{Movement, TextArea},
-    theme::tag_colour,
+    theme::{Rgb, Theme, tag_colour},
+    themes::{hsv_to_rgb, parse_hex, rgb_to_hsv},
     vault::SecretId,
 };
 use sgkterm_macos::SecureInput;
@@ -110,6 +111,32 @@ pub struct DialogView {
     secure: Option<SecureInput>,
     /// What tells that the keyboard went elsewhere.
     watching: Vec<Subscription>,
+    /// The colours of the form of a theme as last read, for the sample.
+    sampled: Option<Theme>,
+    /// What the dialog held when it was shown, to tell whether it was changed.
+    shown: String,
+    /// Whether a click beside the form has been warned about: the next one
+    /// discards what was typed.
+    warned: bool,
+    /// The hue, saturation and value being chosen, and for which field: a grey
+    /// keeps the hue it had.
+    hsv: Option<(usize, (f64, f64, f64))>,
+    /// What the pointer is moving, between pressing and releasing.
+    picking: Option<Picked>,
+    /// Where the square and the slider of the picker were last drawn.
+    square: Rc<Cell<Bounds<Pixels>>>,
+    slider: Rc<Cell<Bounds<Pixels>>>,
+}
+
+/// What the pointer moves in the picker of a colour.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Picked {
+    /// The square of saturation and value.
+    Square,
+    /// The slider of hue.
+    Slider,
+    /// The slider of opacity.
+    Opacity,
 }
 
 impl EventEmitter<DialogEvent> for DialogView {}
@@ -126,6 +153,8 @@ impl DialogView {
         Self {
             // Asked now: where the keyboard goes next says nothing of it.
             main: dialog.main_role(),
+            shown: dialog.state(),
+            warned: false,
             dialog,
             focus: cx.focus_handle(),
             composing: String::new(),
@@ -138,7 +167,99 @@ impl DialogView {
             area_scroll: ScrollHandle::new(),
             secure: None,
             watching: Vec::new(),
+            sampled: None,
+            hsv: None,
+            picking: None,
+            square: Rc::default(),
+            slider: Rc::default(),
         }
+    }
+
+    /// A click beside the dialog: it closes a form that was not changed. One that
+    /// was is warned about first, then closed by the next click.
+    fn outside_click(&mut self, cx: &mut Context<Self>) {
+        if !self.dialog.can_be_dismissed() {
+            return;
+        }
+        if self.dialog.state() == self.shown || self.warned {
+            self.choose(Role::Cancel, cx);
+            return;
+        }
+        self.warned = true;
+        let language = cx.global::<Preferences>().language;
+        let said = language.text(Text::UnsavedChanges).to_owned();
+        self.dialog.notice = Some(match self.dialog.notice.take() {
+            Some(before) => format!("{said} {before}"),
+            None => said,
+        });
+        cx.notify();
+    }
+
+    /// The hue, saturation and value of the colour of a field: those chosen when
+    /// they still give that colour, else those the colour has, a grey keeping
+    /// the hue it had.
+    fn hsv_of(&self, rank: usize, colour: Rgb) -> (f64, f64, f64) {
+        let held = self
+            .hsv
+            .filter(|(held, _)| *held == rank)
+            .map(|(_, hsv)| hsv);
+        if let Some(hsv) = held
+            && hsv_to_rgb(hsv.0, hsv.1, hsv.2) == colour
+        {
+            return hsv;
+        }
+        let (hue, saturation, value) = rgb_to_hsv(colour);
+        match held {
+            Some((kept, ..)) if saturation == 0.0 || value == 0.0 => (kept, saturation, value),
+            _ => (hue, saturation, value),
+        }
+    }
+
+    /// Moves what the pointer holds in the picker of the colour that has the
+    /// keyboard, and writes the colour in its field.
+    fn pick(&mut self, picked: Picked, position: Point<Pixels>, cx: &mut Context<Self>) {
+        let Target::Field(rank) = self.dialog.target() else {
+            return;
+        };
+        if picked == Picked::Opacity {
+            let bounds = self.slider.get();
+            let along = f64::from((position.x - bounds.origin.x) / bounds.size.width);
+            let least = f64::from(sgkterm_core::theme::LEAST_OPACITY);
+            // Rounding to a percent is the intent.
+            let opacity = (least + along.clamp(0.0, 1.0) * (100.0 - least)).round() as u8;
+            if let Some(field) = self.dialog.fields.get_mut(rank) {
+                field.input.preset(&opacity.to_string());
+            }
+            cx.notify();
+            return;
+        }
+        let Some(field) = self.dialog.fields.get(rank).filter(|f| f.swatch) else {
+            return;
+        };
+        let current = parse_hex(field.input.text()).unwrap_or_default();
+        let (mut hue, mut saturation, mut value) = self.hsv_of(rank, current);
+        let along = |bounds: Bounds<Pixels>| {
+            let x = (position.x - bounds.origin.x) / bounds.size.width;
+            let y = (position.y - bounds.origin.y) / bounds.size.height;
+            (f64::from(x).clamp(0.0, 1.0), f64::from(y).clamp(0.0, 1.0))
+        };
+        match picked {
+            Picked::Square => {
+                let (x, y) = along(self.square.get());
+                (saturation, value) = (x, 1.0 - y);
+            }
+            Picked::Slider => hue = along(self.slider.get()).0 * 359.999,
+            Picked::Opacity => {}
+        }
+        let colour = hsv_to_rgb(hue, saturation, value);
+        self.hsv = Some((rank, (hue, saturation, value)));
+        if let Some(field) = self.dialog.fields.get_mut(rank) {
+            field.input.preset(&format!(
+                "#{:02x}{:02x}{:02x}",
+                colour.r, colour.g, colour.b
+            ));
+        }
+        cx.notify();
     }
 
     /// Keeps other programs from reading the keyboard while, and only while, a
@@ -1213,6 +1334,7 @@ impl Render for DialogView {
         let ring = appearance::colour(theme.focus_ring());
         let border = appearance::colour(theme.border());
         let danger = appearance::colour(theme.ansi[1]);
+        let warning = appearance::colour(theme.ansi[3]);
         let selection = appearance::colour(theme.selection);
         let focused = self.focus.is_focused(window);
         let target = self.dialog.target();
@@ -1252,7 +1374,10 @@ impl Render for DialogView {
                     .or_else(|| {
                         let held = self.dialog.kept_here();
                         let kept = field.input.masked
-                            && held.is_some_and(|id| !self.dialog.will_erase(&id));
+                            && (held.is_some_and(|id| !self.dialog.will_erase(&id))
+                                || self.dialog.ticket_keeps_password()
+                                    && rank == 1
+                                    && !self.dialog.ticket_forgets());
                         kept.then(|| language.text(Text::KeptPlaceholder).into())
                     }),
                 cursor,
@@ -1342,6 +1467,260 @@ impl Render for DialogView {
                     .gap_2()
                     .child(div().flex_1().min_w_0().child(line))
                     .children(erase)
+                    .into_any_element()
+            } else {
+                line
+            };
+            // The password of a ticket, kept: it can be erased from its line.
+            let line = if rank == 1 && self.dialog.ticket_keeps_password() {
+                let label = if self.dialog.ticket_forgets() {
+                    Text::KeepAfterAll
+                } else {
+                    Text::ForgetKept
+                };
+                let erase = ui::button(
+                    "erase-ticket-password",
+                    SharedString::from(language.text(label)),
+                    Look::Plain,
+                    false,
+                    theme,
+                )
+                .on_click(cx.listener(|view, _, window, cx| {
+                    view.dialog.toggle_ticket_forget();
+                    cx.notify();
+                    window.focus(&view.focus, cx);
+                }));
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(div().flex_1().min_w_0().child(line))
+                    .child(erase)
+                    .into_any_element()
+            } else {
+                line
+            };
+            // The opacity: a number, and a slider under it while it has the keyboard.
+            let line = if self.dialog.is_opacity_field(rank) && active {
+                let least = f32::from(sgkterm_core::theme::LEAST_OPACITY);
+                let typed: f32 = field
+                    .input
+                    .text()
+                    .trim()
+                    .trim_end_matches('%')
+                    .trim()
+                    .parse()
+                    .unwrap_or(100.0);
+                let at = ((typed - least) / (100.0 - least)).clamp(0.0, 1.0);
+                let cell = self.slider.clone();
+                let track = div()
+                    .id("opacity-slider")
+                    .relative()
+                    .w_full()
+                    .h(px(14.0))
+                    .rounded_md()
+                    .overflow_hidden()
+                    .child(stripes(px(7.0)))
+                    .child(div().absolute().size_full().bg(gpui::linear_gradient(
+                        90.0,
+                        gpui::linear_color_stop(gpui::hsla(0.0, 0.0, 0.0, 0.0), 0.0),
+                        gpui::linear_color_stop(gpui::hsla(0.0, 0.0, 0.0, 1.0), 1.0),
+                    )))
+                    .child(
+                        canvas(move |bounds, _, _| cell.set(bounds), |_, (), _, _| {})
+                            .absolute()
+                            .size_full(),
+                    )
+                    .child(
+                        div()
+                            .absolute()
+                            .left(gpui::relative(at))
+                            .ml(px(-2.0))
+                            .w(px(4.0))
+                            .h_full()
+                            .border_1()
+                            .border_color(gpui::hsla(0.0, 0.0, 0.0, 1.0))
+                            .bg(gpui::hsla(0.0, 0.0, 1.0, 1.0)),
+                    )
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|view, event: &MouseDownEvent, _, cx| {
+                            view.picking = Some(Picked::Opacity);
+                            view.pick(Picked::Opacity, event.position, cx);
+                        }),
+                    );
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .child(line)
+                    .child(track)
+                    .into_any_element()
+            // A colour: shown beside its name, and chosen from a palette.
+            } else if field.swatch {
+                let shown = sgkterm_core::themes::parse_hex(field.input.text());
+                // The palette stands under the colour that has the keyboard.
+                let open = active;
+                let swatch = div()
+                    .id(("swatch", rank))
+                    .flex_none()
+                    .size(px(28.0))
+                    .rounded_md()
+                    .border_1()
+                    .border_color(if open { ring } else { chrome })
+                    .map(|swatch| match shown {
+                        Some(colour) => swatch.bg(appearance::colour(colour)),
+                        // What is typed is none: crossed out.
+                        None => swatch.child(div().m_auto().text_color(danger).child("×")),
+                    })
+                    .on_click(cx.listener(move |view, _, window, cx| {
+                        view.dialog.focus(Target::Field(rank));
+                        window.focus(&view.focus, cx);
+                        cx.notify();
+                    }));
+                let both = div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(div().flex_1().min_w_0().child(line))
+                    .child(swatch);
+                let picker = open.then(|| {
+                    let colour = shown.unwrap_or_default();
+                    let (hue, saturation, value) = self.hsv_of(rank, colour);
+                    let pure = appearance::colour(hsv_to_rgb(hue, 1.0, 1.0));
+                    let white = gpui::hsla(0.0, 0.0, 1.0, 1.0);
+                    let clear = gpui::hsla(0.0, 0.0, 0.0, 0.0);
+                    let black = gpui::hsla(0.0, 0.0, 0.0, 1.0);
+                    let square = self.square.clone();
+                    let slider = self.slider.clone();
+                    let measure = |cell: Rc<Cell<Bounds<Pixels>>>| {
+                        canvas(move |bounds, _, _| cell.set(bounds), |_, (), _, _| {})
+                            .absolute()
+                            .size_full()
+                    };
+                    let area = div()
+                        .id("picker-square")
+                        .relative()
+                        .w_full()
+                        .h(px(150.0))
+                        .rounded_md()
+                        .overflow_hidden()
+                        .child(div().absolute().size_full().bg(gpui::linear_gradient(
+                            90.0,
+                            gpui::linear_color_stop(white, 0.0),
+                            gpui::linear_color_stop(pure, 1.0),
+                        )))
+                        .child(div().absolute().size_full().bg(gpui::linear_gradient(
+                            180.0,
+                            gpui::linear_color_stop(clear, 0.0),
+                            gpui::linear_color_stop(black, 1.0),
+                        )))
+                        .child(measure(square))
+                        .child(
+                            div()
+                                .absolute()
+                                .left(gpui::relative(saturation as f32))
+                                .top(gpui::relative(1.0 - value as f32))
+                                .ml(px(-6.0))
+                                .mt(px(-6.0))
+                                .size(px(12.0))
+                                .rounded_full()
+                                .border_2()
+                                .border_color(white),
+                        )
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(|view, event: &MouseDownEvent, _, cx| {
+                                view.picking = Some(Picked::Square);
+                                view.pick(Picked::Square, event.position, cx);
+                            }),
+                        );
+                    // Hue goes round the colour wheel in six steps of a gradient.
+                    let wheel: Vec<_> = [0.0, 60.0, 120.0, 180.0, 240.0, 300.0, 360.0]
+                        .map(|hue| appearance::colour(hsv_to_rgb(hue, 1.0, 1.0)))
+                        .to_vec();
+                    let hues = wheel.windows(2).map(|pair| {
+                        div().flex_1().h_full().bg(gpui::linear_gradient(
+                            90.0,
+                            gpui::linear_color_stop(pair[0], 0.0),
+                            gpui::linear_color_stop(pair[1], 1.0),
+                        ))
+                    });
+                    let bar = div()
+                        .id("picker-slider")
+                        .relative()
+                        .w_full()
+                        .h(px(14.0))
+                        .rounded_md()
+                        .overflow_hidden()
+                        .child(div().flex().size_full().children(hues))
+                        .child(measure(slider))
+                        .child(
+                            div()
+                                .absolute()
+                                .left(gpui::relative(hue as f32 / 360.0))
+                                .ml(px(-2.0))
+                                .w(px(4.0))
+                                .h_full()
+                                .border_1()
+                                .border_color(black)
+                                .bg(white),
+                        )
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(|view, event: &MouseDownEvent, _, cx| {
+                                view.picking = Some(Picked::Slider);
+                                view.pick(Picked::Slider, event.position, cx);
+                            }),
+                        );
+                    // The colours of the form, to take one for another.
+                    let mut held: Vec<Rgb> = Vec::new();
+                    for other in self.dialog.fields.iter().filter(|f| f.swatch) {
+                        let Some(other) = parse_hex(other.input.text()) else {
+                            continue;
+                        };
+                        if !held
+                            .iter()
+                            .any(|seen| (seen.r, seen.g, seen.b) == (other.r, other.g, other.b))
+                        {
+                            held.push(other);
+                        }
+                    }
+                    let mut strip = Vec::new();
+                    for (position, colour) in held.into_iter().enumerate() {
+                        strip.push(
+                            div()
+                                .id(("held", position))
+                                .size(px(18.0))
+                                .rounded_sm()
+                                .border_1()
+                                .border_color(chrome)
+                                .bg(appearance::colour(colour))
+                                .on_click(cx.listener(move |view, _, _, cx| {
+                                    if let Some(field) = view.dialog.fields.get_mut(rank) {
+                                        field.input.preset(&format!(
+                                            "#{:02x}{:02x}{:02x}",
+                                            colour.r, colour.g, colour.b
+                                        ));
+                                    }
+                                    cx.notify();
+                                })),
+                        );
+                    }
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_2()
+                        .child(area)
+                        .child(bar)
+                        .child(div().flex().flex_wrap().gap_1().children(strip))
+                });
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .child(both)
+                    .children(picker)
                     .into_any_element()
             } else {
                 line
@@ -1779,6 +2158,12 @@ impl Render for DialogView {
         let pages = self.pages_widget(focused, window, cx);
         let paged = pages.is_some();
         let main = self.main;
+        // Adding and using by default are the two main buttons of a list.
+        let both = self
+            .dialog
+            .buttons
+            .iter()
+            .any(|button| button.role == Role::UseAsDefault);
         let buttons = self
             .dialog
             .buttons
@@ -1787,7 +2172,7 @@ impl Render for DialogView {
             .map(|(rank, button)| {
                 let active = target == Target::Button(rank);
                 let role = button.role;
-                let look = if main == Some(role) {
+                let look = if main == Some(role) || (both && role == Role::AddRule) {
                     Look::Main
                 } else {
                     Look::Plain
@@ -1817,8 +2202,19 @@ impl Render for DialogView {
             .size_full()
         };
 
+        // A sample of a terminal in the colours typed, as far as they are valid.
+        let sample = self.dialog.sample.then(|| {
+            if let Ok((_, read)) = self.dialog.theme_values(language) {
+                self.sampled = Some(read);
+            }
+            self.sampled
+                .map(|theme| sample_terminal(theme, appearance::font_family(cx)))
+        });
+        let sample = sample.flatten();
         let card = div()
             .relative()
+            // A click on the card is not one beside it.
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .flex()
             .flex_col()
             .gap_3()
@@ -1861,6 +2257,20 @@ impl Render for DialogView {
                     .clone()
                     .map(|error| div().text_color(danger).child(SharedString::from(error))),
             )
+            .children(sample)
+            .children(self.dialog.notice.clone().map(|notice| {
+                // Apart, tinted and edged: a warning is not a line of the body.
+                div()
+                    .flex_none()
+                    .px_3()
+                    .py_2()
+                    .rounded_md()
+                    .border_l_4()
+                    .border_color(warning)
+                    .bg(warning.opacity(0.15))
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                    .child(SharedString::from(notice))
+            }))
             .children(pages)
             .child(
                 // The mark that it goes on floats over its foot.
@@ -1909,14 +2319,38 @@ impl Render for DialogView {
             .items_center()
             .justify_center()
             .p_4()
-            .bg(rgba(0x0000_0066))
+            .bg(rgba(if self.dialog.see_through {
+                0x0000_0022
+            } else {
+                0x0000_0066
+            }))
             .text_color(text)
             .text_size(px(13.0))
             .track_focus(&self.focus)
             .key_context("Dialog")
             // What happens here is not for the terminal underneath.
             .occlude()
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            // A click beside the card, since the card keeps its own.
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|view, _, _, cx| {
+                    cx.stop_propagation();
+                    view.outside_click(cx);
+                }),
+            )
+            .on_mouse_move(cx.listener(|view, event: &MouseMoveEvent, _, cx| {
+                match (view.picking, event.pressed_button) {
+                    (Some(picked), Some(MouseButton::Left)) => {
+                        view.pick(picked, event.position, cx)
+                    }
+                    (Some(_), _) => view.picking = None,
+                    _ => {}
+                }
+            }))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|view, _, _, _| view.picking = None),
+            )
             .on_scroll(|_, _, cx| cx.stop_propagation())
             .on_key_down(cx.listener(Self::key_down))
             .on_action(cx.listener(Self::paste_clipboard))
@@ -1996,4 +2430,94 @@ impl TextInput for DialogView {
             self.edit(|field| field.insert(text), cx);
         }
     }
+}
+
+/// A few lines of a terminal in the colours of a theme, and the sixteen colours
+/// of its palette numbered.
+fn sample_terminal(theme: Theme, family: SharedString) -> gpui::Div {
+    let colour = appearance::colour;
+    let span = |text: &'static str, tint| div().text_color(colour(tint)).child(text);
+    let line = || div().flex().flex_none().whitespace_nowrap();
+    let numbers = (0..16).map(|index| {
+        let shade = theme.ansi[index];
+        // The number is read on its own colour.
+        let on = if shade.contrast(theme.background) > shade.contrast(theme.foreground) {
+            theme.background
+        } else {
+            theme.foreground
+        };
+        div()
+            .flex()
+            .items_center()
+            .justify_center()
+            .size(px(20.0))
+            .rounded_sm()
+            .bg(colour(shade))
+            .text_color(colour(on))
+            .text_size(px(10.0))
+            .child(SharedString::from(index.to_string()))
+    });
+    // The background lets be seen what is behind the window: stripes stand there.
+    let content = div()
+        .flex()
+        .flex_col()
+        .flex_none()
+        .gap_1()
+        .p_3()
+        .bg(appearance::translucent(theme.background, theme.opacity))
+        .text_color(colour(theme.foreground))
+        .font_family(family)
+        .child(
+            line()
+                .child(span("alice@web", theme.ansi[2]))
+                .child(":")
+                .child(span("~/docs", theme.ansi[4]))
+                .child("$ ls"),
+        )
+        .child(
+            line()
+                .gap_3()
+                .child(span("docs/", theme.ansi[4]))
+                .child(span("run.sh", theme.ansi[2]))
+                .child(span("link", theme.ansi[6]))
+                .child(span("photo.png", theme.ansi[5]))
+                .child("notes.txt"),
+        )
+        .child(line().child(span("error: file not found", theme.ansi[1])))
+        .child(line().child(span("warning: disk almost full", theme.ansi[3])))
+        .child(
+            line()
+                .items_center()
+                .child(div().bg(colour(theme.selection)).child("selected text"))
+                .child(" ")
+                .child(div().w(px(8.0)).h(px(15.0)).bg(colour(theme.cursor))),
+        )
+        .child(div().flex().flex_wrap().gap_1().children(numbers));
+    div()
+        .relative()
+        .flex_none()
+        .rounded_md()
+        .overflow_hidden()
+        .border_1()
+        .border_color(colour(theme.border()))
+        .child(stripes(px(12.0)))
+        .child(content)
+}
+
+/// Stripes of two greys, as what is behind a window that is see-through.
+fn stripes(width: Pixels) -> gpui::Div {
+    let tone = |index: usize| {
+        let grey = if index.is_multiple_of(2) { 0.62 } else { 0.38 };
+        div()
+            .h_full()
+            .w(width)
+            .flex_none()
+            .bg(gpui::hsla(0.0, 0.0, grey, 1.0))
+    };
+    div()
+        .absolute()
+        .size_full()
+        .flex()
+        .overflow_hidden()
+        .children((0..80).map(tone))
 }

@@ -245,9 +245,12 @@ fn defaults(command: Command, system: System) -> &'static [&'static str] {
         C::Find => (&["cmd-f"], &["ctrl-shift-f"]),
         C::FindOlder => (&["cmd-g"], &["ctrl-shift-g"]),
         C::FindNewer => (&["shift-cmd-g"], &["ctrl-alt-g"]),
-        C::ShowVault | C::LockVault | C::ShowKeys | C::Themes | C::KerberosConfiguration => {
-            (&[], &[])
-        }
+        C::ShowVault
+        | C::LockVault
+        | C::ShowKeys
+        | C::Themes
+        | C::Fonts
+        | C::KerberosConfiguration => (&[], &[]),
         // Command-comma opens the settings of any application of macOS.
         C::Settings => (&["cmd-,"], &["ctrl-alt-,"]),
         C::ChangeMasterPassword | C::ReplaceVault => (&[], &[]),

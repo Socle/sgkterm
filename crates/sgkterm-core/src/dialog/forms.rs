@@ -86,6 +86,7 @@ pub(super) enum Key {
     Methods,
     Delegation,
     ForwardAgent,
+    Agent,
     Summary,
     Script,
     EnvName,
@@ -164,6 +165,13 @@ impl Hints {
                 hint(
                     language.yes_or_no(inherited.forward_agent.value),
                     inherited.forward_agent.origin,
+                ),
+            ),
+            (
+                Key::Agent,
+                hint(
+                    inherited.agent.value.as_deref().unwrap_or(NONE),
+                    inherited.agent.origin,
                 ),
             ),
             (
@@ -299,6 +307,11 @@ fn inherits(language: Language, applied: &Applied, catalog: &Catalog) -> Vec<(Ke
             applied.forward_agent.origin,
         ),
         said(
+            Key::Agent,
+            applied.agent.value.as_deref().unwrap_or(&none_held),
+            applied.agent.origin,
+        ),
+        said(
             Key::Colour,
             language.colour(applied.colour.value),
             applied.colour.origin,
@@ -334,6 +347,9 @@ pub(super) struct Outcome {
     changed: Option<(u64, usize)>,
     /// The identity just made, with where it is defined.
     identity_added: Option<String>,
+    /// The identity just made that the server or the folder it was made from
+    /// is to take as its default.
+    make_default: Option<String>,
     /// The identities renamed, from the old name to the new one, which a form
     /// open underneath follows.
     renamed: Vec<(String, String)>,
@@ -763,6 +779,12 @@ impl Dialog {
             .asking(language, Text::PortLabel, Key::Port, &port)
             .asking(language, Text::JumpHostsLabel, Key::Jumps, &jumps)
             .asking(language, Text::ProxyLabel, Key::Proxy, &proxy)
+            .asking(
+                language,
+                Text::AgentLabel,
+                Key::Agent,
+                own.agent.as_deref().unwrap_or_default(),
+            )
             .choosing(
                 language.text(Text::DelegationLabel),
                 Key::Delegation,
@@ -979,7 +1001,7 @@ impl Dialog {
         }
     }
 
-    fn with_field_hint(mut self, hint: String) -> Self {
+    pub(super) fn with_field_hint(mut self, hint: String) -> Self {
         if let Some(field) = self.fields.last_mut() {
             field.hint = Some(hint);
         }
@@ -1001,17 +1023,71 @@ impl Dialog {
         folder: FolderId,
         defaults: &Defaults,
     ) -> Option<Self> {
+        Self::server_form_from(language, id, None, folder, defaults)
+    }
+
+    /// The form of a new manual server, filled with what `source` has, its name
+    /// followed by "copy". Nothing is made until the form is saved. The
+    /// identities defined for the source alone are not copied, and the form
+    /// says so.
+    pub(crate) fn server_copy_form(
+        language: Language,
+        source: &ServerId,
+        folder: FolderId,
+        defaults: &Defaults,
+    ) -> Option<Self> {
+        Self::server_form_from(language, None, Some(source), folder, defaults)
+    }
+
+    fn server_form_from(
+        language: Language,
+        id: Option<&ServerId>,
+        copy: Option<&ServerId>,
+        folder: FolderId,
+        defaults: &Defaults,
+    ) -> Option<Self> {
         let catalog = &defaults.catalog;
-        let entry = match id {
-            Some(id) => catalog.entry(id)?.clone(),
-            None => new_entry(folder),
+        let mut left_out = Vec::new();
+        let mut folder = folder;
+        let entry = match (id, copy) {
+            (Some(id), _) => catalog.entry(id)?.clone(),
+            (None, Some(source)) => {
+                let source = catalog.entry(source)?;
+                let mut entry = source.clone();
+                entry.name = language.copy_of(&entry.name);
+                entry.link = None;
+                entry.id = ServerId::Manual(0);
+                // What belongs to the source alone does not follow.
+                left_out = source
+                    .identities
+                    .iter()
+                    .map(|identity| identity.name.clone())
+                    .collect();
+                if entry
+                    .settings
+                    .identity
+                    .as_ref()
+                    .is_some_and(|name| left_out.contains(name))
+                {
+                    entry.settings.identity = None;
+                }
+                entry.identities = Vec::new();
+                entry.folder = if source.folder == FolderId::UNSORTED {
+                    folder
+                } else {
+                    source.folder
+                };
+                folder = entry.folder;
+                entry
+            }
+            (None, None) => new_entry(folder),
         };
         let without = Entry {
             settings: ServerSettings::default(),
             ..entry.clone()
         };
         let inherited = applied(&without, defaults);
-        let waiting = entry.folder == FolderId::UNSORTED;
+        let waiting = entry.folder == FolderId::UNSORTED && copy.is_none();
         let (ids, names) = folders(language, catalog, waiting, None);
         let title = match id {
             Some(_) => Text::EditServer,
@@ -1023,6 +1099,9 @@ impl Dialog {
         };
         let mut dialog = Self::form(language.text(title), form);
         dialog.kept_place = id.map(server_place);
+        if !left_out.is_empty() {
+            dialog.notice = Some(language.identities_not_copied(&left_out));
+        }
         if let Some(ServerId::Discovered(_)) = id {
             dialog.body.push(crate::ssh::printable(&entry.name));
         } else {
@@ -1974,6 +2053,11 @@ impl Dialog {
             Text::AddRule
         };
         let mut buttons = vec![(adding, Role::AddRule)];
+        // Seen from a server or a folder, the identity selected may be taken as
+        // its default, which is what the list is mostly opened for: first.
+        if selected == 1 && self.default_candidate().is_some() {
+            buttons.insert(0, (Text::UseAsDefault, Role::UseAsDefault));
+        }
         // What is only seen from here is changed where it is defined.
         let changeable = match &self.form {
             Some(Form::Identities { shown }) => table.acted_on().iter().all(|rank| {
@@ -2006,6 +2090,32 @@ impl Dialog {
             let kept = self.buttons.iter().position(|b| b.role == focused);
             self.focus(kept.map_or(Target::Table, Target::Button));
         }
+    }
+
+    /// The name of the identity selected, when the list was opened from a server
+    /// or a folder and it may be their default.
+    fn default_candidate(&self) -> Option<String> {
+        let Some(Form::Identities { shown }) = &self.form else {
+            return None;
+        };
+        self.identities_seen.as_ref()?;
+        let table = self.table.as_ref()?;
+        let acted = table.acted_on();
+        let [rank] = acted.as_slice() else {
+            return None;
+        };
+        let at = usize::try_from(rank.checked_sub(1)?).ok()?;
+        let identity = match shown.get(at) {
+            Some((known, _)) => &known.identity,
+            None => &self.pending.get(at.checked_sub(shown.len())?)?.identity,
+        };
+        (!identity.single_use).then(|| identity.name.trim().to_owned())
+    }
+
+    /// Takes the identity selected as the default one of what the list was opened
+    /// from: the form underneath chooses it when this one is closed.
+    pub fn choose_default(&mut self) {
+        self.outcome.make_default = self.default_candidate();
     }
 
     /// Draws the list of rules anew, keeping what is selected.
@@ -2045,7 +2155,12 @@ impl Dialog {
             if matches!(closed.form, Some(Form::Identities { .. })) {
                 self.pending.clone_from(&closed.pending);
             }
-            self.renew_identities(language, catalog, &closed.outcome.renamed);
+            self.renew_identities(
+                language,
+                catalog,
+                &closed.outcome.renamed,
+                closed.outcome.make_default.as_deref(),
+            );
             return;
         }
         if matches!(
@@ -2058,6 +2173,18 @@ impl Dialog {
             renamed.extend(closed.outcome.renamed.iter().cloned());
             self.pending.extend(closed.outcome.pending.iter().cloned());
             self.refresh_rules(language, catalog);
+            // The identity just made or changed is the one selected.
+            if let Some(name) = closed.outcome.identity_added.as_deref() {
+                let name = crate::ssh::printable(name.trim()).to_lowercase();
+                let at = self.table_rows().iter().position(|row| {
+                    row.cells
+                        .first()
+                        .is_some_and(|cell| cell.to_lowercase() == name)
+                });
+                if let Some(at) = at {
+                    self.click_row(at);
+                }
+            }
             self.outcome.renamed = renamed;
             self.preview.clone_from(&closed.outcome.said);
         }
@@ -2071,6 +2198,7 @@ impl Dialog {
         language: Language,
         catalog: &Catalog,
         renamed: &[(String, String)],
+        make_default: Option<&str>,
     ) {
         let available = match self.identities_seen_from() {
             Some(Seen::Server(id)) => catalog
@@ -2097,6 +2225,8 @@ impl Dialog {
             .iter()
             .find(|choice| choice.key == Key::Identity)
             .map(|choice| choice.chosen_text().to_lowercase());
+        // The one just made, for the form to take as its default, is the one chosen.
+        let current = make_default.map(str::to_lowercase).or(current);
         // The one chosen follows its new name.
         let current = current.map(|mut current| {
             for (old, new) in renamed {
@@ -2209,18 +2339,20 @@ impl Dialog {
     pub fn opens(&self, role: Role, language: Language, catalog: &Catalog) -> Option<Self> {
         let selected = self.table.as_ref().map_or_else(Vec::new, Table::acted_on);
         if let Some(Form::Identities { shown }) = &self.form {
-            let suggested = self
-                .identities_seen
-                .as_ref()
-                .and_then(|seen| seen.scope(catalog));
-            let fresh = self.identities_seen.as_ref().and_then(Seen::waiting);
             // What already waits is known to the form of the identity, which
             // does not take a name twice.
-            return opens_identity(role, &selected, shown, suggested, fresh, language, catalog)
-                .map(|mut opened| {
-                    opened.pending.clone_from(&self.pending);
-                    opened
-                });
+            return opens_identity(
+                role,
+                &selected,
+                shown,
+                self.identities_seen.as_ref(),
+                language,
+                catalog,
+            )
+            .map(|mut opened| {
+                opened.pending.clone_from(&self.pending);
+                opened
+            });
         }
         if matches!(self.form, Some(Form::Server { .. } | Form::Folder { .. })) {
             return (role == Role::ManageIdentities).then(|| {
@@ -2555,6 +2687,7 @@ impl Dialog {
             | OrganisationError::BadProxy(_) => Some(Page::Connection),
             OrganisationError::BadAccount(_)
             | OrganisationError::BadKeyFile
+            | OrganisationError::BadAgent(_)
             | OrganisationError::NoMethod => Some(Page::Access),
             OrganisationError::BadScript | OrganisationError::BadVariables => Some(Page::Session),
             _ => None,
@@ -2607,6 +2740,12 @@ impl Dialog {
         {
             return Err(wrong(OrganisationError::BadProxy(why.to_string())));
         }
+        let agent = typed(Key::Agent).map(str::to_owned);
+        if let Some(agent) = &agent
+            && !crate::inventory::is_agent(agent)
+        {
+            return Err(wrong(OrganisationError::BadAgent(agent.clone())));
+        }
         let script = self.typed_commands();
         if let Some(lines) = &script
             && lines.chars().any(|c| c.is_control() && c != '\n')
@@ -2632,6 +2771,7 @@ impl Dialog {
             resume: at(Key::Resume).and_then(|rank| MARKS.get(rank).copied()),
             record: at(Key::Record).and_then(|rank| RECORDS.get(rank).copied()),
             proxy,
+            agent,
             identity,
             ..ServerSettings::default()
         })
@@ -3104,11 +3244,12 @@ fn opens_identity(
     role: Role,
     selected: &[u64],
     shown: &[(Known, bool)],
-    suggested: Option<IdentityScope>,
-    fresh: Option<Waiting>,
+    seen: Option<&Seen>,
     language: Language,
     catalog: &Catalog,
 ) -> Option<Dialog> {
+    let suggested = seen.and_then(|seen| seen.scope(catalog));
+    let fresh = seen.and_then(Seen::waiting);
     // A row is the identity of its rank, counted from one, and is changed only
     // where it can be.
     let held = |id: &u64| {

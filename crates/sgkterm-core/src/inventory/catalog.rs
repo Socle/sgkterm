@@ -136,6 +136,9 @@ pub struct Effective {
     pub env: Vec<Inherited<String>>,
     /// The name of the identity opened by default.
     pub identity: Option<Inherited<String>>,
+    /// The SSH agent: a socket, `none`, or empty to leave it to the SSH
+    /// configuration.
+    pub agent: Option<Inherited<String>>,
 }
 
 /// What a warning colour is shown with.
@@ -607,6 +610,7 @@ impl Catalog {
             take(&mut effective.record, &settings.record, from);
             take(&mut effective.proxy, &settings.proxy, from);
             take(&mut effective.identity, &settings.identity, from);
+            take(&mut effective.agent, &settings.agent, from);
         };
         // From the server up; an empty line stops what is above it.
         let mut cut = false;

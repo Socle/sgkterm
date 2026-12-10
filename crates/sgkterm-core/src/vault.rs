@@ -359,6 +359,10 @@ fn secrets_context() -> Vec<u8> {
 struct Note {
     #[serde(default)]
     kept: Vec<Noted>,
+    /// The Kerberos accounts that have a password; unknown in a note written
+    /// before they were noted.
+    #[serde(default)]
+    kerberos: Option<Vec<String>>,
 }
 
 /// A password noted: what it is for, not what it is.
@@ -649,8 +653,13 @@ impl Vault {
             }),
             _ => None,
         });
+        let kerberos = secrets.keys().filter_map(|id| match id {
+            SecretId::Kerberos(account) => Some(account.clone()),
+            _ => None,
+        });
         let note = Note {
             kept: kept.collect(),
+            kerberos: Some(kerberos.collect()),
         };
         let file = self.places_file();
         let written = toml::to_string(&note)
@@ -665,8 +674,27 @@ impl Vault {
     /// vault is closed; nothing when that cannot be known, as when the vault was
     /// changed since by another hand, a synchronization for one.
     pub fn noted(&self) -> Option<Vec<SecretId>> {
+        let note = self.read_note()?;
+        let ids = note.kept.into_iter().map(|noted| SecretId::Inventory {
+            place: noted.place,
+            account: noted.account,
+        });
+        Some(ids.collect())
+    }
+
+    /// The Kerberos accounts that have a password, as last noted; nothing when
+    /// that cannot be known.
+    pub fn noted_kerberos(&self) -> Option<Vec<String>> {
+        self.read_note()?.kerberos
+    }
+
+    /// What was noted beside the vault, if it is still true.
+    fn read_note(&self) -> Option<Note> {
         if self.state() == VaultState::Absent {
-            return Some(Vec::new());
+            return Some(Note {
+                kept: Vec::new(),
+                kerberos: Some(Vec::new()),
+            });
         }
         let changed = |file: &Path| fs::metadata(file).and_then(|m| m.modified()).ok();
         let file = self.places_file();
@@ -676,12 +704,7 @@ impl Vault {
         let mut content = String::new();
         let read = fs::File::open(file).ok()?;
         read.take(LARGEST).read_to_string(&mut content).ok()?;
-        let note: Note = toml::from_str(&content).ok()?;
-        let ids = note.kept.into_iter().map(|noted| SecretId::Inventory {
-            place: noted.place,
-            account: noted.account,
-        });
-        Some(ids.collect())
+        toml::from_str(&content).ok()
     }
 
     /// Closes the vault: its secrets leave memory.
