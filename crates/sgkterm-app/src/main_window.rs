@@ -1152,6 +1152,8 @@ impl MainWindow {
             let mut said = None;
             match role {
                 Role::Cancel => {}
+                // The list closes, and the form underneath takes the identity.
+                Role::UseAsDefault => dialog.update(cx, |view, _| view.dialog.choose_default()),
                 // A form that cannot be applied stays, and says why.
                 Role::Accept => {
                     let done = dialog.update(cx, |view, cx| {

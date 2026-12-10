@@ -2158,6 +2158,12 @@ impl Render for DialogView {
         let pages = self.pages_widget(focused, window, cx);
         let paged = pages.is_some();
         let main = self.main;
+        // Adding and using by default are the two main buttons of a list.
+        let both = self
+            .dialog
+            .buttons
+            .iter()
+            .any(|button| button.role == Role::UseAsDefault);
         let buttons = self
             .dialog
             .buttons
@@ -2166,7 +2172,7 @@ impl Render for DialogView {
             .map(|(rank, button)| {
                 let active = target == Target::Button(rank);
                 let role = button.role;
-                let look = if main == Some(role) {
+                let look = if main == Some(role) || (both && role == Role::AddRule) {
                     Look::Main
                 } else {
                     Look::Plain

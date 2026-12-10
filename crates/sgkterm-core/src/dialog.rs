@@ -233,6 +233,8 @@ pub enum Role {
     Keep,
     /// Opens the list of the identities, to make or change them.
     ManageIdentities,
+    /// Makes the identity selected the default one of what the list was opened from.
+    UseAsDefault,
     /// Adds a filing rule.
     AddRule,
     /// Tries a filing rule earlier.
@@ -2510,6 +2512,7 @@ impl Dialog {
                 | Role::Keep
                 | Role::AddRule
                 | Role::ManageIdentities
+                | Role::UseAsDefault
                 | Role::RaiseRule
                 | Role::RemoveRule
                 | Role::EditRule

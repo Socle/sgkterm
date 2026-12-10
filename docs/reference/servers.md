@@ -124,7 +124,10 @@ for that server alone, unless you choose its folder or the whole organisation in
 of a server or of a folder that is not saved yet, *This new server* (or *This
 new folder*) comes first and is chosen: the identity waits in the form, and is
 written, with its password, only when you save; cancelling the form drops it.
-Choose it as the default afterwards.
+From the list opened from a server or a folder, *Use by default* makes the identity
+selected the default one of that server or folder and closes the list: the form
+shows it chosen, and nothing is written until you save it. It is not offered for a
+single-use identity, which is never the default, nor from the home page.
 
 The window of an identity is one page: its name, where it is defined, the
 account, the password, the key file, the sign-in order, the warning colour and

@@ -904,6 +904,9 @@ texts! {
         "Modifications non enregistrées. Cliquez à nouveau à l'extérieur pour les abandonner, ou enregistrez-les d'abord.",
         "Cambios sin guardar. Haga clic de nuevo fuera para descartarlos, o guárdelos antes."
     ),
+    /// The button that makes the identity selected the default one of the server
+    /// or of the folder the list was opened from.
+    UseAsDefault => ("Use by default", "Utiliser par défaut", "Usar por defecto"),
     /// No font holds what was typed.
     FontsNone => ("No font matches.", "Aucune fonte ne correspond.", "Ninguna fuente coincide."),
     /// Said of the font shipped with the application.
