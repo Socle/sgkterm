@@ -148,6 +148,8 @@ fn main() {
         println!("{}", preferences::EDITION.name());
         return;
     }
+    // Before the interface exists: a key held down repeats the letter.
+    sgkterm_macos::repeat_held_keys();
     enter_environment();
     let folder = preferences::folder();
     // Asked before anything is written there.

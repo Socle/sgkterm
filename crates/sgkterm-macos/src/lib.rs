@@ -25,7 +25,8 @@ mod launcher;
 mod logind;
 
 pub use system::{
-    SecureInput, on_sleep, open, open_silently, quarantine, seal, touch_id_available,
+    SecureInput, on_sleep, open, open_silently, quarantine, repeat_held_keys, seal,
+    touch_id_available,
 };
 
 pub mod notice;

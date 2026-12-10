@@ -53,6 +53,7 @@ unsafe extern "C" {
     safe fn sgkterm_updates_set_automatic(on: bool);
     safe fn sgkterm_updates_hold(held: bool);
     safe fn sgkterm_secure_input(on: bool) -> bool;
+    safe fn sgkterm_keys_repeat();
 
     // Of the system library, not of the bridge.
     fn fsetxattr(
@@ -197,6 +198,12 @@ extern "C" fn about_to_sleep() {
     for listener in listeners.iter() {
         listener();
     }
+}
+
+/// Makes a key held down repeat instead of offering accents. To be called before
+/// the interface starts.
+pub fn repeat_held_keys() {
+    sgkterm_keys_repeat();
 }
 
 /// Calls `then` each time the computer is about to sleep. Says whether this
