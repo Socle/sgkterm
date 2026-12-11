@@ -123,6 +123,15 @@ commands, folders, tags, servers, workspaces, snippets, tunnels and themes.
   is shown and confirmed first.
 - When a program writes to the clipboard (OSC 52), its terminal says so until you
   type there.
+- Selecting text keeps it for the middle button, which pastes it where you click,
+  as in most terminals; on Linux the selection is shared with the other programs
+  of the desktop too. A program that follows the mouse gets the click instead,
+  unless you hold Shift.
+- Copying in `vim`, `neovim` or `tmux` on a server reaches the clipboard of your
+  computer, through OSC 52: the three of them write it (Neovim with its OSC 52
+  provider, `vim` with a plugin such as vim-oscyank, `tmux` with `set-clipboard on`),
+  whatever the length or the number of lines. A program may write the clipboard, never
+  read it.
 
 ## Text fields
 

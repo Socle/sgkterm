@@ -1772,25 +1772,29 @@ impl TerminalView {
     }
 }
 
-/// What a Linux desktop shares between programs by selecting alone: kept when
-/// text is selected, written by the middle button.
-#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+/// What was selected last in a terminal of the application, for the middle
+/// button to paste. A Linux desktop shares it with other programs too.
+#[derive(Default)]
+struct Selected(Option<String>);
+
+impl gpui::Global for Selected {}
+
+/// Keeps what is selected when the button is released: selecting alone copies,
+/// as in most terminals.
 fn offer_selection(text: String, cx: &mut Context<TerminalView>) {
-    cx.write_to_primary(ClipboardItem::new_string(text));
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    cx.write_to_primary(ClipboardItem::new_string(text.clone()));
+    cx.set_global(Selected(Some(text)));
 }
 
-#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+/// What the middle button pastes: the selection of the desktop where there is
+/// one, else what was selected last here.
 fn selected_elsewhere(cx: &mut Context<TerminalView>) -> Option<String> {
-    cx.read_from_primary().and_then(|item| item.text())
-}
-
-/// Other systems have no such selection.
-#[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
-fn offer_selection(_: String, _: &mut Context<TerminalView>) {}
-
-#[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
-fn selected_elsewhere(_: &mut Context<TerminalView>) -> Option<String> {
-    None
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    if let Some(text) = cx.read_from_primary().and_then(|item| item.text()) {
+        return Some(text);
+    }
+    cx.try_global::<Selected>().and_then(|kept| kept.0.clone())
 }
 
 /// Whether the modifier that opens links is held: Command on macOS, Control
