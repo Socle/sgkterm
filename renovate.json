@@ -143,6 +143,17 @@
       ]
     },
     {
+      "description": "The same tag built again only changes the digest, and the registry drops the old one: that is merged at once, once the tests pass. A new version of FreeIPA still waits for a person",
+      "matchDepNames": [
+        "quay.io/freeipa/freeipa-server"
+      ],
+      "matchUpdateTypes": [
+        "digest"
+      ],
+      "automerge": true,
+      "minimumReleaseAge": "0 days"
+    },
+    {
       "description": "Images built from tests/containers and tools, published nowhere",
       "matchPackageNames": [
         "sgkterm-dev",
