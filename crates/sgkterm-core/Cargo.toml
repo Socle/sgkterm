@@ -27,7 +27,7 @@ ldap3 = { version = "0.12.1", default-features = false, features = ["gssapi"] }
 plist = "1"
 portable-pty = "0.9"
 rand = "0.10"
-russh = "0.65.4"
+russh = "0.66.0"
 # Names of files as the server gives them, which need not be UTF-8.
 russh-sftp = { version = "4.0.0", features = ["raw-string"] }
 serde = { version = "1", features = ["derive"] }
