@@ -1,11 +1,12 @@
-# A release that its author withdraws (yanked) fails the dependency policy of
-# every branch at once, whatever it changes. Looked for each week on main, so
+# A release that its author withdraws (yanked), or an image whose digest its
+# registry drops once the tag moved to another build, fails the tests of every
+# branch at once, whatever it changes. Looked for each day on main, so
 # that it is found there, and mended apart from the work of a branch.
 name: Dependencies
 
 on:
   schedule:
-    - cron: "41 5 * * 1"
+    - cron: "41 5 * * *"
   workflow_dispatch:
 
 permissions:
@@ -30,3 +31,14 @@ jobs:
           echo "$HOME/ci-tools/bin" >>"$GITHUB_PATH"
       - name: Check the lockfile
         run: cargo deny --locked check advisories
+
+  images:
+    name: Pinned test images
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check that each digest can still be pulled
+        run: scripts/check-image-pins.sh

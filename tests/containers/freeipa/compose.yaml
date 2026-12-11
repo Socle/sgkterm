@@ -6,7 +6,7 @@ name: sgkterm-freeipa
 # quay.io deletes the manifest a moving tag left, so its digest stops resolving.
 services:
   ipa:
-    image: quay.io/freeipa/freeipa-server:almalinux-10-4.13.4@sha256:f82267b0fea2b7034c7f7dd044b979507f1f87e7ae1a0b0668d36d1950cdcec5
+    image: quay.io/freeipa/freeipa-server:almalinux-10-4.13.4@sha256:c0c5fbc6fb0a33a4adb6c365162304c87fa3d8c5c3b51bcf62e5521aa13dc566
     hostname: ipa.ipa.sgkterm.test
     command: [ipa-server-install, -U, -r, IPA.SGKTERM.TEST, --no-ntp]
     # systemd needs a writable cgroup, not a privileged container.

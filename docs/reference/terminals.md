@@ -127,14 +127,6 @@ commands, folders, tags, servers, workspaces, snippets, tunnels and themes.
   as in most terminals; on Linux the selection is shared with the other programs
   of the desktop too. Once nothing is selected, it pastes the clipboard if you copied something since, else the last selection, else the clipboard. A program that
   follows the mouse gets the click instead, unless you hold Shift.
-- Copying in `vim`, `neovim` or `tmux` on a server reaches the clipboard of your
-  computer, through OSC 52: the three of them write it (Neovim with its OSC 52
-  provider, `vim` with a plugin such as vim-oscyank, `tmux` with `set-clipboard on`),
-  whatever the length or the number of lines. A program may write the clipboard, never
-  read it. `tmux` needs one line in `~/.tmux.conf`: `set -g set-clipboard on`. `vim`
-  sends nothing by itself: use a plugin such as vim-oscyank, or a few lines of
-  `vimrc` that write the yanked text as an OSC 52 sequence. Without any of that,
-  select with the mouse (Shift when the program follows it) to copy what is shown.
 
 ## Text fields
 

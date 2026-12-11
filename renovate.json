@@ -50,7 +50,49 @@
         "pin",
         "pinDigest"
       ],
-      "groupName": "all non-major dependencies"
+      "groupName": "Other non-major dependencies"
+    },
+    {
+      "description": "Rust crates apart from the rest; the rules further down that name a group win over this one",
+      "matchManagers": [
+        "cargo"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch"
+      ],
+      "groupName": "Rust dependencies"
+    },
+    {
+      "description": "GitHub Actions apart from the rest, merged by Renovate once the checks pass and the release is seven days old (three for the others). Pinned by commit; a major version still waits for a person",
+      "matchManagers": [
+        "github-actions"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "digest",
+        "pin",
+        "pinDigest"
+      ],
+      "groupName": "GitHub Actions",
+      "automerge": true,
+      "minimumReleaseAge": "7 days"
+    },
+    {
+      "description": "Images and tags of the Dockerfiles and compose files",
+      "matchManagers": [
+        "dockerfile",
+        "docker-compose"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "digest",
+        "pin",
+        "pinDigest"
+      ],
+      "groupName": "Container images"
     },
     {
       "description": "OpenSSL stays on its long term support release, 3.5",
@@ -90,11 +132,26 @@
       "groupName": "GPUI"
     },
     {
-      "description": "The FreeIPA test image is pinned by version tag: the moving tag loses its digest when it moves",
+      "description": "The FreeIPA test image is pinned by version tag, but the project builds that tag again and the registry then drops the old digest: its digest is renewed as soon as it moves, apart from the weekly group",
       "matchDepNames": [
         "quay.io/freeipa/freeipa-server"
       ],
-      "versioning": "regex:^almalinux-10-(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)$"
+      "versioning": "regex:^almalinux-10-(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)$",
+      "groupName": "FreeIPA test image",
+      "schedule": [
+        "at any time"
+      ]
+    },
+    {
+      "description": "The same tag built again only changes the digest, and the registry drops the old one: that is merged at once, once the tests pass. A new version of FreeIPA still waits for a person",
+      "matchDepNames": [
+        "quay.io/freeipa/freeipa-server"
+      ],
+      "matchUpdateTypes": [
+        "digest"
+      ],
+      "automerge": true,
+      "minimumReleaseAge": "0 days"
     },
     {
       "description": "Images built from tests/containers and tools, published nowhere",
