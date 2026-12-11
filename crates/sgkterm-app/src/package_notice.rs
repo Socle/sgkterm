@@ -35,8 +35,8 @@ mod linux {
     const TAG: u64 = u64::MAX - 1;
     /// Left alone after the start, so that nothing slows it.
     const FIRST: Duration = Duration::from_secs(90);
-    /// Between two looks.
-    const EVERY: Duration = Duration::from_secs(24 * 60 * 60);
+    /// Between two looks: twice a day.
+    const EVERY: Duration = Duration::from_secs(12 * 60 * 60);
 
     pub(super) fn start(cx: &mut App) {
         // A build made to be tried does not come from the packages.

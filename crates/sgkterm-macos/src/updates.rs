@@ -35,7 +35,7 @@ pub fn check_now() {
     system::updates_check();
 }
 
-/// Whether versions are searched for at each start and once a day.
+/// Whether versions are searched for at each start and twice a day.
 pub fn searches_automatically() -> bool {
     system::updates_automatic()
 }
