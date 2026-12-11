@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.8.0](https://github.com/Socle/sgkterm/compare/v0.7.0...v0.8.0) (2026-12-11)
+
+
+### Features
+
+* Linux tells once that the package manager offers a newer version ([df24629](https://github.com/Socle/sgkterm/commit/df246292aa068115ae0ca17f5b9f35dc6c6b7b29))
+* middle button paste, kept home search, Renovate fix and p521 update ([#47](https://github.com/Socle/sgkterm/issues/47)) ([df24629](https://github.com/Socle/sgkterm/commit/df246292aa068115ae0ca17f5b9f35dc6c6b7b29))
+* the middle button pastes what was selected last, and copying ([df24629](https://github.com/Socle/sgkterm/commit/df246292aa068115ae0ca17f5b9f35dc6c6b7b29))
+* updates are looked for twice a day on macOS and Linux ([df24629](https://github.com/Socle/sgkterm/commit/df246292aa068115ae0ca17f5b9f35dc6c6b7b29))
+* with nothing selected, the middle button pastes the clipboard ([df24629](https://github.com/Socle/sgkterm/commit/df246292aa068115ae0ca17f5b9f35dc6c6b7b29))
+
+
+### Bug Fixes
+
+* **deps:** update gpui to v1.32.0 ([#51](https://github.com/Socle/sgkterm/issues/51)) ([0f56474](https://github.com/Socle/sgkterm/commit/0f56474eb4b2cdbbffb08c06db94ce4af907ba0f))
+* **deps:** update rust dependencies ([#54](https://github.com/Socle/sgkterm/issues/54)) ([0c43afe](https://github.com/Socle/sgkterm/commit/0c43afe0662960ec5ac6e1d1cbea23a30ba816df))
+* p521 is raised to the release that no longer leaks keys signing a ([df24629](https://github.com/Socle/sgkterm/commit/df246292aa068115ae0ca17f5b9f35dc6c6b7b29))
+* Renovate renews the lockfile again, its option is spelled ([df24629](https://github.com/Socle/sgkterm/commit/df246292aa068115ae0ca17f5b9f35dc6c6b7b29))
+* the FreeIPA test image is pinned to the build the tag points at ([0cf2ee6](https://github.com/Socle/sgkterm/commit/0cf2ee6c8ba51f18bcb899a1b23e35b69c969864))
+* the middle button pastes a clipboard copied after the last ([df24629](https://github.com/Socle/sgkterm/commit/df246292aa068115ae0ca17f5b9f35dc6c6b7b29))
+* the search of the home page is kept when coming back from a tab ([df24629](https://github.com/Socle/sgkterm/commit/df246292aa068115ae0ca17f5b9f35dc6c6b7b29))
+
 ## [0.7.0](https://github.com/Socle/sgkterm/compare/v0.6.0...v0.7.0) (2026-12-10)
 
 
