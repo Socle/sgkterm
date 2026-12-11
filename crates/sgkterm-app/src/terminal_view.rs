@@ -1788,13 +1788,15 @@ fn offer_selection(text: String, cx: &mut Context<TerminalView>) {
 }
 
 /// What the middle button pastes: the selection of the desktop where there is
-/// one, else what was selected last here.
+/// one, else what was selected last here, else the clipboard.
 fn selected_elsewhere(cx: &mut Context<TerminalView>) -> Option<String> {
     #[cfg(any(target_os = "linux", target_os = "freebsd"))]
     if let Some(text) = cx.read_from_primary().and_then(|item| item.text()) {
         return Some(text);
     }
-    cx.try_global::<Selected>().and_then(|kept| kept.0.clone())
+    cx.try_global::<Selected>()
+        .and_then(|kept| kept.0.clone())
+        .or_else(|| cx.read_from_clipboard().and_then(|item| item.text()))
 }
 
 /// Whether the modifier that opens links is held: Command on macOS, Control
