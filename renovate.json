@@ -64,7 +64,7 @@
       "groupName": "Rust dependencies"
     },
     {
-      "description": "GitHub Actions apart from the rest, merged by Renovate once the checks pass. Pinned by commit and kept three days before they are taken, as for the others; a major version still waits for a person",
+      "description": "GitHub Actions apart from the rest, merged by Renovate once the checks pass and the release is seven days old (three for the others). Pinned by commit; a major version still waits for a person",
       "matchManagers": [
         "github-actions"
       ],
@@ -76,7 +76,8 @@
         "pinDigest"
       ],
       "groupName": "GitHub Actions",
-      "automerge": true
+      "automerge": true,
+      "minimumReleaseAge": "7 days"
     },
     {
       "description": "Images and tags of the Dockerfiles and compose files",
