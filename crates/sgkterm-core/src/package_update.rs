@@ -1,0 +1,56 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! Telling that the package manager of a Linux system knows of a newer version.
+//! What it answers is read here; asking it, and showing the notification, is the
+//! application's.
+
+/// The version `apt-cache policy` offers, without its epoch and its revision.
+pub fn candidate_from_apt(output: &str) -> Option<String> {
+    output.lines().find_map(|line| {
+        let version = line.trim().strip_prefix("Candidate:")?.trim();
+        (version != "(none)").then(|| bare(version)).flatten()
+    })
+}
+
+/// The highest of the versions `dnf repoquery` lists, one per line.
+pub fn candidate_from_dnf(output: &str) -> Option<String> {
+    output
+        .lines()
+        .filter_map(|line| bare(line.trim()))
+        .filter(|version| numbers(version).is_some())
+        .max_by(|one, other| numbers(one).cmp(&numbers(other)))
+}
+
+/// Whether `candidate` is a newer version than `current`; false for what cannot
+/// be read as a version.
+pub fn is_newer(candidate: &str, current: &str) -> bool {
+    match (numbers(candidate), numbers(current)) {
+        (Some(candidate), Some(current)) => candidate > current,
+        _ => false,
+    }
+}
+
+/// Whether `candidate` is to be told of: newer than the one running, and not
+/// told already, `told` being the latest version said.
+pub fn should_tell(candidate: &str, current: &str, told: Option<&str>) -> bool {
+    is_newer(candidate, current) && told.is_none_or(|told| is_newer(candidate, told))
+}
+
+/// A version without its epoch (`1:`) and its revision (`-2`).
+fn bare(version: &str) -> Option<String> {
+    let version = version.split_once(':').map_or(version, |(_, rest)| rest);
+    let version = version.split('-').next()?.trim();
+    (!version.is_empty()).then(|| version.to_owned())
+}
+
+/// The numbers of a version such as `0.10.2`.
+fn numbers(version: &str) -> Option<Vec<u64>> {
+    let version = bare(version)?;
+    let mut numbers = Vec::new();
+    for part in version.split('.') {
+        numbers.push(part.parse().ok()?);
+    }
+    Some(numbers)
+}

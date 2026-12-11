@@ -21,6 +21,7 @@ mod inventory_view;
 mod keys;
 mod logbook;
 mod main_window;
+mod package_notice;
 mod palette_view;
 mod panel_view;
 mod placement;
@@ -188,6 +189,7 @@ fn main() {
         let preferences = Preferences::load();
         cx.set_global(preferences);
         updater::start(cx);
+        package_notice::start(cx);
         actions::install(cx);
         cx.set_global(appearance::Themes::load());
         let fonts = appearance::Fonts::load(cx);

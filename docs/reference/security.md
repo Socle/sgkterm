@@ -102,4 +102,7 @@ and through *Check for Updates…*; the item below turns the search off.
 - If restarting would cut a server session, a tunnel or a local terminal you typed
   in, it waits until you quit. Once you chose to install, quitting installs.
 
-On Linux, updates come from the package manager.
+On Linux, updates come from the package manager. SGKterm asks it, once a day, what
+version it offers (`apt-cache policy sgkterm`, or `dnf` from its cache), and shows a
+notification the first time a newer one is there, with the command to run. It
+fetches nothing and sends nothing itself; a build made to be tried does not ask.

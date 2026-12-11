@@ -3339,6 +3339,25 @@ impl Language {
         )
     }
 
+    /// The title of the notification that a newer version is in the package
+    /// manager of the system.
+    pub fn update_available(self, version: &str) -> String {
+        self.choose(
+            format!("SGKterm {version} is available"),
+            format!("SGKterm {version} est disponible"),
+            format!("SGKterm {version} está disponible"),
+        )
+    }
+
+    /// What to do about it, the command being the one of the package manager.
+    pub fn update_with(self, command: &str) -> String {
+        self.choose(
+            format!("Update it with your package manager: {command}"),
+            format!("Mettez-le à jour avec votre gestionnaire de paquets : {command}"),
+            format!("Actualícelo con su gestor de paquetes: {command}"),
+        )
+    }
+
     /// Says that an application is already open with the same files.
     pub fn already_open(self, name: &str) -> String {
         self.choose(
