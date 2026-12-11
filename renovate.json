@@ -9,7 +9,7 @@
   "ignorePresets": [
     ":pinDevDependencies"
   ],
-  "lockfileMaintenance": {
+  "lockFileMaintenance": {
     "description": "Cargo.lock is renewed each week: a release withdrawn since fails the dependency policy of every branch",
     "enabled": true
   },

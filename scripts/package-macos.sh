@@ -217,7 +217,7 @@ if [ -n "$key" ]; then
     settings="<key>SUFeedURL</key><string>$feed</string>
     <key>SUPublicEDKey</key><string>$key</string>
     <key>SUEnableAutomaticChecks</key><true/>
-    <key>SUScheduledCheckInterval</key><integer>86400</integer>
+    <key>SUScheduledCheckInterval</key><integer>43200</integer>
     <key>SUAllowsAutomaticUpdates</key><false/>
     <key>SUEnableSystemProfiling</key><false/>
     <key>SURequireSignedFeed</key><true/>

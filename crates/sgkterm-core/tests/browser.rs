@@ -2117,6 +2117,25 @@ fn a_page_shown_anew_can_list_what_it_listed_before() {
     assert_eq!(gone.scope(), Scope::All);
 }
 
+#[test]
+fn a_page_shown_anew_keeps_what_was_searched() {
+    let mut world = World::new();
+    let root = FolderId::ROOT;
+    world.server("alpha", root);
+    world.server("beta", root);
+    let mut browser = world.browser();
+    browser.focus(Zone::Search);
+    let field = browser.search_mut().unwrap();
+    field.insert("alp");
+    browser.searched();
+    let found = browser.listed().len();
+    let mut anew = world.browser();
+    assert!(anew.listed().len() > found);
+    anew.restore_search(&browser.search);
+    assert_eq!(anew.search.text(), "alp");
+    assert_eq!(anew.listed().len(), found);
+}
+
 fn labels(browser: &Browser) -> Vec<&str> {
     browser
         .rows()

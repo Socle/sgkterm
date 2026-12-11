@@ -871,7 +871,10 @@ impl MainWindow {
         }
         let mut browser = servers::browser(cx);
         // Coming back, the folder that was shown is shown still.
-        browser.restore_scope(self.home.read(cx).browser.scope());
+        let before = &self.home.read(cx).browser;
+        browser.restore_scope(before.scope());
+        // And what was searched, which tabs do not take away.
+        browser.restore_search(&before.search);
         self.home.update(cx, |view, cx| {
             view.show(browser);
             cx.notify();

@@ -304,6 +304,27 @@ fn a_program_may_copy_to_the_clipboard() {
 }
 
 #[test]
+fn a_program_may_copy_through_the_selection_or_a_long_text_too() {
+    let mut terminal = terminal(10, 2);
+    // What vim and tmux write for `p` and `s`, and a text of several lines.
+    for target in ["p", "s", "pc"] {
+        let events = terminal.advance(format!("\x1b]52;{target};aGVsbG8=\x07").as_bytes());
+        assert_eq!(
+            events,
+            [TerminalEvent::CopyToClipboard("hello".to_owned())],
+            "{target}"
+        );
+    }
+    let events = terminal.advance(b"\x1b]52;c;bGlnbmUgMQpsaWduZSAy\x1b\\");
+    assert_eq!(
+        events,
+        [TerminalEvent::CopyToClipboard(
+            "ligne 1\nligne 2".to_owned()
+        )]
+    );
+}
+
+#[test]
 fn a_program_may_not_read_the_clipboard() {
     let mut terminal = terminal(10, 2);
     assert!(terminal.advance(b"\x1b]52;c;?\x07").is_empty());

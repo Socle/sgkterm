@@ -1066,6 +1066,13 @@ impl Browser {
         }
     }
 
+    /// Takes back what was typed in the search of the page shown before, and
+    /// lists what it finds.
+    pub fn restore_search(&mut self, search: &TextField) {
+        self.search = search.clone();
+        self.searched();
+    }
+
     /// Hides the folders of a folder of the tree. Nothing changes, and false
     /// is said, for a row that holds none or whose folders are already hidden.
     /// What was shown stays so unless it is among them: the folder is shown

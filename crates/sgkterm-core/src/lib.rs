@@ -41,6 +41,7 @@ pub mod links;
 pub mod menu;
 pub mod openings;
 pub mod origin;
+pub mod package_update;
 pub mod palette;
 pub mod pane_choice;
 pub mod panel;
