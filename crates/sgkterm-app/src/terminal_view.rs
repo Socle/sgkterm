@@ -1661,7 +1661,10 @@ impl TerminalView {
             self.menu = Some(event.position);
             cx.notify();
         } else if button == Button::Middle
-            && let Some(text) = selected_elsewhere(cx)
+            && let Some(text) = {
+                let current = self.terminal.selected_text();
+                for_middle_button(current, cx)
+            }
         {
             self.input(Typed::Paste(text), cx);
         }
@@ -1773,9 +1776,12 @@ impl TerminalView {
 }
 
 /// What was selected last in a terminal of the application, for the middle
-/// button to paste. A Linux desktop shares it with other programs too.
+/// button to paste, and what the clipboard held then.
 #[derive(Default)]
-struct Selected(Option<String>);
+struct Selected {
+    text: Option<String>,
+    clipboard: Option<String>,
+}
 
 impl gpui::Global for Selected {}
 
@@ -1784,19 +1790,46 @@ impl gpui::Global for Selected {}
 fn offer_selection(text: String, cx: &mut Context<TerminalView>) {
     #[cfg(any(target_os = "linux", target_os = "freebsd"))]
     cx.write_to_primary(ClipboardItem::new_string(text.clone()));
-    cx.set_global(Selected(Some(text)));
+    let clipboard = cx.read_from_clipboard().and_then(|item| item.text());
+    cx.set_global(Selected {
+        text: Some(text),
+        clipboard,
+    });
 }
 
-/// What the middle button pastes: the selection of the desktop where there is
-/// one, else what was selected last here, else the clipboard.
-fn selected_elsewhere(cx: &mut Context<TerminalView>) -> Option<String> {
+/// What the middle button pastes.
+fn for_middle_button(current: Option<String>, cx: &mut Context<TerminalView>) -> Option<String> {
     #[cfg(any(target_os = "linux", target_os = "freebsd"))]
-    if let Some(text) = cx.read_from_primary().and_then(|item| item.text()) {
-        return Some(text);
+    let desktop = cx.read_from_primary().and_then(|item| item.text());
+    #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
+    let desktop = None;
+    let kept = cx.try_global::<Selected>();
+    let clipboard = cx.read_from_clipboard().and_then(|item| item.text());
+    middle_paste(
+        current,
+        desktop.or_else(|| kept.and_then(|kept| kept.text.clone())),
+        kept.and_then(|kept| kept.clipboard.clone()),
+        clipboard,
+    )
+}
+
+/// What the middle button pastes: the selection in sight; else, once nothing is
+/// selected, the clipboard if something was copied since the last selection;
+/// else the last selection; else the clipboard.
+fn middle_paste(
+    current: Option<String>,
+    last: Option<String>,
+    clipboard_then: Option<String>,
+    clipboard: Option<String>,
+) -> Option<String> {
+    if current.is_some() {
+        return current;
     }
-    cx.try_global::<Selected>()
-        .and_then(|kept| kept.0.clone())
-        .or_else(|| cx.read_from_clipboard().and_then(|item| item.text()))
+    let copied_since = clipboard.is_some() && clipboard != clipboard_then;
+    if copied_since {
+        return clipboard;
+    }
+    last.or(clipboard)
 }
 
 /// Whether the modifier that opens links is held: Command on macOS, Control
@@ -2198,5 +2231,52 @@ impl EntityInputHandler for TerminalView {
         _: &mut Context<Self>,
     ) -> Option<usize> {
         None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::middle_paste;
+
+    fn some(text: &str) -> Option<String> {
+        Some(text.to_owned())
+    }
+
+    #[test]
+    fn the_selection_in_sight_is_pasted() {
+        assert_eq!(
+            middle_paste(some("now"), some("before"), None, some("copied")),
+            some("now")
+        );
+    }
+
+    #[test]
+    fn a_copy_made_after_the_last_selection_is_pasted_once_nothing_is_selected() {
+        assert_eq!(
+            middle_paste(None, some("sel"), some("old"), some("new")),
+            some("new")
+        );
+        assert_eq!(
+            middle_paste(None, some("sel"), None, some("new")),
+            some("new")
+        );
+    }
+
+    #[test]
+    fn the_last_selection_is_pasted_when_the_clipboard_did_not_change() {
+        assert_eq!(
+            middle_paste(None, some("sel"), some("same"), some("same")),
+            some("sel")
+        );
+        assert_eq!(middle_paste(None, some("sel"), None, None), some("sel"));
+    }
+
+    #[test]
+    fn the_clipboard_is_pasted_when_nothing_was_ever_selected() {
+        assert_eq!(
+            middle_paste(None, None, None, some("copied")),
+            some("copied")
+        );
+        assert_eq!(middle_paste(None, None, None, None), None);
     }
 }

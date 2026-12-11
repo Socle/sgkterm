@@ -125,7 +125,7 @@ commands, folders, tags, servers, workspaces, snippets, tunnels and themes.
   type there.
 - Selecting text keeps it for the middle button, which pastes it where you click,
   as in most terminals; on Linux the selection is shared with the other programs
-  of the desktop too. With nothing selected, it pastes the clipboard. A program that
+  of the desktop too. Once nothing is selected, it pastes the clipboard if you copied something since, else the last selection, else the clipboard. A program that
   follows the mouse gets the click instead, unless you hold Shift.
 - Copying in `vim`, `neovim` or `tmux` on a server reaches the clipboard of your
   computer, through OSC 52: the three of them write it (Neovim with its OSC 52
