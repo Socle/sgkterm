@@ -90,11 +90,15 @@
       "groupName": "GPUI"
     },
     {
-      "description": "The FreeIPA test image is pinned by version tag: the moving tag loses its digest when it moves",
+      "description": "The FreeIPA test image is pinned by version tag, but the project builds that tag again and the registry then drops the old digest: its digest is renewed as soon as it moves, apart from the weekly group",
       "matchDepNames": [
         "quay.io/freeipa/freeipa-server"
       ],
-      "versioning": "regex:^almalinux-10-(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)$"
+      "versioning": "regex:^almalinux-10-(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)$",
+      "groupName": "FreeIPA test image",
+      "schedule": [
+        "at any time"
+      ]
     },
     {
       "description": "Images built from tests/containers and tools, published nowhere",
