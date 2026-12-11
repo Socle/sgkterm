@@ -82,11 +82,17 @@ mod linux {
             return package_update::candidate_from_apt(&output)
                 .map(|version| (version, "sudo apt update && sudo apt upgrade sgkterm"));
         }
+        // A user has no cache of their own to read: the one `dnf` keeps for the
+        // system, which its timer refreshes, is read instead.
+        let cache = ["/var/cache/libdnf5", "/var/cache/dnf"]
+            .into_iter()
+            .find(|folder| std::path::Path::new(folder).is_dir())?;
         let output = ask(
             "dnf",
             &[
                 "--cacheonly",
                 "--quiet",
+                &format!("--setopt=cachedir={cache}"),
                 "repoquery",
                 "--upgrades",
                 "--queryformat",
