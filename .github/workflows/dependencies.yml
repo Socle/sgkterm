@@ -1,11 +1,11 @@
 # A release that its author withdraws (yanked) fails the dependency policy of
-# every branch at once, whatever it changes. Looked for each week on main, so
+# every branch at once, whatever it changes. Looked for each day on main, so
 # that it is found there, and mended apart from the work of a branch.
 name: Dependencies
 
 on:
   schedule:
-    - cron: "41 5 * * 1"
+    - cron: "41 5 * * *"
   workflow_dispatch:
 
 permissions:
