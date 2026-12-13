@@ -7,7 +7,11 @@
     "schedule:weekly"
   ],
   "ignorePresets": [
-    ":pinDevDependencies"
+    ":pinDevDependencies",
+    ":ignoreModulesAndTests"
+  ],
+  "ignorePaths": [
+    "tests/gates/**"
   ],
   "lockFileMaintenance": {
     "description": "Cargo.lock is renewed each week: a release withdrawn since fails the dependency policy of every branch",
@@ -132,26 +136,13 @@
       "groupName": "GPUI"
     },
     {
-      "description": "The FreeIPA test image is pinned by version tag, but the project builds that tag again and the registry then drops the old digest: its digest is renewed as soon as it moves, apart from the weekly group",
+      "description": "The FreeIPA test image follows a version tag, without a digest: the project builds the same tag again within a day and the registry then drops the older build, which would fail every branch. It serves tests only, with no secret",
       "matchDepNames": [
         "quay.io/freeipa/freeipa-server"
       ],
       "versioning": "regex:^almalinux-10-(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)$",
       "groupName": "FreeIPA test image",
-      "schedule": [
-        "at any time"
-      ]
-    },
-    {
-      "description": "The same tag built again only changes the digest, and the registry drops the old one: that is merged at once, once the tests pass. A new version of FreeIPA still waits for a person",
-      "matchDepNames": [
-        "quay.io/freeipa/freeipa-server"
-      ],
-      "matchUpdateTypes": [
-        "digest"
-      ],
-      "automerge": true,
-      "minimumReleaseAge": "0 days"
+      "pinDigests": false
     },
     {
       "description": "Images built from tests/containers and tools, published nowhere",
