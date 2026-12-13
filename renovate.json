@@ -11,7 +11,8 @@
     ":ignoreModulesAndTests"
   ],
   "ignorePaths": [
-    "tests/gates/**"
+    "tests/gates/**",
+    "vendor/**"
   ],
   "lockFileMaintenance": {
     "description": "Cargo.lock is renewed each week: a release withdrawn since fails the dependency policy of every branch",
