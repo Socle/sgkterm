@@ -25,6 +25,11 @@
 #          folder (not in target/dist-linux), lets the rpm packages already
 #          published and signed by the key stay byte for byte as they are: only
 #          the new ones are signed, so that pushing sends only what changed.
+#          SGKTERM_REPO_KEEP, the versions to keep (such as "0.7.0 0.8.0"),
+#          needs that base: the packages of those versions that the base holds
+#          are taken from it, so that they need not be downloaded again, and the
+#          base's other versions are dropped. What is in target/dist-linux is
+#          always taken. A version found nowhere is an error.
 #          Before it ends, the command checks the repository it made: its
 #          packages are those asked for and no other, its lists are signed and
 #          tell the truth, every rpm is signed by the key.
@@ -154,6 +159,37 @@ repo_inside() {
 
     debs=$(find target/dist-linux -path target/dist-linux/repo -prune -o -name '*.deb' -print)
     rpms=$(find target/dist-linux -path target/dist-linux/repo -prune -o -name '*.rpm' -print)
+    if [ -n "${SGKTERM_REPO_KEEP:-}" ]; then
+        [ -n "${SGKTERM_REPO_BASE:-}" ] || {
+            echo "error: SGKTERM_REPO_KEEP needs SGKTERM_REPO_BASE" >&2
+            exit 2
+        }
+        for version in $SGKTERM_REPO_KEEP; do
+            printf '%s\n' "$version" | grep -Eqx '[0-9]+\.[0-9]+\.[0-9]+' || {
+                echo "error: $version is not a version such as 1.2.3" >&2
+                exit 2
+            }
+            found=$(printf '%s\n%s\n' "$debs" "$rpms" | grep -cE "/sgkterm[_-]$version[_-]" || true)
+            # Those of the base that target/dist-linux does not already bring.
+            for package in "$SGKTERM_REPO_BASE"/apt/pool/main/sgkterm_"$version"_*.deb \
+                "$SGKTERM_REPO_BASE"/rpm/sgkterm-"$version"-*.rpm; do
+                [ -f "$package" ] || continue
+                found=$((found + 1))
+                [ -z "$(find target/dist-linux -path target/dist-linux/repo -prune -o -name "$(basename "$package")" -print)" ] ||
+                    continue
+                case $package in
+                *.deb) debs="$debs
+$package" ;;
+                *) rpms="$rpms
+$package" ;;
+                esac
+            done
+            [ "$found" -gt 0 ] || {
+                echo "error: no package of $version in target/dist-linux nor in the base" >&2
+                exit 1
+            }
+        done
+    fi
     [ -n "$debs$rpms" ] || {
         echo "error: no package in target/dist-linux" >&2
         exit 1
@@ -365,7 +401,7 @@ printf '%s\n' "$version" | grep -Eqx '[0-9]+\.[0-9]+\.[0-9]+' || {
 inside() {
     docker run --rm --user "$(id -u):$(id -g)" --env HOME=/tmp/home \
         --env SGKTERM_VERSION --env SGKTERM_MAINTAINER --env SGKTERM_REPO_KEY \
-        --env SGKTERM_REPO_URL --env SGKTERM_REPO_PASSPHRASE_FILE --env GNUPGHOME --env SGKTERM_REPO_BASE \
+        --env SGKTERM_REPO_URL --env SGKTERM_REPO_PASSPHRASE_FILE --env GNUPGHOME --env SGKTERM_REPO_BASE --env SGKTERM_REPO_KEEP \
         --volume "$root:/work" --workdir /work \
         "$@"
 }
@@ -549,6 +585,47 @@ check)
         [ ! -e /usr/bin/sgkterm ]
         echo "installed, updated, refused a changed list, removed"' || failed=1
     done
+    # The versions to keep come from the published repository, whose packages
+    # are not downloaded again: the older version is only in the base here.
+    rm -rf "$root/target/dist-linux/$older"
+    [ "$(find "$root/target/dist-linux-base" -name '*.deb' -o -name '*.rpm' | grep -c "[_-]$older[_-]")" -gt 0 ] || {
+        echo "error: the base holds nothing of the older version" >&2
+        failed=1
+    }
+    keep() {
+        GNUPGHOME=$keys SGKTERM_REPO_KEY=$fingerprint SGKTERM_REPO_URL=file:///repo \
+            SGKTERM_REPO_PASSPHRASE_FILE=$secret SGKTERM_REPO_BASE="$root/target/dist-linux-base" \
+            SGKTERM_REPO_KEEP="$1" "$root/scripts/package-linux.sh" repo >/dev/null 2>&1
+    }
+    if keep "$older $newer"; then
+        [ "$(find "$repo" -name '*.deb' -o -name '*.rpm' | grep -c "[_-]$older[_-]")" -eq \
+            "$(find "$root/target/dist-linux-base" -name '*.deb' -o -name '*.rpm' | grep -c "[_-]$older[_-]")" ] || {
+            echo "error: the older version was not taken from the base" >&2
+            failed=1
+        }
+        for each in "$root"/target/dist-linux-base/rpm/*.rpm; do
+            cmp -s "$each" "$repo/rpm/$(basename "$each")" || {
+                echo "error: a rpm taken from the base was changed: $(basename "$each")" >&2
+                failed=1
+            }
+        done
+    else
+        echo "error: the versions to keep were not taken from the base" >&2
+        failed=1
+    fi
+    if keep "$newer"; then
+        [ "$(find "$repo" -name '*.deb' -o -name '*.rpm' | grep -c "[_-]$older[_-]")" -eq 0 ] || {
+            echo "error: a version not to keep stayed" >&2
+            failed=1
+        }
+    else
+        echo "error: the newer version alone was refused" >&2
+        failed=1
+    fi
+    if keep "$newer 9.9.9"; then
+        echo "error: a version found nowhere was accepted" >&2
+        failed=1
+    fi
     [ "$failed" -eq 0 ] && echo "ok: the packages install, update and are removed on every family"
     exit "$failed"
     ;;
