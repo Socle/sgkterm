@@ -2172,7 +2172,11 @@ impl Render for DialogView {
             .map(|(rank, button)| {
                 let active = target == Target::Button(rank);
                 let role = button.role;
-                let look = if main == Some(role) || (both && role == Role::AddRule) {
+                // Whatever had the keyboard when the list was first shown: using
+                // by default may be offered only later, once one is selected.
+                let look = if main == Some(role)
+                    || (both && matches!(role, Role::AddRule | Role::UseAsDefault))
+                {
                     Look::Main
                 } else {
                     Look::Plain

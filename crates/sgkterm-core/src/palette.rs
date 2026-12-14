@@ -234,6 +234,8 @@ fn lines(language: Language, sources: &Sources) -> Vec<Line> {
             catalog.effective(entry).identity.map(|held| held.value)
         };
         let name = catalog.designation(entry);
+        // What finds the server finds it under another identity too.
+        let server = format!("{}\n{}", searched(entry), catalog.path(entry.folder));
         names
             .into_iter()
             .filter(move |identity| {
@@ -251,7 +253,7 @@ fn lines(language: Language, sources: &Sources) -> Vec<Line> {
                     &title,
                     of,
                     of,
-                    &identity,
+                    &format!("{identity}\n{server}"),
                 )
             })
     });
