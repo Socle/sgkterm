@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.2](https://github.com/Socle/sgkterm/compare/v0.8.1...v0.8.2) (2026-12-14)
+
+
+### Bug Fixes
+
+* the macOS application builds again with Sparkle 2.11.0 ([#64](https://github.com/Socle/sgkterm/issues/64)) ([31490df](https://github.com/Socle/sgkterm/commit/31490df6ee805b58d8ca9b14577bb6a46a4f825f))
+
 ## [0.8.1](https://github.com/Socle/sgkterm/compare/v0.8.0...v0.8.1) (2026-12-14)
 
 
