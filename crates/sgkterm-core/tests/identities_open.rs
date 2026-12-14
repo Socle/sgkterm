@@ -330,6 +330,18 @@ fn the_palette_offers_each_identity_apart_from_the_default() {
             identity: "rescue".to_owned()
         }]
     );
+    // The address finds a server under each identity, not only as itself.
+    let mut palette = world.palette();
+    palette.field.insert("web.example.test rescue");
+    palette.searched();
+    let found: Vec<Target> = palette.shown().cloned().collect();
+    assert_eq!(
+        found,
+        [Target::ServerAs {
+            server: "web".to_owned(),
+            identity: "rescue".to_owned()
+        }]
+    );
     // The default one opens with the server itself.
     let mut palette = world.palette();
     palette.field.insert("web");
