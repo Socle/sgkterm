@@ -55,6 +55,10 @@ jobs:
             .kerberos/dl
             .kerberos/prefix
           key: kerberos-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/build-kerberos.sh') }}
+      # A build without an update key leaves the engine out: fetched here so
+      # that a version whose fingerprint did not follow fails its own request.
+      - name: Fetch the update engine
+        run: scripts/fetch-sparkle.sh
       - name: Build Kerberos
         run: scripts/build-kerberos.sh
       - name: Build
