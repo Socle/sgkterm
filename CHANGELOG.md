@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.8.1](https://github.com/Socle/sgkterm/compare/v0.8.0...v0.8.1) (2026-12-14)
+
+
+### Bug Fixes
+
+* "Use by default" is coloured after adding a new identity ([f7ad7d8](https://github.com/Socle/sgkterm/commit/f7ad7d8d4c557277d15aff95ef66485808e3b83a))
+* identity buttons stay coloured, and the palette finds identity lines by address ([#63](https://github.com/Socle/sgkterm/issues/63)) ([f7ad7d8](https://github.com/Socle/sgkterm/commit/f7ad7d8d4c557277d15aff95ef66485808e3b83a))
+* Renovate leaves the vendored ldap3 alone ([#58](https://github.com/Socle/sgkterm/issues/58)) ([d8df105](https://github.com/Socle/sgkterm/commit/d8df1057a0a1db1aac4e48fce182378003fc80f9))
+* Renovate leaves the vendored ldap3 alone, which it started to read ([d8df105](https://github.com/Socle/sgkterm/commit/d8df1057a0a1db1aac4e48fce182378003fc80f9))
+
 ## [0.8.0](https://github.com/Socle/sgkterm/compare/v0.7.0...v0.8.0) (2026-12-11)
 
 
