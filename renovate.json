@@ -37,11 +37,20 @@
       "description": "Archives fetched by scripts; their fingerprints are written by hand",
       "customType": "regex",
       "managerFilePatterns": [
-        "/^scripts/build-kerberos\\.sh$/",
-        "/^scripts/fetch-sparkle\\.sh$/"
+        "/^scripts/build-kerberos\\.sh$/"
       ],
       "matchStrings": [
         "# renovate: datasource=(?<datasource>[a-z-]+) depName=(?<depName>\\S+) extractVersion=(?<extractVersion>\\S+)\\n[A-Z0-9_]+_VERSION=(?<currentValue>\\S+)"
+      ]
+    },
+    {
+      "description": "The update engine: its version and the fingerprint of its archive change together",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^scripts/fetch-sparkle\\.sh$/"
+      ],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>[a-z-]+) depName=(?<depName>\\S+) extractVersion=(?<extractVersion>\\S+)\\nSPARKLE_VERSION=(?<currentValue>\\S+)\\nSPARKLE_SHA256=(?<currentDigest>[a-f0-9]{64})"
       ]
     }
   ],
@@ -115,7 +124,7 @@
       "groupName": "Embedded Kerberos sources"
     },
     {
-      "description": "Its fingerprint is written by hand: it must not hold other updates back",
+      "description": "The update engine apart: it is signed into the application and tried by itself",
       "matchDepNames": [
         "sparkle-project/Sparkle"
       ],

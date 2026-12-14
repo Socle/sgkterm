@@ -5,13 +5,13 @@
 # Usage: scripts/fetch-sparkle.sh
 #
 # The archive is that of the release, checked against the fingerprint below.
-# When the version changes, download its archive, compare it with the one GitHub
-# announces for the release, then write its fingerprint here.
+# Renovate changes both lines together; by hand, compare the archive with the
+# fingerprint GitHub announces for it before writing it here.
 set -eu
 
-# renovate: datasource=github-releases depName=sparkle-project/Sparkle extractVersion=^(?<version>\d+\.\d+\.\d+)$
+# renovate: datasource=github-release-attachments depName=sparkle-project/Sparkle extractVersion=^(?<version>\d+\.\d+\.\d+)$
 SPARKLE_VERSION=2.11.0
-SPARKLE_SHA256=1a856d2a9edb8e628de88121d7be04cf0e2167f8641650b78fca00b14244cf27
+SPARKLE_SHA256=34940e60a4f8a0b1c3bcbb8a6ecc15a0708b55d0b667e9a3bfc732df354bb89e
 
 root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 work=${SGKTERM_SPARKLE_DIR:-$root/.sparkle}
