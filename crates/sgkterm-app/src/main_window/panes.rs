@@ -33,8 +33,7 @@ use sgkterm_core::{
 
 use super::{MainWindow, Overlay};
 use crate::{
-    Preferences,
-    appearance::{self, LINE_HEIGHT},
+    Preferences, appearance,
     chooser_view::{ChooserEvent, ChooserView},
     dialog_view::{DialogEvent, DialogView},
     preferences,
@@ -201,7 +200,7 @@ impl MainWindow {
         // intent: only whole cells count.
         TerminalSize::new(
             (f32::from(bounds.size.width) / (cell + SIDES / 20.0)) as u16,
-            (f32::from(bounds.size.height) / (LINE_HEIGHT + ENDS / 5.0)) as u16,
+            (f32::from(bounds.size.height) / (appearance::line_height(cx) + ENDS / 5.0)) as u16,
         )
     }
 

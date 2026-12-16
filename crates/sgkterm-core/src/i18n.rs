@@ -924,6 +924,12 @@ texts! {
     HighlightedWords => ("Highlighted words…", "Mots surlignés…", "Palabras resaltadas…"),
     /// The command that chooses the font of the terminals.
     Fonts => ("Fonts…", "Fontes…", "Fuentes…"),
+    /// Menu item: the text of the terminals gets larger.
+    TextLarger => ("Larger text", "Texte plus grand", "Texto más grande"),
+    /// Menu item: the text of the terminals gets smaller.
+    TextSmaller => ("Smaller text", "Texte plus petit", "Texto más pequeño"),
+    /// Menu item: the text of the terminals returns to its usual size.
+    TextUsual => ("Usual text size", "Taille usuelle du texte", "Tamaño usual del texto"),
     /// The placeholder of the search among fonts.
     FontsSearch => ("Search a font…", "Chercher une fonte…", "Buscar una fuente…"),
     /// The title of the choice of the font.

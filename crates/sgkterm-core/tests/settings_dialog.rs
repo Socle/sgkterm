@@ -31,6 +31,7 @@ fn chosen() -> Settings {
         highlight: vec![word("error", Colour::Red), word("ok", Colour::Green)],
         ssh_agent: Some("~/agents/proton.sock".into()),
         font: Some("Menlo".into()),
+        font_size: None,
     }
 }
 

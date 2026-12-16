@@ -19,15 +19,16 @@ use crate::{Preferences, preferences};
 /// Family of the font shipped with the application: JetBrains Mono without
 /// ligatures, which would break the grid of a terminal.
 pub const FONT_FAMILY: &str = fonts::SHIPPED;
-/// Size of the terminal text.
-pub const FONT_SIZE: f32 = 14.0;
-/// Height of a terminal row.
-pub const LINE_HEIGHT: f32 = 18.0;
+/// Height of a terminal row for the usual size of the text: a row is this
+/// much higher than the text, whatever its size.
+const LINE_RATIO: f32 = 18.0 / 14.0;
 
 /// The font of the terminals.
 pub struct Fonts {
     /// The family of the settings when the computer has it, else the shipped one.
     family: SharedString,
+    /// The size of the text, in points.
+    size: u16,
     /// A family shown instead, while the user is choosing.
     pub preview: Option<SharedString>,
 }
@@ -39,6 +40,7 @@ impl Fonts {
     pub fn load(cx: &App) -> Self {
         Self {
             family: Self::asked(cx),
+            size: cx.global::<Preferences>().settings.text_size(),
             preview: None,
         }
     }
@@ -55,8 +57,21 @@ impl Fonts {
     /// Takes the family the settings now ask for.
     pub fn reload(cx: &mut App) {
         let family = Self::asked(cx);
-        cx.global_mut::<Self>().family = family;
+        let size = cx.global::<Preferences>().settings.text_size();
+        let fonts = cx.global_mut::<Self>();
+        fonts.family = family;
+        fonts.size = size;
     }
+}
+
+/// The size of the text of the terminals.
+pub fn font_size(cx: &App) -> f32 {
+    f32::from(cx.global::<Fonts>().size)
+}
+
+/// The height of a row of the terminals.
+pub fn line_height(cx: &App) -> f32 {
+    (font_size(cx) * LINE_RATIO).round()
 }
 
 /// The family of the font of the terminals.
@@ -72,7 +87,7 @@ pub fn font_family(cx: &App) -> SharedString {
 /// width, as a terminal needs (the shipped ones are among them), then the others.
 pub fn installed_fonts(cx: &App) -> (Vec<String>, Vec<String>) {
     let text = cx.text_system();
-    let size = px(FONT_SIZE);
+    let size = px(font_size(cx));
     text.all_font_names()
         .into_iter()
         // Fonts of the system for its own use, which no one chooses.

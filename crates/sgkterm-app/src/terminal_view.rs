@@ -51,7 +51,7 @@ use sgkterm_core::{
 use crate::{
     Preferences,
     actions::{self, Copy, Find, FindNewer, FindOlder, Paste},
-    appearance::{self, LINE_HEIGHT},
+    appearance,
     chooser_view::ChooserView,
     dialog_view::{DialogEvent, DialogView},
     editing,
@@ -1130,7 +1130,7 @@ impl TerminalView {
         // From the size of a cell, a picture knows how many it takes.
         self.terminal.set_cell_pixels(
             placement.grid.cell_width.round() as u32,
-            LINE_HEIGHT.round() as u32,
+            appearance::line_height(cx).round() as u32,
         );
         let size = TerminalSize::new(placement.grid.columns, placement.grid.rows);
         match self.resizing.ask(size, Instant::now()) {
@@ -1535,10 +1535,13 @@ impl TerminalView {
     }
 
     /// Bounds of the cursor cell, where the input method shows its choices.
-    fn cursor_bounds(&self) -> Option<Bounds<Pixels>> {
+    fn cursor_bounds(&self, cx: &App) -> Option<Bounds<Pixels>> {
         let placement = self.placement?;
         let cursor = self.terminal.cursor()?;
-        let cell = gpui::size(px(placement.grid.cell_width), px(LINE_HEIGHT));
+        let cell = gpui::size(
+            px(placement.grid.cell_width),
+            px(appearance::line_height(cx)),
+        );
         let origin = placement.bounds.origin
             + gpui::point(
                 cell.width * cursor.column as f32,
@@ -1744,8 +1747,9 @@ impl TerminalView {
     }
 
     fn scroll_wheel(&mut self, event: &ScrollEvent, _: &mut Window, cx: &mut Context<Self>) {
-        let distance = event.delta.pixel_delta(px(LINE_HEIGHT)).y;
-        let lines = self.wheel.lines(f32::from(distance), LINE_HEIGHT);
+        let height = appearance::line_height(cx);
+        let distance = event.delta.pixel_delta(px(height)).y;
+        let lines = self.wheel.lines(f32::from(distance), height);
         let Some(point) = self.cell_at(event.position) else {
             return;
         };
@@ -2227,9 +2231,9 @@ impl EntityInputHandler for TerminalView {
         _: Range<usize>,
         _: Bounds<Pixels>,
         _: &mut Window,
-        _: &mut Context<Self>,
+        cx: &mut Context<Self>,
     ) -> Option<Bounds<Pixels>> {
-        self.cursor_bounds()
+        self.cursor_bounds(cx)
     }
 
     fn character_index_for_point(

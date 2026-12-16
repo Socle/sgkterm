@@ -9,7 +9,9 @@ use std::fs;
 use sgkterm_core::{
     i18n::Language,
     patterns::{Colour, Pattern},
-    settings::{Settings, TicketDelegation},
+    settings::{
+        LARGEST_FONT_SIZE, SMALLEST_FONT_SIZE, Settings, TicketDelegation, USUAL_FONT_SIZE, zoomed,
+    },
 };
 
 fn pattern(text: &str, colour: Colour) -> Pattern {
@@ -33,6 +35,7 @@ fn what_was_chosen_is_read_back() {
         highlight: vec![pattern("error", Colour::Red), pattern("ok", Colour::Green)],
         ssh_agent: Some("/run/agent.sock".into()),
         font: Some("Fira Code".into()),
+        font_size: Some(17),
     };
     let text = settings.rewritten("").unwrap();
     assert_eq!(Settings::parse(&text).unwrap(), settings);
@@ -241,4 +244,37 @@ fn the_font_of_the_terminals_is_a_name_read_and_written_with_care() {
     );
     let back = Settings::default().rewritten(&text).unwrap();
     assert!(!back.contains("font"), "{back}");
+}
+
+#[test]
+fn the_size_of_the_font_is_read_kept_within_limits_and_written_with_care() {
+    assert_eq!(Settings::default().font_size, None);
+    assert_eq!(Settings::default().text_size(), USUAL_FONT_SIZE);
+    let read = |text: &str| Settings::parse(text).unwrap().font_size;
+    assert_eq!(read("font_size = 18\n"), Some(18));
+    // Too small or too large is brought within what can be read.
+    assert_eq!(read("font_size = 2\n"), Some(SMALLEST_FONT_SIZE));
+    assert_eq!(read("font_size = 400\n"), Some(LARGEST_FONT_SIZE));
+    assert!(Settings::parse("font_size = \"big\"\n").is_err());
+    // Written beside what the user wrote, and taken out when none is chosen.
+    let settings = Settings {
+        font_size: Some(20),
+        ..Settings::default()
+    };
+    assert_eq!(settings.text_size(), 20);
+    let text = settings.rewritten("# mine\nhistory_lines = 10\n").unwrap();
+    assert!(
+        text.contains("# mine") && text.contains("font_size = 20"),
+        "{text}"
+    );
+    let back = Settings::default().rewritten(&text).unwrap();
+    assert!(!back.contains("font_size"), "{back}");
+}
+
+#[test]
+fn zooming_steps_the_size_within_limits_and_zero_returns_to_the_usual() {
+    assert_eq!(zoomed(USUAL_FONT_SIZE, 1), USUAL_FONT_SIZE + 1);
+    assert_eq!(zoomed(USUAL_FONT_SIZE, -1), USUAL_FONT_SIZE - 1);
+    assert_eq!(zoomed(LARGEST_FONT_SIZE, 1), LARGEST_FONT_SIZE);
+    assert_eq!(zoomed(SMALLEST_FONT_SIZE, -1), SMALLEST_FONT_SIZE);
 }
