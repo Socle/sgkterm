@@ -2103,6 +2103,18 @@ texts! {
         "Supprimer ces règles ? Ce qu’elles ont classé reste.",
         "¿Eliminar estas reglas? Lo que clasificaron se queda."
     ),
+    /// Files the servers again as rules say.
+    ReapplyRules => (
+        "Re-apply…",
+        "Ré-appliquer…",
+        "Volver a aplicar…"
+    ),
+    /// Asks whether the servers are to be filed again.
+    ReapplyTitle => (
+        "Re-apply the rules?",
+        "Ré-appliquer les règles ?",
+        "¿Volver a aplicar las reglas?"
+    ),
     /// Asks whether filed servers are to move.
     MoveFiledTitle => (
         "Move filed servers?",
@@ -5115,6 +5127,43 @@ impl Language {
             format!("Servers filed: {count}."),
             format!("Serveurs classés : {count}."),
             format!("Servidores clasificados: {count}."),
+        )
+    }
+
+    /// Says how many servers the rules chosen, or all of them, would move.
+    pub fn reapply(self, count: usize, chosen: usize) -> String {
+        match (chosen, self) {
+            (0, Self::English) => format!("Servers the rules would move: {count}."),
+            (0, Self::French) => format!("Serveurs que les règles déplaceraient : {count}."),
+            (0, Self::Spanish) => format!("Servidores que las reglas moverían: {count}."),
+            (_, Self::English) => {
+                format!("Servers the {chosen} rule(s) chosen would move: {count}.")
+            }
+            (_, Self::French) => {
+                format!("Serveurs que les {chosen} règle(s) choisie(s) déplaceraient : {count}.")
+            }
+            (_, Self::Spanish) => {
+                format!("Servidores que las {chosen} regla(s) elegida(s) moverían: {count}.")
+            }
+        }
+    }
+
+    /// Says that no rule would move a server.
+    pub fn nothing_to_move(self) -> String {
+        self.choose(
+            "No server to move.".to_owned(),
+            "Aucun serveur à déplacer.".to_owned(),
+            "Ningún servidor que mover.".to_owned(),
+        )
+    }
+
+    /// Names a server, where it is and where a rule would put it.
+    pub fn moving(name: &str, from: &str, to: &str) -> String {
+        format!(
+            "{} ({} → {})",
+            printable(name),
+            printable(from),
+            printable(to)
         )
     }
 

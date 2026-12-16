@@ -62,6 +62,20 @@ impl Table {
             .collect()
     }
 
+    /// The rows marked, none when only one is highlighted.
+    pub(super) fn marked_ids(&self) -> Vec<u64> {
+        self.rows
+            .iter()
+            .map(|(id, _)| *id)
+            .filter(|id| self.selection.marked.contains(id))
+            .collect()
+    }
+
+    /// Whether there is no row.
+    pub(super) fn is_empty(&self) -> bool {
+        self.rows.is_empty()
+    }
+
     /// Puts the keyboard on the row of that rank, or on the last one.
     pub(super) fn select(&mut self, rank: usize) {
         self.selection.cursor = rank.min(self.rows.len().saturating_sub(1));
