@@ -206,6 +206,8 @@ texts! {
     MinimizeMenu => ("Minimize", "Placer dans le Dock", "Minimizar"),
     /// Enlarges the window, or gives it back its size.
     ZoomMenu => ("Zoom", "Réduire/agrandir", "Zoom"),
+    /// Fills the screen with the window, or gives it back its place.
+    FullScreen => ("Full screen", "Plein écran", "Pantalla completa"),
     /// Puts the window away, as a Linux desktop says it.
     MinimizeWindow => ("Minimize", "Réduire", "Minimizar"),
     /// Makes the window fill the screen.

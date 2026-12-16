@@ -258,6 +258,9 @@ fn defaults(command: Command, system: System) -> &'static [&'static str] {
         C::Hide => (&["cmd-h"], &[]),
         C::HideOthers => (&["alt-cmd-h"], &[]),
         C::Minimize => (&["cmd-m"], &[]),
+        // The shortcut each system gives it: Control-Command-F on a Mac, F11 on
+        // a Linux desktop.
+        C::ToggleFullScreen => (&["ctrl-cmd-f"], &["f11"]),
         C::About | C::ShowAll | C::Zoom | C::ShowLogs | C::Diagnose | C::Summary | C::Reconnect => {
             (&[], &[])
         }

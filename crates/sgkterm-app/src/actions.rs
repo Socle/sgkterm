@@ -71,6 +71,7 @@ actions!(
         ShowAll,
         Minimize,
         Zoom,
+        ToggleFullScreen,
         CopyData,
         Synchronise,
         ShowSettings,
@@ -134,6 +135,7 @@ pub fn of(command: Command) -> Box<dyn Action> {
         Command::ShowAll => Box::new(ShowAll),
         Command::Minimize => Box::new(Minimize),
         Command::Zoom => Box::new(Zoom),
+        Command::ToggleFullScreen => Box::new(ToggleFullScreen),
         Command::Quit => Box::new(Quit),
     }
 }

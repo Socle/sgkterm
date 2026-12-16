@@ -8,9 +8,9 @@
 use std::{collections::BTreeMap, fs};
 
 use sgkterm_core::{
-    i18n::Language,
+    i18n::{Language, Text},
     inventory::LoadError,
-    menu::Command,
+    menu::{Command, SECTIONS},
     shortcut_list::ShortcutList,
     shortcuts::{Chord, Refusal, Shortcuts, System},
 };
@@ -465,4 +465,28 @@ fn a_linux_desktop_writes_keys_in_its_language() {
     );
     assert_eq!(shown("cmd-enter", Language::Spanish), "Super+Intro");
     assert_eq!(shown("alt-left", Language::French), "Alt+←");
+}
+
+#[test]
+fn the_window_goes_full_screen_as_each_system_does() {
+    // Control-Command-F on a Mac, F11 on a Linux desktop.
+    assert_eq!(
+        of(&mac(), Command::ToggleFullScreen),
+        ["ctrl-cmd-f"].map(str::to_owned)
+    );
+    assert_eq!(
+        of(&Shortcuts::new(System::Linux), Command::ToggleFullScreen),
+        ["f11"].map(str::to_owned)
+    );
+    // It is in the menu of the window, with the others of the window.
+    let window = SECTIONS
+        .iter()
+        .find(|(title, _)| *title == Text::WindowMenu)
+        .unwrap();
+    assert!(
+        window
+            .1
+            .iter()
+            .any(|group| group.contains(&Command::ToggleFullScreen))
+    );
 }

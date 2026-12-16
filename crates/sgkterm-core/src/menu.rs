@@ -116,13 +116,15 @@ pub enum Command {
     Minimize,
     /// Enlarge the window, or give it back its size.
     Zoom,
+    /// Fill the screen with the window, or give it back its place.
+    ToggleFullScreen,
     /// Leave the application.
     Quit,
 }
 
 impl Command {
     /// Every command, in the order they are listed to the user.
-    pub const ALL: [Self; 53] = [
+    pub const ALL: [Self; 54] = [
         Self::NewTab,
         Self::QuickConnect,
         Self::CloseTab,
@@ -175,6 +177,7 @@ impl Command {
         Self::ShowAll,
         Self::Minimize,
         Self::Zoom,
+        Self::ToggleFullScreen,
         Self::Quit,
     ];
 
@@ -233,6 +236,7 @@ impl Command {
             Self::ShowAll => "show-all",
             Self::Minimize => "minimize",
             Self::Zoom => "zoom",
+            Self::ToggleFullScreen => "toggle-full-screen",
             Self::Quit => "quit",
         }
     }
@@ -292,6 +296,7 @@ impl Command {
             Self::ShowAll => Text::ShowAllMenu,
             Self::Minimize => Text::MinimizeMenu,
             Self::Zoom => Text::ZoomMenu,
+            Self::ToggleFullScreen => Text::FullScreen,
             Self::Quit => Text::Quit,
         }
     }
@@ -361,7 +366,10 @@ pub const SECTIONS: [(Text, Groups); 7] = {
                 &[C::Reconnect, C::Diagnose, C::Summary, C::ShowLogs],
             ],
         ),
-        (Text::WindowMenu, &[&[C::Minimize, C::Zoom]]),
+        (
+            Text::WindowMenu,
+            &[&[C::Minimize, C::Zoom], &[C::ToggleFullScreen]],
+        ),
     ]
 };
 
