@@ -89,6 +89,8 @@ fn row(label: String, control: AnyElement, origin: Option<AnyElement>) -> AnyEle
 pub struct DialogView {
     /// What is shown, and what was typed.
     pub dialog: Dialog,
+    /// Whether the form is a page of another window, drawn in place.
+    embedded: bool,
     /// The button drawn above the others.
     main: Option<Role>,
     focus: FocusHandle,
@@ -151,6 +153,7 @@ impl DialogView {
     /// Shows a dialog.
     pub fn new(dialog: Dialog, cx: &mut Context<Self>) -> Self {
         Self {
+            embedded: false,
             // Asked now: where the keyboard goes next says nothing of it.
             main: dialog.main_role(),
             shown: dialog.state(),
@@ -173,6 +176,11 @@ impl DialogView {
             square: Rc::default(),
             slider: Rc::default(),
         }
+    }
+
+    /// Makes the form a page of another window, drawn in place.
+    pub fn embed(&mut self) {
+        self.embedded = true;
     }
 
     /// A click beside the dialog: it closes a form that was not changed. One that
@@ -2258,25 +2266,28 @@ impl Render for DialogView {
             .flex()
             .flex_col()
             .gap_3()
-            // A list in columns needs more room.
-            .w(px(if self.dialog.table.is_some() {
-                760.0
-            } else if self.dialog.area.is_some() {
-                640.0
-            } else if paged {
-                PAGED_WIDTH
-            } else {
-                520.0
-            }))
-            .max_w_full()
             .max_h_full()
             .overflow_hidden()
-            .p_4()
-            .rounded_xl()
-            .border_1()
-            .border_color(border)
-            .bg(paper)
-            .shadow_lg()
+            .when(self.embedded, |card| card.w_full())
+            .when(!self.embedded, |card| {
+                // A list in columns needs more room.
+                card.w(px(if self.dialog.table.is_some() {
+                    760.0
+                } else if self.dialog.area.is_some() {
+                    640.0
+                } else if paged {
+                    PAGED_WIDTH
+                } else {
+                    520.0
+                }))
+                .max_w_full()
+                .p_4()
+                .rounded_xl()
+                .border_1()
+                .border_color(border)
+                .bg(paper)
+                .shadow_lg()
+            })
             .child(input)
             .children(self.dialog.logo.then(|| {
                 div()
@@ -2285,12 +2296,12 @@ impl Render for DialogView {
                     .py_2()
                     .child(icons::wordmark(300.0, theme))
             }))
-            .child(
+            .children((!self.embedded).then(|| {
                 div()
                     .text_size(px(16.0))
                     .font_weight(gpui::FontWeight::BOLD)
-                    .child(SharedString::from(self.dialog.title.clone())),
-            )
+                    .child(SharedString::from(self.dialog.title.clone()))
+            }))
             .children(
                 self.dialog
                     .error
@@ -2350,6 +2361,23 @@ impl Render for DialogView {
                     .children(buttons),
             );
 
+        if self.embedded {
+            return div()
+                .size_full()
+                .min_h_0()
+                .text_color(text)
+                .text_size(px(13.0))
+                .track_focus(&self.focus)
+                .key_context("Dialog")
+                .on_scroll(|_, _, cx| cx.stop_propagation())
+                .on_key_down(cx.listener(Self::key_down))
+                .on_action(cx.listener(Self::paste_clipboard))
+                .on_action(cx.listener(Self::copy))
+                .on_action(cx.listener(Self::cut))
+                .on_action(cx.listener(Self::select_all))
+                .child(card)
+                .into_any_element();
+        }
         div()
             .absolute()
             .top_0()
@@ -2398,6 +2426,7 @@ impl Render for DialogView {
             .on_action(cx.listener(Self::cut))
             .on_action(cx.listener(Self::select_all))
             .child(card)
+            .into_any_element()
     }
 }
 

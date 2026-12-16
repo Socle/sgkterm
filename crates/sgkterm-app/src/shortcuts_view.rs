@@ -30,6 +30,8 @@ pub struct ShortcutsView {
     problem: Option<String>,
     focus: FocusHandle,
     scroll: ScrollHandle,
+    /// Whether the list is a page of the settings, not a window of its own.
+    embedded: bool,
     /// Takes the chord awaited before any command does.
     _typed: Subscription,
 }
@@ -74,8 +76,14 @@ impl ShortcutsView {
             problem,
             focus: cx.focus_handle(),
             scroll: ScrollHandle::new(),
+            embedded: false,
             _typed: typed,
         }
+    }
+
+    /// Makes the list a page of the settings, drawn in place.
+    pub fn embed(&mut self) {
+        self.embedded = true;
     }
 
     fn intercept(&mut self, keystroke: &Keystroke, window: &mut Window, cx: &mut Context<Self>) {
@@ -254,22 +262,25 @@ impl Render for ShortcutsView {
             .flex()
             .flex_col()
             .gap_3()
-            .w(px(560.0))
-            .max_w_full()
             .max_h_full()
             .overflow_hidden()
-            .p_4()
-            .rounded_xl()
-            .border_1()
-            .border_color(appearance::colour(theme.border()))
-            .bg(appearance::colour(theme.background))
-            .shadow_lg()
-            .child(
+            .when(self.embedded, |card| card.size_full())
+            .when(!self.embedded, |card| {
+                card.w(px(560.0))
+                    .max_w_full()
+                    .p_4()
+                    .rounded_xl()
+                    .border_1()
+                    .border_color(appearance::colour(theme.border()))
+                    .bg(appearance::colour(theme.background))
+                    .shadow_lg()
+            })
+            .children((!self.embedded).then(|| {
                 div()
                     .text_size(px(16.0))
                     .font_weight(gpui::FontWeight::BOLD)
-                    .child(language.text(Text::ShortcutsTitle)),
-            )
+                    .child(language.text(Text::ShortcutsTitle))
+            }))
             .child({
                 let query = self.list.query();
                 div()
@@ -323,6 +334,18 @@ impl Render for ShortcutsView {
                     .child(close),
             );
 
+        if self.embedded {
+            return div()
+                .size_full()
+                .min_h_0()
+                .text_color(appearance::colour(theme.foreground))
+                .text_size(px(13.0))
+                .track_focus(&self.focus)
+                .key_context("Shortcuts")
+                .on_key_down(cx.listener(Self::key_down))
+                .child(card)
+                .into_any_element();
+        }
         div()
             .absolute()
             .top_0()
@@ -342,5 +365,6 @@ impl Render for ShortcutsView {
             .on_scroll(|_, _, cx| cx.stop_propagation())
             .on_key_down(cx.listener(Self::key_down))
             .child(card)
+            .into_any_element()
     }
 }

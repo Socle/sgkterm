@@ -4,37 +4,90 @@
 
 //! The window of the settings, and that of the highlighted words over it.
 
-use gpui::{AppContext, Context, Entity, Window};
+use gpui::{App, AppContext, Context, Entity, Window};
 use sgkterm_core::{
     dialog::{Dialog, Role},
+    menu::Command,
     settings::{Settings, USUAL_FONT_SIZE, zoomed},
+    settings_page::Category,
 };
 
 use super::{MainWindow, Overlay};
 use crate::{
-    appearance,
+    actions, appearance,
     dialog_view::{DialogEvent, DialogView},
-    font_view::{FontEvent, FontView},
     preferences::{self, Preferences},
+    settings_view::{SettingsEvent, SettingsView, Start},
 };
 
 impl MainWindow {
-    /// Shows the settings as the file has them now: it may have been changed by
-    /// hand or by the synchronisation. A file that cannot be applied is said so
-    /// and left alone.
+    /// Shows the settings page, on a category.
     pub(super) fn ask_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_settings(Start::Category(Category::General), window, cx);
+    }
+
+    /// Shows the settings page as the file has them now: they may have been
+    /// changed by hand or by the synchronisation. A file that cannot be applied
+    /// is said so and left alone.
+    pub(super) fn open_settings(
+        &mut self,
+        start: Start,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         // A preview would be left behind.
-        if matches!(self.overlay, Some(Overlay::Themes(_))) {
+        if self.previewing(cx) {
             return;
         }
-        let Some(folder) = preferences::folder() else {
+        let Some(settings) = self.stored_settings(cx) else {
             return;
         };
+        let view = cx.new(|cx| SettingsView::new(settings, start, window, cx));
+        cx.subscribe_in(&view, window, |main, view, event, window, cx| match event {
+            SettingsEvent::Closed => main.dismiss(window, cx),
+            SettingsEvent::Saved(settings) => main.keep_settings(settings.clone(), cx),
+            SettingsEvent::Run(command) => {
+                // What only changes a setting leaves the page where it is.
+                if !matches!(
+                    command,
+                    Command::CheckForUpdates | Command::AutomaticUpdates
+                ) {
+                    main.dismiss(window, cx);
+                }
+                window.dispatch_action(actions::of(*command), cx);
+                view.update(cx, |_, cx| cx.notify());
+            }
+            SettingsEvent::TextSize(step) => main.zoom_text(*step, cx),
+            SettingsEvent::Font(font) => {
+                let font = font.clone();
+                main.change_settings(cx, move |settings| settings.font = font);
+            }
+            SettingsEvent::EditTheme(name) => main.edit_theme(name, window, cx),
+            SettingsEvent::EditWords => {
+                if let Some(settings) = main.stored_settings(cx) {
+                    main.show_highlights(settings, 0, window, cx);
+                }
+            }
+        })
+        .detach();
+        self.show(Overlay::Settings(view), window, cx);
+    }
+
+    /// Whether a theme is being previewed, which another window would leave
+    /// behind.
+    pub(super) fn previewing(&self, cx: &App) -> bool {
+        matches!(&self.overlay, Some(Overlay::Settings(view)) if view.read(cx).previewing())
+    }
+
+    /// The settings the file holds now; what cannot be read is said.
+    fn stored_settings(&mut self, cx: &mut Context<Self>) -> Option<Settings> {
+        let folder = preferences::folder()?;
         match Settings::load(&folder.join("settings.toml")) {
-            Ok(settings) => self.show_settings(settings, window, cx),
+            Ok(settings) => Some(settings),
             Err(error) => {
                 let language = cx.global::<Preferences>().language;
                 self.tell_settings(&language.invalid_settings(&error.to_string()), cx);
+                None
             }
         }
     }
@@ -45,28 +98,22 @@ impl MainWindow {
         }
     }
 
-    /// Shows `draft`, what the window holds before it is saved.
-    fn show_settings(&mut self, draft: Settings, window: &mut Window, cx: &mut Context<Self>) {
-        let language = cx.global::<Preferences>().language;
-        let dialog = Dialog::settings_window(language, &draft);
-        self.show_draft(dialog, window, cx, move |main, view, role, window, cx| {
-            if role == Role::Cancel {
-                main.dismiss(window, cx);
-                return;
-            }
-            let read = view.update(cx, |view, cx| {
-                cx.notify();
-                view.dialog.settings_form(&draft)
-            });
-            let Some(settings) = read else {
-                return;
-            };
-            if role == Role::Highlights {
-                main.show_highlights(settings, 0, window, cx);
-            } else {
-                main.dismiss(window, cx);
-                main.keep_settings(settings, cx);
-            }
+    /// Changes the settings as the file has them now, and keeps them.
+    fn change_settings(&mut self, cx: &mut Context<Self>, change: impl FnOnce(&mut Settings)) {
+        if let Some(mut settings) = self.stored_settings(cx) {
+            change(&mut settings);
+            self.keep_settings(settings, cx);
+        }
+    }
+
+    /// Makes the text of the terminals one step larger or smaller, or, when no
+    /// step is given, of its usual size. Written in the settings at once, as the
+    /// font is.
+    pub(super) fn zoom_text(&mut self, step: Option<i16>, cx: &mut Context<Self>) {
+        self.change_settings(cx, |settings| {
+            settings.font_size = step
+                .map(|step| zoomed(settings.text_size(), step))
+                .filter(|&size| size != USUAL_FONT_SIZE);
         });
     }
 
@@ -82,67 +129,20 @@ impl MainWindow {
         }
         // The language of what is shown stays until the next start.
         let preferences = cx.global_mut::<Preferences>();
-        preferences.settings = settings;
+        preferences.settings = settings.clone();
         preferences.problem = None;
-        // The font applies at once.
+        // The font and its size apply at once.
         appearance::Fonts::reload(cx);
+        // The page, when it is open, shows what is kept.
+        if let Some(Overlay::Settings(view)) = &self.overlay {
+            view.update(cx, |view, cx| view.refresh(settings, cx));
+        }
         cx.refresh_windows();
     }
 
-    /// Makes the text of the terminals one step larger or smaller, or, when no
-    /// step is given, of its usual size. Written in the settings at once, as the
-    /// font is.
-    pub(super) fn zoom_text(&mut self, step: Option<i16>, cx: &mut Context<Self>) {
-        let Some(folder) = preferences::folder() else {
-            return;
-        };
-        let file = folder.join("settings.toml");
-        // What the file holds now: it may have been changed by hand.
-        let mut settings = match Settings::load(&file) {
-            Ok(settings) => settings,
-            Err(error) => {
-                let language = cx.global::<Preferences>().language;
-                self.tell_settings(&language.invalid_settings(&error.to_string()), cx);
-                return;
-            }
-        };
-        settings.font_size = step
-            .map(|step| zoomed(settings.text_size(), step))
-            .filter(|&size| size != USUAL_FONT_SIZE);
-        self.keep_settings(settings, cx);
-    }
-
-    /// The list of fonts. The font chosen is written in the settings file at once,
-    /// as a theme is.
+    /// The list of fonts, on the page of the settings.
     pub(super) fn choose_font(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        // A preview would be left behind.
-        if matches!(self.overlay, Some(Overlay::Themes(_))) {
-            return;
-        }
-        let Some(folder) = preferences::folder() else {
-            return;
-        };
-        let file = folder.join("settings.toml");
-        // What the file holds now: it may have been changed by hand.
-        let settings = match Settings::load(&file) {
-            Ok(settings) => settings,
-            Err(error) => {
-                let language = cx.global::<Preferences>().language;
-                self.tell_settings(&language.invalid_settings(&error.to_string()), cx);
-                return;
-            }
-        };
-        let fonts = cx.new(|cx| FontView::new(settings.font.as_deref(), cx));
-        cx.subscribe_in(&fonts, window, move |main, _, event, window, cx| {
-            main.dismiss(window, cx);
-            if let FontEvent::Chosen(font) = event {
-                let mut settings = settings.clone();
-                settings.font = font.clone();
-                main.keep_settings(settings, cx);
-            }
-        })
-        .detach();
-        self.show(Overlay::Fonts(fonts), window, cx);
+        self.open_settings(Start::Fonts, window, cx);
     }
 
     fn show_highlights(
@@ -174,7 +174,11 @@ impl MainWindow {
                     let current = chosen.first().copied().unwrap_or_default();
                     main.show_highlights(draft, current, window, cx);
                 }
-                _ => main.show_settings(draft, window, cx),
+                // Done: the words are kept, and the page is shown again.
+                _ => {
+                    main.keep_settings(draft, cx);
+                    main.open_settings(Start::Category(Category::Appearance), window, cx);
+                }
             }
         });
     }
@@ -223,6 +227,6 @@ impl MainWindow {
             chosen(main, view, *role, window, cx);
         })
         .detach();
-        self.show(Overlay::Settings(dialog), window, cx);
+        self.show(Overlay::Draft(dialog), window, cx);
     }
 }

@@ -29,6 +29,7 @@ mod preferences;
 mod saved;
 mod secrets;
 mod servers;
+mod settings_view;
 mod shortcuts_view;
 mod side_view;
 mod snippets_view;

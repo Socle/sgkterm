@@ -53,6 +53,7 @@ pub mod recording;
 pub mod search;
 pub mod session;
 pub mod settings;
+pub mod settings_page;
 pub mod sftp;
 pub mod shell_marks;
 pub mod shortcut_list;

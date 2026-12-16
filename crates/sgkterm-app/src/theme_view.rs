@@ -39,6 +39,8 @@ pub struct ThemeView {
     scroll: ScrollHandle,
     /// Files that could not be taken, and why.
     problems: Vec<String>,
+    /// Whether the list is a page of the settings, not a window of its own.
+    embedded: bool,
 }
 
 impl EventEmitter<ThemeEvent> for ThemeView {}
@@ -70,9 +72,15 @@ impl ThemeView {
             focus: cx.focus_handle(),
             scroll: ScrollHandle::new(),
             problems,
+            embedded: false,
         };
         view.show(cx);
         view
+    }
+
+    /// Makes the list a page of the settings, drawn in place.
+    pub fn embed(&mut self) {
+        self.embedded = true;
     }
 
     /// Previews the highlighted theme and brings it into view.
@@ -411,22 +419,25 @@ impl Render for ThemeView {
             .flex()
             .flex_col()
             .gap_3()
-            .w(px(520.0))
-            .max_w_full()
             .max_h_full()
             .overflow_hidden()
-            .p_4()
-            .rounded_xl()
-            .border_1()
-            .border_color(border)
-            .bg(paper)
-            .shadow_lg()
-            .child(
+            .when(self.embedded, |card| card.size_full())
+            .when(!self.embedded, |card| {
+                card.w(px(520.0))
+                    .max_w_full()
+                    .p_4()
+                    .rounded_xl()
+                    .border_1()
+                    .border_color(border)
+                    .bg(paper)
+                    .shadow_lg()
+            })
+            .children((!self.embedded).then(|| {
                 div()
                     .text_size(px(16.0))
                     .font_weight(gpui::FontWeight::BOLD)
-                    .child(language.text(Text::ThemesTitle)),
-            )
+                    .child(language.text(Text::ThemesTitle))
+            }))
             .child(follow)
             .children(slots)
             .child(
@@ -447,6 +458,18 @@ impl Render for ThemeView {
             }))
             .child(buttons);
 
+        if self.embedded {
+            return div()
+                .size_full()
+                .min_h_0()
+                .text_color(text)
+                .text_size(px(13.0))
+                .track_focus(&self.focus)
+                .key_context("Themes")
+                .on_key_down(cx.listener(Self::key_down))
+                .child(card)
+                .into_any_element();
+        }
         div()
             .absolute()
             .top_0()
@@ -474,5 +497,6 @@ impl Render for ThemeView {
             .on_scroll(|_, _, cx| cx.stop_propagation())
             .on_key_down(cx.listener(Self::key_down))
             .child(card)
+            .into_any_element()
     }
 }

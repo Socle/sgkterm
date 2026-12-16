@@ -46,6 +46,8 @@ pub struct FontView {
     composing: String,
     focus: FocusHandle,
     scroll: UniformListScrollHandle,
+    /// Whether the list is a page of the settings, not a window of its own.
+    embedded: bool,
 }
 
 impl EventEmitter<FontEvent> for FontView {}
@@ -68,9 +70,15 @@ impl FontView {
             composing: String::new(),
             focus: cx.focus_handle(),
             scroll: UniformListScrollHandle::new(),
+            embedded: false,
         };
         view.show(cx);
         view
+    }
+
+    /// Makes the list a page of the settings, drawn in place.
+    pub fn embed(&mut self) {
+        self.embedded = true;
     }
 
     /// Shows the highlighted font in the terminals and brings it into view.
@@ -353,22 +361,25 @@ impl Render for FontView {
             .flex()
             .flex_col()
             .gap_3()
-            .w(px(560.0))
-            .max_w_full()
             .max_h_full()
             .overflow_hidden()
-            .p_4()
-            .rounded_xl()
-            .border_1()
-            .border_color(border)
-            .bg(paper)
-            .shadow_lg()
-            .child(
+            .when(self.embedded, |card| card.size_full())
+            .when(!self.embedded, |card| {
+                card.w(px(560.0))
+                    .max_w_full()
+                    .p_4()
+                    .rounded_xl()
+                    .border_1()
+                    .border_color(border)
+                    .bg(paper)
+                    .shadow_lg()
+            })
+            .children((!self.embedded).then(|| {
                 div()
                     .text_size(px(16.0))
                     .font_weight(gpui::FontWeight::BOLD)
-                    .child(language.text(Text::FontsTitle)),
-            )
+                    .child(language.text(Text::FontsTitle))
+            }))
             .child(search)
             .child(all)
             .child(list)
@@ -385,6 +396,22 @@ impl Render for FontView {
             )
             .child(buttons);
 
+        if self.embedded {
+            return div()
+                .size_full()
+                .min_h_0()
+                .text_color(text)
+                .text_size(px(13.0))
+                .track_focus(&self.focus)
+                .key_context("Fonts")
+                .on_key_down(cx.listener(Self::key_down))
+                .on_action(cx.listener(Self::paste_clipboard))
+                .on_action(cx.listener(Self::copy))
+                .on_action(cx.listener(Self::cut))
+                .on_action(cx.listener(Self::select_all))
+                .child(card)
+                .into_any_element();
+        }
         div()
             .absolute()
             .top_0()
@@ -416,6 +443,7 @@ impl Render for FontView {
             .on_action(cx.listener(Self::cut))
             .on_action(cx.listener(Self::select_all))
             .child(card)
+            .into_any_element()
     }
 }
 

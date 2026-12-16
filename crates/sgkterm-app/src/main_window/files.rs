@@ -19,7 +19,7 @@ impl MainWindow {
     /// Shows the panel of files, asks the server of the pane in front for its
     /// own, and gives the panel the keyboard.
     pub(super) fn show_files(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if matches!(self.overlay, Some(Overlay::Themes(_))) {
+        if self.previewing(cx) {
             return;
         }
         if !matches!(self.side, Some(SidePanel::Files(_))) {
