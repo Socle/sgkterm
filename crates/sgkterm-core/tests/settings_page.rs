@@ -37,6 +37,7 @@ fn a_search_finds_the_categories_that_have_every_word() {
         matching(Language::French, "historique"),
         [Category::Terminal]
     );
+    assert_eq!(matching(english, "zoom"), [Category::Appearance]);
     assert!(matching(english, "zzzz").is_empty());
 }
 

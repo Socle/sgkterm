@@ -425,6 +425,7 @@ impl Render for SettingsView {
             .children(list)
             .children(nothing);
 
+        let found = !shown.is_empty();
         let heading = div()
             .flex_none()
             .text_size(px(16.0))
@@ -437,8 +438,8 @@ impl Render for SettingsView {
             .min_w_0()
             .min_h_0()
             .gap_3()
-            .child(heading)
-            .child(self.content(theme, cx));
+            .children(found.then_some(heading))
+            .children(found.then(|| self.content(theme, cx)));
 
         let card = div()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())

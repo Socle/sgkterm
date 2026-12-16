@@ -107,6 +107,10 @@ pub fn matching(language: Language, query: &str) -> Vec<Category> {
                 said.push(' ');
                 said.push_str(&language.text(*setting).to_lowercase());
             }
+            if *category == Category::Appearance {
+                // What is looked for by another name.
+                said.push_str(" zoom");
+            }
             for command in category.commands() {
                 said.push(' ');
                 said.push_str(&language.text(command.label()).to_lowercase());

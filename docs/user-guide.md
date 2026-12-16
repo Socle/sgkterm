@@ -3,7 +3,7 @@
 SGKterm is an SSH client. It keeps your servers in one place and signs you in,
 with Kerberos if you have it.
 
-Shortcuts are written macOS / Linux. You can change them in *Shortcuts…*.
+Shortcuts are written macOS / Linux. You can change them in *Settings…* → *Keyboard* (or *Shortcuts…*).
 A right click shows what you can do with almost anything. The shortcuts your system
 gives its windows work here too (full screen, minimize, hide); the *Window* menu
 lists them, and *Shortcuts…* changes them.
@@ -175,9 +175,29 @@ to these services itself.
 
 ## Settings
 
-Open the *SGKterm* menu and choose **Settings…**. **Highlighted words…** adds,
-changes or removes the words coloured in terminals. Nothing is written before
-**Save**. A new language applies after a restart.
+Everything you can set is in one page: ⌘, / Ctrl+Alt+, or **Settings…** in the
+*SGKterm* menu. Categories are on the left; type to search them by the name of a
+setting ("history", "lock", "font"…).
+
+| Category | What you find |
+|---|---|
+| General | Language, updates (when your build updates itself) |
+| Appearance | Theme, font, text size of the terminals, highlighted words |
+| Terminal | History, notice at the end of a command, Option key (macOS) |
+| Keyboard | The list of shortcuts, with its own search |
+| Security | Time before the vault locks, delegation of the Kerberos ticket, and buttons to the vault, the keys and the master password |
+| Kerberos | Authority of the realm, configuration, ticket |
+| Advanced | SSH agent |
+
+- A form is written by **Save**, and also when you go to another category (a
+  value that cannot be understood is said and keeps you where you are).
+- **Appearance** shows what is chosen. *Choose…* opens the list of themes or fonts
+  in the page; **Apply** or **Cancel** brings you back. The text size
+  has − and +, and *Usual*; it only changes the terminals, not the menus.
+- The commands of the *View* menu (*Themes…*, *Fonts…*, larger and smaller text)
+  and *Shortcuts…* open this page on the right category.
+- Esc clears the search, then leaves the page. A new language applies after a
+  restart.
 
 The window writes the file `settings.toml`, which you may also edit by hand:
 
@@ -207,7 +227,7 @@ bounces on macOS; on Ubuntu and KDE the icon is marked urgent. On servers,
 check that your rules allow the line SGKterm types: it is not shown, and bash
 removes it from its history.
 
-The size of the text of the terminals (not of the windows and menus) is changed from the *View* menu or with the shortcuts above (8 to
+The size of the text of the terminals (not of the windows and menus) is changed from the *View* menu, from *Settings…* → *Appearance*, or with the shortcuts above (8 to
 40 points, kept in the settings). Themes are in the *View* menu. You can import iTerm2 themes.
 
 ## More

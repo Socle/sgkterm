@@ -11,8 +11,10 @@ A trial build, *SGKterm Dev*, uses `SGKterm Dev` and `sgkterm-dev`.
 
 ## Settings file
 
-*Settings…* (*SGKterm* menu; no shortcut unless you give one) changes everything
-in `settings.toml`. You can also edit the file.
+*Settings…* (⌘, on macOS, Ctrl+Alt+, on Linux; also in the *SGKterm* menu) gathers
+the settings in one page, by category: General, Appearance, Terminal, Keyboard,
+Security, Kerberos, Advanced. A search field above the categories finds a setting
+by name. The page writes `settings.toml`; you can also edit the file.
 
 - Only what you change is written; your comments stay.
 - A file that cannot be read is reported and left alone.

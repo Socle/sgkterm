@@ -180,7 +180,7 @@ pictures. Kitty and Sixel are not read.
 
 ## Shortcuts
 
-*Shortcuts…* (*SGKterm* menu or right click) lists every command. Type to search
+*Settings…* → *Keyboard* (also *Shortcuts…* in the *SGKterm* menu or by right click) lists every command. Type to search
 by name or by shortcut (Backspace takes a letter back, Escape clears the search).
 Return or double click, then the new keys. Delete removes a shortcut; a button
 restores the defaults.
@@ -228,7 +228,7 @@ tab with the last one.
 
 ## Font
 
-*View* → *Fonts…*, next to the themes, lists the fonts of the computer whose letters
+*View* → *Fonts…* (also *Settings…* → *Appearance*) lists the fonts of the computer whose letters
 all have the same width (a terminal needs it), JetBrains Mono NL, the usual one,
 first. Six more are shipped with the application (Source Code Pro, IBM Plex Mono, Hack,
 Roboto Mono, Inconsolata and Fira Mono), whose licences are in its *Licences*. Some
