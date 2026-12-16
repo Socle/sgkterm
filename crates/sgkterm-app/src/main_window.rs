@@ -218,6 +218,9 @@ pub struct MainWindow {
     /// Whether that page is shown in the place of the tabs. It always is when
     /// no tab is open.
     at_home: bool,
+    /// Whether the vault is shown again once the form opened from one of its
+    /// lines is done with.
+    back_to_vault: bool,
     /// Whether the window lets what is behind it be seen, as last told to the
     /// system.
     see_through: bool,
@@ -265,6 +268,7 @@ impl MainWindow {
             focus: cx.focus_handle(),
             home,
             at_home: true,
+            back_to_vault: false,
             see_through: false,
             overlay: None,
             leaving: false,
@@ -646,6 +650,17 @@ impl MainWindow {
         cx: &mut Context<Self>,
     ) {
         let language = cx.global::<Preferences>().language;
+        // A line of an identity, a folder or a server opens what the lists of
+        // the inventory open, with the password among the rest.
+        if let Some(SecretId::Inventory { place, .. }) = &changed
+            && let Ok(defaults) = servers::defaults(cx)
+            && let Some(form) = Dialog::edit_place(language, place, &defaults)
+        {
+            self.back_to_vault = true;
+            let home = self.home.clone();
+            self.present(&home, form, None, window, cx);
+            return;
+        }
         let catalog = servers::catalog(cx);
         let dialog = match &changed {
             Some(SecretId::Sudo(account)) => {
@@ -1311,7 +1326,11 @@ impl MainWindow {
                         servers::redraw(&mut view.browser, cx);
                         cx.notify();
                     });
-                    main.back_home(window, cx);
+                    if std::mem::take(&mut main.back_to_vault) {
+                        main.show_panel(PanelKind::Vault, None, window, cx);
+                    } else {
+                        main.back_home(window, cx);
+                    }
                     // A tag that went may leave a password of `sudo` unoffered.
                     main.ask_lost_sudo(window, cx);
                 }

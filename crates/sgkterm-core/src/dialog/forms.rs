@@ -1173,6 +1173,44 @@ impl Dialog {
         )
     }
 
+    /// The form of what a line of the vault stands for, as the lists of the
+    /// inventory open it: an identity, a folder or a server, by the place the
+    /// vault keeps its password under. `None` when it is gone, or is none of
+    /// these.
+    pub fn edit_place(language: Language, place: &str, defaults: &Defaults) -> Option<Self> {
+        let catalog = &defaults.catalog;
+        let (kind, name) = place.split_once(':')?;
+        match kind {
+            "identity" => {
+                let id: u64 = name.parse().ok()?;
+                let known = catalog
+                    .all_identities()
+                    .into_iter()
+                    .find(|known| known.identity.id == id)?;
+                Some(Self::identity_form(
+                    language,
+                    catalog,
+                    Some(&known),
+                    None,
+                    None,
+                ))
+            }
+            "folder" => {
+                let folder = FolderId(name.parse().ok()?);
+                Self::folder_form(language, Some(folder), FolderId::ROOT, defaults)
+            }
+            "manual" => {
+                let server = ServerId::Manual(name.parse().ok()?);
+                Self::server_form(language, Some(&server), FolderId::ROOT, defaults)
+            }
+            "name" => {
+                let server = ServerId::Discovered(name.to_owned());
+                Self::server_form(language, Some(&server), FolderId::ROOT, defaults)
+            }
+            _ => None,
+        }
+    }
+
     /// The form of a folder, or of a new one put under `parent`; `None` when the
     /// folder is gone.
     pub(crate) fn folder_form(
