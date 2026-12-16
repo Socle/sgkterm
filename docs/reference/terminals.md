@@ -35,9 +35,10 @@ A tab holds up to 16 terminals.
 | Move the pane to a new tab | ⌥⌘T (Ctrl+Shift+Alt+D) |
 
 **New pane.** It connects nothing yet. It offers the same server (Return), a local
-terminal, the home page, a quick connection, or the panes of another tab. Escape
-closes it, unless nothing else is left. While it has the keyboard, a server chosen
-anywhere goes into it. *Open beside* puts a server next to the focused pane.
+terminal, a search (*Find a server…*), a quick connection, or the panes of another tab.
+The search opens the command palette over the pane: a server found there opens in
+the pane, and Escape brings the choice back. Escape closes the pane, unless nothing
+else is left. While it has the keyboard, a server chosen anywhere goes into it. *Open beside* puts a server next to the focused pane.
 
 **Sizes.**
 
