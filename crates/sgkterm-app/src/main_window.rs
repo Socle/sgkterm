@@ -646,9 +646,14 @@ impl MainWindow {
         cx: &mut Context<Self>,
     ) {
         let language = cx.global::<Preferences>().language;
+        let catalog = servers::catalog(cx);
         let dialog = match &changed {
+            Some(SecretId::Sudo(account)) => {
+                let scope = servers::sudo_scope(account, cx);
+                Dialog::change_kept_sudo(language, account, scope.as_ref(), &catalog)
+            }
             Some(id) => Dialog::change_kept_password(language, id),
-            None => Dialog::add_password(language, &servers::catalog(cx)),
+            None => Dialog::add_password(language, &catalog),
         };
         let dialog = cx.new(|cx| DialogView::new(dialog, cx));
         cx.subscribe_in(&dialog, window, move |main, dialog, event, window, cx| {
@@ -662,10 +667,18 @@ impl MainWindow {
             let kept = dialog.update(cx, |view, cx| {
                 cx.notify();
                 let (id, secret, scope) = match &changed {
-                    Some(id) => (id.clone(), view.dialog.new_kept_value(language)?, None),
+                    Some(id @ SecretId::Sudo(_)) => {
+                        let (secret, scope) = view.dialog.kept_sudo_change(language)?;
+                        (id.clone(), secret, Some(scope))
+                    }
+                    Some(id) => (
+                        id.clone(),
+                        Some(view.dialog.new_kept_value(language)?),
+                        None,
+                    ),
                     None => {
                         let kept = view.dialog.kept_password(language)?;
-                        (kept.id, kept.secret, kept.scope)
+                        (kept.id, Some(kept.secret), kept.scope)
                     }
                 };
                 let id_for_scope = id.clone();
@@ -673,9 +686,12 @@ impl MainWindow {
                     if changed.is_none() && vault.secret(&id).is_some() {
                         return Err(language.text(Text::KeptAlready).to_owned());
                     }
-                    vault
-                        .remember(id, &secret)
-                        .map_err(|error| language.vault_error(&error))
+                    match &secret {
+                        Some(secret) => vault
+                            .remember(id, secret)
+                            .map_err(|error| language.vault_error(&error)),
+                        None => Ok(()),
+                    }
                 });
                 let written = written.and_then(|()| match (&id_for_scope, scope) {
                     (SecretId::Sudo(account), Some(scope)) => {

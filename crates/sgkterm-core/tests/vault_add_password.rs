@@ -157,3 +157,39 @@ fn the_account_is_checked_whatever_the_use() {
         assert!(form.error.is_some());
     }
 }
+
+#[test]
+fn another_scope_can_be_given_without_a_new_password() {
+    let catalog = catalog();
+    let mut form = Dialog::change_kept_sudo(Language::English, "alice", None, &catalog);
+    assert_eq!(
+        form.widgets(),
+        [Target::Field(0), Target::Field(1), Target::Choice(0)]
+    );
+    // Nothing typed keeps the password; the scope is the one shown.
+    let (secret, scope) = form.kept_sudo_change(Language::English).unwrap();
+    assert!(secret.is_none());
+    assert_eq!(scope, SudoScope::Everywhere);
+    choose(&mut form, 0, "Not offered");
+    let (_, scope) = form.kept_sudo_change(Language::English).unwrap();
+    assert_eq!(scope, SudoScope::Off);
+}
+
+#[test]
+fn the_tags_of_a_scope_are_shown_and_can_be_changed() {
+    let catalog = catalog();
+    let now = SudoScope::Tags(vec!["front".to_owned()]);
+    let mut form = Dialog::change_kept_sudo(Language::English, "alice", Some(&now), &catalog);
+    assert!(form.widgets().contains(&Target::Tags));
+    tag(&mut form, "back");
+    type_into(&mut form, 0, "again-one");
+    // Both fields must agree once a password is typed.
+    assert!(form.kept_sudo_change(Language::English).is_none());
+    type_into(&mut form, 1, "again-one");
+    let (secret, scope) = form.kept_sudo_change(Language::English).unwrap();
+    assert!(secret.is_some());
+    assert_eq!(
+        scope,
+        SudoScope::Tags(vec!["front".to_owned(), "back".to_owned()])
+    );
+}

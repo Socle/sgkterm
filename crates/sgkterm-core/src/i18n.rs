@@ -418,6 +418,12 @@ texts! {
         "Serveur, avec :port si ce n’est pas 22",
         "Servidor, con :puerto si no es 22"
     ),
+    /// The password, which stays as it is when nothing is typed.
+    PasswordFieldOrKeep => (
+        "New password (empty keeps it)",
+        "Nouveau mot de passe (vide : inchangé)",
+        "Nueva contraseña (vacía: sin cambios)"
+    ),
     /// What a password of the vault serves.
     PasswordUse => ("Use", "Usage", "Uso"),
     /// A password to log in at a server.

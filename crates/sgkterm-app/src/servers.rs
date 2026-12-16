@@ -447,6 +447,14 @@ pub fn catalog(cx: &App) -> Catalog {
     Catalog::new(&servers.inventory, &servers.organisation)
 }
 
+/// Where the password of `sudo` kept for `account` is offered, if it was said.
+pub fn sudo_scope(account: &str, cx: &App) -> Option<SudoScope> {
+    cx.global::<Servers>()
+        .organisation
+        .sudo_scope(account)
+        .cloned()
+}
+
 /// Says where the password of `sudo` kept for `account` is offered, and
 /// writes it. Says what prevented it.
 pub fn offer_sudo(

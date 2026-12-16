@@ -31,7 +31,7 @@ use crate::{
     recording::Record,
     server_address::ServerAddress,
     settings::TicketDelegation,
-    ssh::{Applied, Defaults, Hop, ProxySpec, RouteError, applied, printable},
+    ssh::{Applied, Defaults, Hop, ProxySpec, RouteError, Secret, applied, printable},
 };
 
 /// What typed for jump hosts or a key file means there is none.
@@ -527,6 +527,8 @@ pub(super) enum Form {
     },
     /// A password to keep in the vault: what it asks depends on what it serves.
     KeptPassword,
+    /// The password of `sudo` kept for an account, and where it is offered.
+    KeptSudo,
     /// Servers to file again, each where the rules chosen say.
     Reapply {
         moves: Vec<(ServerId, FolderId)>,
@@ -2492,9 +2494,108 @@ impl Dialog {
         }
     }
 
+    /// Another password of `sudo` for `account`, or only another scope: where
+    /// it is offered is chosen among the tags in use.
+    pub fn change_kept_sudo(
+        language: Language,
+        account: &str,
+        scope: Option<&SudoScope>,
+        catalog: &Catalog,
+    ) -> Self {
+        let label = |text| language.text(text).to_owned();
+        let mut tags = tag_input(language, Vec::new(), Vec::new(), catalog);
+        tags.only_known = true;
+        let with_tags = tags.has_known();
+        let mut places = vec![label(Text::SudoEverywhere)];
+        if with_tags {
+            places.push(label(Text::SudoWithTags));
+        }
+        places.push(label(Text::SudoNowhere));
+        let chosen = match scope {
+            Some(SudoScope::Tags(wanted)) if with_tags => {
+                tags.chips = wanted
+                    .iter()
+                    .map(|tag| Chip {
+                        name: tag.clone(),
+                        partial: None,
+                    })
+                    .collect();
+                1
+            }
+            Some(SudoScope::Off) => places.len() - 1,
+            _ => 0,
+        };
+        let mut dialog = Self::new(Kind::ChangeKept, language.text(Text::ChangeKeptTitle))
+            .field(label(Text::PasswordFieldOrKeep), true)
+            .field(label(Text::KeptPasswordAgain), true)
+            .choosing(
+                language.text(Text::SudoWhere),
+                Key::SudoWhere,
+                places,
+                chosen,
+            )
+            .buttons(
+                language,
+                &[(Text::Change, Role::Accept), (Text::Cancel, Role::Cancel)],
+            );
+        dialog.tags = Some(tags);
+        dialog.form = Some(Form::KeptSudo);
+        dialog
+            .body
+            .push(format!("{account} · {}", language.text(Text::SudoKind)));
+        dialog
+    }
+
+    /// Whether the scope asked for is the tags typed.
+    fn sudo_tags_chosen(&self) -> bool {
+        let with_tags = self.tags.as_ref().is_some_and(TagInput::has_known);
+        with_tags
+            && self
+                .choices
+                .first()
+                .is_some_and(|choice| choice.chosen == 1)
+    }
+
+    /// What [`Self::change_kept_sudo`] was given: the password, if one was
+    /// typed, and where it is offered.
+    pub fn kept_sudo_change(&mut self, language: Language) -> Option<(Option<Secret>, SudoScope)> {
+        let asked = self.choices.first().map_or(0, |choice| choice.chosen);
+        let scope = if self.sudo_tags_chosen() {
+            match self.sudo_scope(language) {
+                Ok(scope) => scope,
+                Err(problem) => {
+                    self.error = Some(problem);
+                    return None;
+                }
+            }
+        } else if asked == 0 {
+            SudoScope::Everywhere
+        } else {
+            SudoScope::Off
+        };
+        let typed = self
+            .fields
+            .first()
+            .is_some_and(|field| !field.input.text().is_empty())
+            || self
+                .fields
+                .get(1)
+                .is_some_and(|field| !field.input.text().is_empty());
+        let secret = if typed {
+            Some(self.typed_password(language, 0)?)
+        } else {
+            None
+        };
+        Some((secret, scope))
+    }
+
     /// Where the password of `sudo` being added is offered.
     fn sudo_scope(&self, language: Language) -> Result<SudoScope, String> {
-        if self.choices.get(1).is_none_or(|choice| choice.chosen == 0) {
+        let tags_asked = match self.form {
+            Some(Form::KeptSudo) => self.sudo_tags_chosen(),
+            _ => self.choices.get(1).is_some_and(|choice| choice.chosen == 1),
+        };
+        if !tags_asked {
             return Ok(SudoScope::Everywhere);
         }
         let chips = match &self.tags {
@@ -2642,6 +2743,13 @@ impl Dialog {
     /// The widgets of a form that does not show them all: a rule asks what to
     /// match, then only what that needs, then where to file.
     pub(super) fn form_widgets(&self) -> Option<Vec<Target>> {
+        if matches!(self.form, Some(Form::KeptSudo)) {
+            let mut widgets = vec![Target::Field(0), Target::Field(1), Target::Choice(0)];
+            if self.sudo_tags_chosen() {
+                widgets.push(Target::Tags);
+            }
+            return Some(widgets);
+        }
         if matches!(self.form, Some(Form::KeptPassword)) {
             let sudo = self
                 .choices
@@ -3351,7 +3459,7 @@ impl Dialog {
                 }
                 Ok(())
             }
-            Form::KeptPassword => Ok(()),
+            Form::KeptPassword | Form::KeptSudo => Ok(()),
             Form::Reapply { moves } => {
                 let folders: BTreeSet<FolderId> = moves.iter().map(|(_, folder)| *folder).collect();
                 for folder in folders {
