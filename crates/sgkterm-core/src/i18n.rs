@@ -466,6 +466,8 @@ texts! {
     ),
     /// The password again.
     KeptPasswordAgain => ("Password, again", "Mot de passe, de nouveau", "Contraseña, otra vez"),
+    /// Shown at the top of a list of options that is searched, before anything is typed.
+    TypeToSearch => ("Type to search", "Saisir pour chercher", "Escriba para buscar"),
     /// Under the password of an identity: it answers sudo too.
     IdentitySudoHint => (
         "This password also answers sudo on the servers that use this identity. For another password for sudo: Vault, Add a sudo password.",

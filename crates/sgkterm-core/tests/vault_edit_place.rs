@@ -103,3 +103,54 @@ fn an_identity_made_from_the_vault_belongs_to_a_folder_or_a_server() {
     // The password of the identity answers sudo too, and the form says so.
     assert!(form.body.join(" ").contains("sudo"));
 }
+
+/// A list of places that can be long is searched, not walked: what is typed
+/// keeps the options holding every word of it.
+#[test]
+fn the_place_of_an_identity_is_searched_by_typing() {
+    let language = Language::English;
+    let mut organisation = Organisation::default();
+    for name in ["web-1", "web-2", "db-1", "batch"] {
+        organisation
+            .add_server(NewServer {
+                name: name.to_owned(),
+                address: format!("{name}.example.test"),
+                folder: FolderId::ROOT,
+                ..NewServer::default()
+            })
+            .unwrap();
+    }
+    let catalog = Catalog::new(&Inventory::default(), &organisation);
+    let mut form = Dialog::add_linked_identity(language, &catalog).unwrap();
+    let rank = form
+        .choices
+        .iter()
+        .position(|choice| choice.label == language.text(Text::DefinedForLabel))
+        .unwrap();
+    assert!(form.choices[rank].searchable);
+
+    form.open_choice(rank);
+    assert_eq!(form.visible_options(rank).len(), 4);
+    form.seek("WEB");
+    let shown = form.visible_options(rank);
+    assert_eq!(shown.len(), 2);
+    // The first one found is highlighted, and the arrows stay among them.
+    assert_eq!(form.opened(), Some((rank, shown[0])));
+    form.highlight(true);
+    assert_eq!(form.opened(), Some((rank, shown[1])));
+    form.highlight(true);
+    assert_eq!(form.opened(), Some((rank, shown[0])));
+    // What is typed is shown, and taking a letter back widens the search.
+    assert_eq!(form.typed_in_list(), Some("web"));
+    form.seek("-2");
+    assert_eq!(form.visible_options(rank).len(), 1);
+    form.seek_back();
+    form.seek_back();
+    assert_eq!(form.visible_options(rank).len(), 2);
+    // Nothing found, nothing to pick.
+    form.seek("zzz");
+    assert!(form.visible_options(rank).is_empty());
+    let before = form.choices[rank].chosen;
+    assert!(form.submit().is_none());
+    assert_eq!(form.choices[rank].chosen, before);
+}

@@ -700,7 +700,16 @@ impl Dialog {
             several: None,
             hint: None,
             key,
+            searchable: false,
         });
+        self
+    }
+
+    /// Lets the list of the last choice be searched by typing.
+    fn searching(mut self) -> Self {
+        if let Some(choice) = self.choices.last_mut() {
+            choice.searchable = true;
+        }
         self
     }
 
@@ -1982,12 +1991,14 @@ impl Dialog {
             .with_choice_hint(language.text(Text::SingleUseHint));
         // An identity belongs to the place it was made for: it is chosen once.
         let mut dialog = match editing {
-            None => dialog.choosing(
-                language.text(Text::DefinedForLabel),
-                Key::Folder,
-                places,
-                scope,
-            ),
+            None => dialog
+                .choosing(
+                    language.text(Text::DefinedForLabel),
+                    Key::Folder,
+                    places,
+                    scope,
+                )
+                .searching(),
             Some(_) => {
                 let mut dialog = dialog;
                 dialog.body.push(format!(

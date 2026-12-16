@@ -118,6 +118,8 @@ pub struct Choice {
     key: forms::Key,
     /// What holds while it is left to inherit.
     pub inherited: Option<Inheritance>,
+    /// Whether its list is searched: what is typed keeps the options holding it.
+    pub searchable: bool,
 }
 
 /// What a choice taking several of its options holds.
@@ -2207,6 +2209,38 @@ impl Dialog {
         self.list = None;
     }
 
+    /// The options of a choice that are shown: all of them, or in a list that is
+    /// searched, those holding every word typed.
+    pub fn visible_options(&self, rank: usize) -> Vec<usize> {
+        let Some(choice) = self.choices.get(rank) else {
+            return Vec::new();
+        };
+        let typed = match &self.list {
+            Some(list) if list.rank == rank && choice.searchable => list.typed.as_str(),
+            _ => "",
+        };
+        let words: Vec<&str> = typed.split_whitespace().collect();
+        choice
+            .options
+            .iter()
+            .enumerate()
+            .filter(|(_, option)| {
+                let option = option.to_lowercase();
+                words.iter().all(|word| option.contains(word))
+            })
+            .map(|(rank, _)| rank)
+            .collect()
+    }
+
+    /// What is typed in the open list of a choice that is searched.
+    pub fn typed_in_list(&self) -> Option<&str> {
+        let list = self.list.as_ref()?;
+        self.choices
+            .get(list.rank)?
+            .searchable
+            .then_some(list.typed.as_str())
+    }
+
     /// The choice whose list is open, and the option highlighted in it.
     pub fn opened(&self) -> Option<(usize, usize)> {
         self.list.as_ref().map(|list| (list.rank, list.option))
@@ -2232,6 +2266,27 @@ impl Dialog {
 
     /// Highlights the following option of the open list, or the preceding one.
     pub fn highlight(&mut self, forward: bool) {
+        let Some(rank) = self.list.as_ref().map(|list| list.rank) else {
+            return;
+        };
+        let searched = self
+            .choices
+            .get(rank)
+            .is_some_and(|choice| choice.searchable);
+        if searched {
+            let shown = self.visible_options(rank);
+            if let (Some(list), false) = (&mut self.list, shown.is_empty()) {
+                let at = shown.iter().position(|&option| option == list.option);
+                let next = match (at, forward) {
+                    (None, true) => 0,
+                    (None, false) => shown.len() - 1,
+                    (Some(at), true) => (at + 1) % shown.len(),
+                    (Some(at), false) => (at + shown.len() - 1) % shown.len(),
+                };
+                list.option = shown[next];
+            }
+            return;
+        }
         let Some(list) = &mut self.list else {
             return;
         };
@@ -2295,6 +2350,19 @@ impl Dialog {
     /// The first option starting with what is typed, or one of whose folders
     /// does; failing that, the first one holding it.
     fn find_typed(&mut self) {
+        // Where the list is searched, the first of the options kept is highlighted.
+        if let Some(rank) = self.list.as_ref().map(|list| list.rank)
+            && self
+                .choices
+                .get(rank)
+                .is_some_and(|choice| choice.searchable)
+        {
+            let shown = self.visible_options(rank);
+            if let (Some(list), Some(&first)) = (&mut self.list, shown.first()) {
+                list.option = first;
+            }
+            return;
+        }
         let Some(list) = &mut self.list else {
             return;
         };
@@ -2412,7 +2480,10 @@ impl Dialog {
     pub fn submit(&mut self) -> Option<Role> {
         // In an open list, Return picks.
         if let Some((rank, option)) = self.opened() {
-            self.pick(rank, option);
+            // Where the list is searched, only what is shown is picked.
+            if self.visible_options(rank).contains(&option) {
+                self.pick(rank, option);
+            }
             return None;
         }
         if self.target() == Target::Table {
