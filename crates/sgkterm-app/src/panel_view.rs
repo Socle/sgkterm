@@ -27,7 +27,7 @@ use crate::{
     icons::{self, Icon},
     keys, saved,
     secrets::{self, Secrets},
-    servers::Servers,
+    servers::{self, Servers},
     text_input::{TextInput, text_input},
     ui::{self, Look},
 };
@@ -278,6 +278,9 @@ impl PanelView {
         if let Err(error) = secrets.vault.with(|vault| vault.forget(&entry)) {
             let language = cx.global::<Preferences>().language;
             self.status = Some(language.vault_error(&error));
+        } else if let SecretId::Sudo(account) = &entry {
+            // Where it was offered goes with it.
+            servers::forget_sudo_scope(account, cx);
         }
         self.reload(cx);
         cx.notify();

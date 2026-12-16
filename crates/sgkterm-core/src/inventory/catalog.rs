@@ -624,6 +624,31 @@ impl Catalog {
         }
     }
 
+    /// Whether some server, folder or rule still carries `tag`.
+    pub fn tag_in_use(&self, tag: &str) -> bool {
+        let same = |other: &String| key(other) == key(tag);
+        self.entries.iter().any(|entry| tagged(entry).any(same))
+            || self
+                .folders
+                .values()
+                .any(|folder| folder.tags.iter().any(same))
+            || self.tag_rules.iter().any(|rule| rule.tags.iter().any(same))
+    }
+
+    /// The accounts whose password of `sudo` is offered by tags that nothing
+    /// carries any more, which can therefore never be offered.
+    pub fn sudo_without_tags(&self) -> Vec<String> {
+        self.sudo
+            .iter()
+            .filter_map(|(account, scope)| match scope {
+                SudoScope::Tags(wanted) if !wanted.iter().any(|tag| self.tag_in_use(tag)) => {
+                    Some(account.clone())
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
     /// What the inventory sets for a server.
     pub fn effective(&self, entry: &Entry) -> Effective {
         let mut effective = Effective::default();

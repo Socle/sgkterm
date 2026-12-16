@@ -232,3 +232,38 @@ fn a_scope_needs_an_account_and_real_tags() {
     );
     assert_eq!(organisation.sudo_scope("alice"), None);
 }
+
+#[test]
+fn a_scope_whose_tags_are_all_gone_is_found() {
+    let mut organisation = Organisation::default();
+    let id = organisation
+        .add_server(NewServer {
+            name: "web".to_owned(),
+            address: "web.sgkterm.test".to_owned(),
+            folder: FolderId::ROOT,
+            ..NewServer::default()
+        })
+        .unwrap();
+    let web = ServerId::Manual(id);
+    organisation.set_tags(&web, &["front".to_owned()]).unwrap();
+    organisation
+        .set_sudo_scope(
+            "alice",
+            SudoScope::Tags(vec!["Front".to_owned(), "gone".to_owned()]),
+        )
+        .unwrap();
+    organisation
+        .set_sudo_scope("bob", SudoScope::Tags(vec!["gone".to_owned()]))
+        .unwrap();
+    organisation
+        .set_sudo_scope("carol", SudoScope::Everywhere)
+        .unwrap();
+    let catalog = Catalog::new(&Inventory::default(), &organisation);
+    // One tag still carried is enough; the other kinds of scope are not tags.
+    assert_eq!(catalog.sudo_without_tags(), ["bob"]);
+    organisation.set_tags(&web, &[]).unwrap();
+    let catalog = Catalog::new(&Inventory::default(), &organisation);
+    assert_eq!(catalog.sudo_without_tags(), ["alice", "bob"]);
+    // A tag rule or a folder still gives the tag.
+    assert!(!catalog.tag_in_use("front"));
+}

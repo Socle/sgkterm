@@ -424,6 +424,24 @@ texts! {
         "Nouveau mot de passe (vide : inchangé)",
         "Nueva contraseña (vacía: sin cambios)"
     ),
+    /// Title of the question about a password of sudo that no tag reaches.
+    SudoLostTitle => (
+        "A sudo password reaches no server",
+        "Un mot de passe sudo n’atteint plus aucun serveur",
+        "Una contraseña de sudo ya no llega a ningún servidor"
+    ),
+    /// Stops offering it.
+    DisableSudoButton => (
+        "Disable sudo for it",
+        "Désactiver le sudo",
+        "Desactivar sudo"
+    ),
+    /// Removes it from the vault.
+    DeletePasswordButton => (
+        "Delete the password",
+        "Supprimer le mot de passe",
+        "Eliminar la contraseña"
+    ),
     /// What a password of the vault serves.
     PasswordUse => ("Use", "Usage", "Uso"),
     /// A password to log in at a server.
@@ -5155,6 +5173,18 @@ impl Language {
             format!("Servers filed: {count}."),
             format!("Serveurs classés : {count}."),
             format!("Servidores clasificados: {count}."),
+        )
+    }
+
+    /// Says that a password of `sudo` lost every tag that offered it.
+    pub fn sudo_lost(self, account: &str, tags: &[String]) -> String {
+        let account = printable(account);
+        let tags: Vec<String> = tags.iter().map(|tag| printable(tag)).collect();
+        let tags = tags.join(", ");
+        self.choose(
+            format!("The sudo password of {account} was offered on the servers with {tags}, but no server, folder or rule has them any more. It is offered nowhere."),
+            format!("Le mot de passe sudo de {account} était proposé sur les serveurs ayant {tags}, mais plus aucun serveur, dossier ni règle ne les a. Il n’est proposé nulle part."),
+            format!("La contraseña de sudo de {account} se ofrecía en los servidores con {tags}, pero ya ningún servidor, carpeta ni regla los tiene. No se ofrece en ninguna parte."),
         )
     }
 
