@@ -15,7 +15,7 @@ mod settings;
 pub(crate) use settings::{is_agent, variables};
 
 pub use catalog::{
-    Alert, AlertLabel, Catalog, Effective, Entry, Group, Inherited, JumpError, Source,
+    Alert, AlertLabel, Catalog, Effective, Entry, Group, Inherited, JumpError, Source, Sudo,
 };
 pub(crate) use catalog::{folder_place, identity_place, server_place};
 pub use discovered::{Changes, DirectorySettings, Inventory, InventoryServer, Schedule};
@@ -24,7 +24,7 @@ pub use organisation::exchange::{Bundle, DirectoryServers, Import, Imported, Sel
 pub(crate) use organisation::is_tag;
 pub use organisation::{
     Criterion, Duplicate, FilingRule, Folder, LoadError, ManualServer, NewServer, Note,
-    Organisation, OrganisationError, SmartView, TagRule, check_identity,
+    Organisation, OrganisationError, SmartView, SudoScope, TagRule, check_identity,
 };
 pub use query::Query;
 pub(crate) use query::{folder_term, searched};

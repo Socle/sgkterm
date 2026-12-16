@@ -5547,6 +5547,11 @@ impl Language {
                 "Une règle demande au moins un tag.",
                 "Una regla necesita al menos una etiqueta.",
             ),
+            OrganisationError::NoAccount => said(
+                "Type an account name.",
+                "Saisissez un nom de compte.",
+                "Escriba un nombre de cuenta.",
+            ),
             OrganisationError::FolderCycle => said(
                 "A folder cannot go inside itself.",
                 "Un dossier ne peut pas se contenir lui-même.",

@@ -131,13 +131,18 @@ pub struct Hop {
     /// Passwords of the inventory to look for in the vault when the account on
     /// this server has none of its own, the nearest first.
     pub shared: Vec<SecretId>,
+    /// The password of `sudo` of the account on any server, when its scope
+    /// reaches this one. Never offered to log in.
+    pub sudo: Option<SecretId>,
 }
 
 impl Hop {
     /// A server opened with every method, without key file nor agent.
     pub fn new(user: impl Into<String>, address: ServerAddress) -> Self {
+        let user = user.into();
         Self {
-            user: user.into(),
+            sudo: Some(SecretId::Sudo(user.clone())),
+            user,
             address,
             chosen_key: None,
             identity_files: Vec::new(),

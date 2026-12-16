@@ -95,7 +95,7 @@ pub fn secret_ids(asker: Asker, hop: &Hop) -> Vec<SecretId> {
         Asker::Sudo => {
             let mut ids = vec![SecretId::Password(hop.account())];
             ids.extend(hop.shared.iter().cloned());
-            ids.push(SecretId::Sudo(hop.user.clone()));
+            ids.extend(hop.sudo.clone());
             ids
         }
         Asker::Su => vec![SecretId::Password(format!("root@{}", hop.address))],

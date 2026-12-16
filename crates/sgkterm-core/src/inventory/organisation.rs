@@ -28,7 +28,9 @@ pub(super) mod exchange;
 
 /// The newest version of the file this one reads. A file stays in the oldest
 /// version that holds all it says.
-const VERSION: u32 = 14;
+const VERSION: u32 = 15;
+/// The first version with the scope of the passwords of `sudo`.
+const WITH_SUDO_SCOPES: u32 = 15;
 /// The first version with a choice of SSH agent.
 const WITH_AGENT: u32 = 14;
 /// The first version with named identities.
@@ -334,6 +336,8 @@ pub enum OrganisationError {
     NoSuchRule,
     /// A rule giving tags needs one.
     NoTag,
+    /// A password of `sudo` is kept for an account name.
+    NoAccount,
 }
 
 /// Why the file of the organisation was not read. It is then never written over.
@@ -378,6 +382,37 @@ struct Stored {
     identities: Vec<Identity>,
     #[serde(default, skip_serializing_if = "is_unnumbered")]
     identity_top: u64,
+    #[serde(default, rename = "sudo", skip_serializing_if = "Vec::is_empty")]
+    sudo: Vec<SudoEntry>,
+}
+
+/// Where a password of `sudo` kept in the vault is offered.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SudoScope {
+    /// On every server.
+    Everywhere,
+    /// On the servers carrying one of these tags, their own, those of their
+    /// folders, those a rule gives them, or a group of the directory.
+    Tags(Vec<String>),
+    /// Nowhere: the password is kept, and not offered.
+    Off,
+}
+
+/// How a scope is written in the file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+enum SudoKind {
+    All,
+    Tags,
+    Off,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct SudoEntry {
+    account: String,
+    scope: SudoKind,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    tags: Vec<String>,
 }
 
 fn is_unnumbered(top: &u64) -> bool {
@@ -410,6 +445,9 @@ pub struct Organisation {
     /// The highest number ever given to an identity, so that none is given
     /// twice, even after the last one was deleted.
     identity_top: u64,
+    /// Where the password of `sudo` of each account name is offered; an account
+    /// with no scope here follows `fill_everywhere`, as before scopes existed.
+    sudo: BTreeMap<String, SudoScope>,
 }
 
 impl Default for Organisation {
@@ -428,6 +466,7 @@ impl Default for Organisation {
             refused: Vec::new(),
             identities: Vec::new(),
             identity_top: 0,
+            sudo: BTreeMap::new(),
         }
     }
 }
@@ -743,6 +782,18 @@ impl Organisation {
             refused: stored.refused,
             identities: stored.identities,
             identity_top: stored.identity_top,
+            sudo: stored
+                .sudo
+                .into_iter()
+                .map(|entry| {
+                    let scope = match entry.scope {
+                        SudoKind::All => SudoScope::Everywhere,
+                        SudoKind::Tags => SudoScope::Tags(entry.tags),
+                        SudoKind::Off => SudoScope::Off,
+                    };
+                    (entry.account, scope)
+                })
+                .collect(),
             ..Self::default()
         };
         for folder in stored.folders {
@@ -900,6 +951,9 @@ impl Organisation {
                 .chain(self.notes.values().map(|note| &note.settings))
         };
         let several_commands = |script: &String| script.contains('\n');
+        if !self.sudo.is_empty() {
+            return WITH_SUDO_SCOPES;
+        }
         if settings().any(|settings| settings.agent.is_some()) {
             return WITH_AGENT;
         }
@@ -984,6 +1038,27 @@ impl Organisation {
             refused: self.refused.clone(),
             identities: self.identities.clone(),
             identity_top: self.identity_top,
+            sudo: self
+                .sudo
+                .iter()
+                .map(|(account, scope)| match scope {
+                    SudoScope::Everywhere => SudoEntry {
+                        account: account.clone(),
+                        scope: SudoKind::All,
+                        tags: Vec::new(),
+                    },
+                    SudoScope::Tags(tags) => SudoEntry {
+                        account: account.clone(),
+                        scope: SudoKind::Tags,
+                        tags: tags.clone(),
+                    },
+                    SudoScope::Off => SudoEntry {
+                        account: account.clone(),
+                        scope: SudoKind::Off,
+                        tags: Vec::new(),
+                    },
+                })
+                .collect(),
         };
         toml::to_string(&stored).map_err(io::Error::other)
     }
@@ -997,6 +1072,42 @@ impl Organisation {
     /// Asks, or no longer asks, for those prompts to be filled everywhere.
     pub fn set_fill_everywhere(&mut self, everywhere: bool) {
         self.fill_everywhere = everywhere;
+    }
+
+    /// Where the password of `sudo` kept for an account name is offered; `None`
+    /// when it was never said.
+    pub fn sudo_scope(&self, account: &str) -> Option<&SudoScope> {
+        self.sudo.get(account)
+    }
+
+    /// The accounts whose password of `sudo` has a scope.
+    pub fn sudo_scopes(&self) -> impl Iterator<Item = (&str, &SudoScope)> {
+        self.sudo
+            .iter()
+            .map(|(account, scope)| (account.as_str(), scope))
+    }
+
+    /// Says where the password of `sudo` kept for an account name is offered.
+    pub fn set_sudo_scope(
+        &mut self,
+        account: &str,
+        scope: SudoScope,
+    ) -> Result<(), OrganisationError> {
+        if account.trim().is_empty() {
+            return Err(OrganisationError::NoAccount);
+        }
+        let scope = match scope {
+            SudoScope::Tags(written) => SudoScope::Tags(given(&written)?),
+            other => other,
+        };
+        self.sudo.insert(account.to_owned(), scope);
+        Ok(())
+    }
+
+    /// Forgets the scope of an account name: it follows what it followed before
+    /// scopes existed.
+    pub fn remove_sudo_scope(&mut self, account: &str) {
+        self.sudo.remove(account);
     }
 
     /// The folders of the user, in the order they were made.
