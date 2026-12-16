@@ -100,6 +100,12 @@ pub enum Command {
     Themes,
     /// Choose the font of the terminals.
     Fonts,
+    /// Make the text of the terminals larger.
+    TextLarger,
+    /// Make the text of the terminals smaller.
+    TextSmaller,
+    /// Give the text of the terminals its usual size back.
+    TextUsual,
     /// Change the shortcuts.
     Shortcuts,
     /// Change the settings.
@@ -126,7 +132,7 @@ pub enum Command {
 
 impl Command {
     /// Every command, in the order they are listed to the user.
-    pub const ALL: [Self; 55] = [
+    pub const ALL: [Self; 58] = [
         Self::NewTab,
         Self::QuickConnect,
         Self::CloseTab,
@@ -169,6 +175,9 @@ impl Command {
         Self::KerberosConfiguration,
         Self::Themes,
         Self::Fonts,
+        Self::TextLarger,
+        Self::TextSmaller,
+        Self::TextUsual,
         Self::Shortcuts,
         Self::Settings,
         Self::About,
@@ -231,6 +240,9 @@ impl Command {
             Self::ShowTicket => "show-ticket",
             Self::Themes => "themes",
             Self::Fonts => "fonts",
+            Self::TextLarger => "text-larger",
+            Self::TextSmaller => "text-smaller",
+            Self::TextUsual => "text-usual",
             Self::Shortcuts => "shortcuts",
             Self::Settings => "settings",
             Self::About => "about",
@@ -292,6 +304,9 @@ impl Command {
             Self::ShowTicket => Text::ShowTicket,
             Self::Themes => Text::Themes,
             Self::Fonts => Text::Fonts,
+            Self::TextLarger => Text::TextLarger,
+            Self::TextSmaller => Text::TextSmaller,
+            Self::TextUsual => Text::TextUsual,
             Self::Shortcuts => Text::ShortcutsMenu,
             Self::Settings => Text::SettingsMenu,
             Self::About => Text::AboutMenu,
@@ -331,7 +346,14 @@ pub const SECTIONS: [(Text, Groups); 7] = {
                 &[C::Find, C::FindOlder, C::FindNewer],
             ],
         ),
-        (Text::ViewMenu, &[&[C::Palette], &[C::Themes, C::Fonts]]),
+        (
+            Text::ViewMenu,
+            &[
+                &[C::Palette],
+                &[C::Themes, C::Fonts],
+                &[C::TextLarger, C::TextSmaller, C::TextUsual],
+            ],
+        ),
         (
             Text::SecurityMenu,
             &[

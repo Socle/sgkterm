@@ -40,8 +40,8 @@ use crate::{
         NextTab, PaneDown, PaneLeft, PaneRight, PaneToTab, PaneUp, PreviousTab, QuickConnect,
         Reconnect, ReplaceVault, SaveWorkspace, ShowFiles, ShowKerberos, ShowKeys, ShowPalette,
         ShowServers, ShowSettings, ShowShortcuts, ShowSnippets, ShowTicket, ShowTunnels, ShowVault,
-        ShowWorkspaces, SplitColumns, SplitRows, Synchronise, ToggleFullScreen, TogglePane,
-        ToggleSync, Zoom,
+        ShowWorkspaces, SplitColumns, SplitRows, Synchronise, TextLarger, TextSmaller, TextUsual,
+        ToggleFullScreen, TogglePane, ToggleSync, Zoom,
     },
     appearance::{self, Themes},
     diagnosis_view::{DiagnosisEvent, DiagnosisView},
@@ -2094,6 +2094,9 @@ impl Render for MainWindow {
             .on_action(cx.listener(|main, _: &ChooseTheme, window, cx| {
                 main.choose_theme(window, cx);
             }))
+            .on_action(cx.listener(|main, _: &TextLarger, _, cx| main.zoom_text(Some(1), cx)))
+            .on_action(cx.listener(|main, _: &TextSmaller, _, cx| main.zoom_text(Some(-1), cx)))
+            .on_action(cx.listener(|main, _: &TextUsual, _, cx| main.zoom_text(None, cx)))
             .on_action(cx.listener(|main, _: &ChooseFont, window, cx| {
                 main.choose_font(window, cx);
             }))

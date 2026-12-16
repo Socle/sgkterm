@@ -34,6 +34,7 @@ ticket_delegation = "never"  # or "trusted-servers"
 # shell_marks = false    # with notify_after: type nothing, your shell already signals
 lock_after = 15          # minutes without activity before the vault locks; 0 never
 # font = "Menlo"       # family of the font of the terminals; JetBrains Mono NL by default
+# font_size = 14       # size of the text of the terminals only, in points: 8 to 40; 14 by default
 
 # [[highlight]]          # words coloured in the terminal, 32 at most
 # text = "ERROR"

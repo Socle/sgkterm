@@ -19,6 +19,19 @@ use crate::{
 };
 
 const MAXIMUM_HISTORY: usize = 100_000;
+/// The size of the text of the terminals, in points, when none is chosen.
+pub const USUAL_FONT_SIZE: u16 = 14;
+/// The smallest size that can be chosen.
+pub const SMALLEST_FONT_SIZE: u16 = 8;
+/// The largest size that can be chosen.
+pub const LARGEST_FONT_SIZE: u16 = 40;
+
+/// The size one step larger (`step` positive) or smaller than `size`, within the
+/// sizes that can be chosen.
+pub fn zoomed(size: u16, step: i16) -> u16 {
+    size.saturating_add_signed(step)
+        .clamp(SMALLEST_FONT_SIZE, LARGEST_FONT_SIZE)
+}
 /// The longest wait before a command is told of, in seconds: a day.
 const LONGEST_NOTICE: u64 = 86_400;
 /// The longest time without activity before the vault locks, in minutes: a day.
@@ -62,6 +75,9 @@ pub struct Settings {
     pub ssh_agent: Option<String>,
     /// The family of the font of the terminals; the one shipped when absent.
     pub font: Option<String>,
+    /// The size of the text of the terminals, in points; the usual one when
+    /// absent.
+    pub font_size: Option<u16>,
 }
 
 impl Default for Settings {
@@ -78,6 +94,7 @@ impl Default for Settings {
             highlight: Vec::new(),
             ssh_agent: None,
             font: None,
+            font_size: None,
         }
     }
 }
@@ -122,6 +139,11 @@ impl fmt::Display for SettingsError {
 impl std::error::Error for SettingsError {}
 
 impl Settings {
+    /// The size of the text of the terminals, in points.
+    pub fn text_size(&self) -> u16 {
+        self.font_size.unwrap_or(USUAL_FONT_SIZE)
+    }
+
     /// Whether the shells opened are made to signal their commands.
     pub fn signals_commands(&self) -> bool {
         self.shell_marks && self.notify_after.is_some()
@@ -162,6 +184,9 @@ impl Settings {
             )));
         }
         settings.font = settings.font.map(|font| font.trim().to_owned());
+        settings.font_size = settings
+            .font_size
+            .map(|size| size.clamp(SMALLEST_FONT_SIZE, LARGEST_FONT_SIZE));
         settings.history_lines = settings.history_lines.min(MAXIMUM_HISTORY);
         settings.notify_after = settings
             .notify_after
@@ -248,6 +273,12 @@ impl Settings {
                 )));
             }
             set(&mut file, "font", self.font.as_deref().map(str::trim));
+        }
+        if self.font_size != before.font_size {
+            let size = self
+                .font_size
+                .map(|size| i64::from(size.clamp(SMALLEST_FONT_SIZE, LARGEST_FONT_SIZE)));
+            set(&mut file, "font_size", size);
         }
         if self.highlight != before.highlight {
             set_highlight(&mut file, &self.highlight);

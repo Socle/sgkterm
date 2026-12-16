@@ -166,6 +166,7 @@ impl Dialog {
             ssh_agent: Some(agent).filter(|agent| !agent.is_empty()),
             // The list of fonts says it, not a field.
             font: base.font.clone(),
+            font_size: base.font_size,
         })
     }
 

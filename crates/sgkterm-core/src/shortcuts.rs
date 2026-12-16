@@ -245,6 +245,11 @@ fn defaults(command: Command, system: System) -> &'static [&'static str] {
         C::Find => (&["cmd-f"], &["ctrl-shift-f"]),
         C::FindOlder => (&["cmd-g"], &["ctrl-shift-g"]),
         C::FindNewer => (&["shift-cmd-g"], &["ctrl-alt-g"]),
+        // Command-plus is written with the key that types the plus, or without
+        // Shift on a keyboard that has it apart.
+        C::TextLarger => (&["cmd-+", "cmd-="], &["ctrl-shift-+", "ctrl-shift-="]),
+        C::TextSmaller => (&["cmd--"], &["ctrl-shift--", "ctrl-shift-_"]),
+        C::TextUsual => (&["cmd-0"], &["ctrl-shift-0"]),
         C::ShowVault
         | C::LockVault
         | C::ShowKeys

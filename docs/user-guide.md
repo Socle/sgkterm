@@ -101,6 +101,9 @@ templates for FreeIPA and Active Directory (replace the example names).
 | Split top and bottom | ⇧⌘D | Ctrl+Shift+E |
 | Close a pane | ⌘W | Ctrl+Shift+W |
 | Search the output | ⌘F | Ctrl+Shift+F |
+| Larger terminal text | ⌘+ | Ctrl+Shift++ |
+| Smaller terminal text | ⌘- | Ctrl+Shift+- |
+| Usual terminal text size | ⌘0 | Ctrl+Shift+0 |
 | Open a link | ⌘-click | Ctrl-click |
 | Full screen | ⌃⌘F | F11 |
 | Close the window | — | Alt+F4 |
@@ -204,7 +207,8 @@ bounces on macOS; on Ubuntu and KDE the icon is marked urgent. On servers,
 check that your rules allow the line SGKterm types: it is not shown, and bash
 removes it from its history.
 
-Themes are in the *View* menu. You can import iTerm2 themes.
+The size of the text of the terminals (not of the windows and menus) is changed from the *View* menu or with the shortcuts above (8 to
+40 points, kept in the settings). Themes are in the *View* menu. You can import iTerm2 themes.
 
 ## More
 

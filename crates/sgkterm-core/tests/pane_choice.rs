@@ -36,7 +36,7 @@ fn a_division_of_a_server_offers_it_again_first() {
         [
             "Même serveur : web1",
             "Terminal local",
-            "Accueil",
+            "Chercher un serveur…",
             "Connexion rapide…",
             "Déplacer ici l’onglet « web2 »",
             "Déplacer ici l’onglet « Terminal »",
@@ -56,7 +56,7 @@ fn a_division_of_a_server_offers_it_again_first() {
         [
             PaneChoice::Again,
             PaneChoice::Local,
-            PaneChoice::Inventory,
+            PaneChoice::Palette,
             PaneChoice::QuickConnect,
             PaneChoice::Tab(7),
             PaneChoice::Tab(9),
@@ -69,7 +69,7 @@ fn a_division_of_a_local_terminal_offers_one_first() {
     let chooser = PaneChooser::new(Language::English, None, &[]);
     assert_eq!(
         labels(&chooser),
-        ["Local terminal", "Home", "Quick connect…"]
+        ["Local terminal", "Find a server…", "Quick connect…"]
     );
     assert_eq!(chooser.chosen(), Some(PaneChoice::Local));
 }
