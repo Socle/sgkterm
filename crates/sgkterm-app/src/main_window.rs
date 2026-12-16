@@ -626,8 +626,9 @@ impl MainWindow {
         cx.subscribe_in(&panel, window, |main, _, event, window, cx| match event {
             PanelEvent::Closed => main.dismiss(window, cx),
             PanelEvent::NewKey => main.describe_key(window, cx),
-            PanelEvent::AddPassword => main.write_password(None, window, cx),
-            PanelEvent::ChangeKept(id) => main.write_password(Some(id.clone()), window, cx),
+            PanelEvent::AddPassword => main.write_password(None, None, window, cx),
+            PanelEvent::AddIdentity => main.add_identity_from_vault(window, cx),
+            PanelEvent::ChangeKept(id) => main.write_password(Some(id.clone()), None, window, cx),
             PanelEvent::TrustTouchId => main.ask_about_touch_id(window, cx),
             PanelEvent::DistrustTouchId => main.ask_to_remove_touch_id(window, cx),
             PanelEvent::ChangePassword => main.change_master_password(true, window, cx),
@@ -641,15 +642,29 @@ impl MainWindow {
         self.show(Overlay::Panel(panel), window, cx);
     }
 
+    /// Asks for an identity from the vault: the form of the lists, for a folder
+    /// or a server, then the vault again.
+    fn add_identity_from_vault(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let language = cx.global::<Preferences>().language;
+        let catalog = servers::catalog(cx);
+        if let Some(form) = Dialog::add_linked_identity(language, &catalog) {
+            self.back_to_vault = true;
+            let home = self.home.clone();
+            self.present(&home, form, None, window, cx);
+        }
+    }
+
     /// Asks for a password to keep in the vault: a new one, or another value
     /// for `changed`.
     fn write_password(
         &mut self,
         changed: Option<SecretId>,
+        from_terminal: Option<&str>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let language = cx.global::<Preferences>().language;
+        let asked_by_terminal = from_terminal.is_some();
         // A line of an identity, a folder or a server opens what the lists of
         // the inventory open, with the password among the rest.
         if let Some(SecretId::Inventory { place, .. }) = &changed
@@ -668,13 +683,17 @@ impl MainWindow {
                 Dialog::change_kept_sudo(language, account, scope.as_ref(), &catalog)
             }
             Some(id) => Dialog::change_kept_password(language, id),
-            None => Dialog::add_password(language, &catalog),
+            None => Dialog::add_password(language, &catalog, from_terminal.unwrap_or_default()),
         };
         let dialog = cx.new(|cx| DialogView::new(dialog, cx));
         cx.subscribe_in(&dialog, window, move |main, dialog, event, window, cx| {
             let DialogEvent::Chosen(role) = event;
             if *role != Role::Accept {
-                main.show_panel(PanelKind::Vault, None, window, cx);
+                if asked_by_terminal {
+                    main.dismiss(window, cx);
+                } else {
+                    main.show_panel(PanelKind::Vault, None, window, cx);
+                }
                 return;
             }
             secrets::activity(cx);
@@ -693,7 +712,7 @@ impl MainWindow {
                     ),
                     None => {
                         let kept = view.dialog.kept_password(language)?;
-                        (kept.id, Some(kept.secret), kept.scope)
+                        (kept.id, Some(kept.secret), Some(kept.scope))
                     }
                 };
                 let id_for_scope = id.clone();
@@ -725,7 +744,11 @@ impl MainWindow {
             if kept.is_some() {
                 // Terminals waiting at a prompt look at the vault again.
                 cx.update_global(|_: &mut Secrets, _| {});
-                main.show_panel(PanelKind::Vault, None, window, cx);
+                if asked_by_terminal {
+                    main.dismiss(window, cx);
+                } else {
+                    main.show_panel(PanelKind::Vault, None, window, cx);
+                }
             }
         })
         .detach();

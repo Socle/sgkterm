@@ -84,6 +84,8 @@ pub enum TerminalViewEvent {
     /// The user validated the offer of a password in a synchronized terminal:
     /// every participant proposing one is to fill its own.
     FillEach,
+    /// The user wants to keep a password for sudo, for this account name.
+    AddSudoPassword(String),
     /// Its session is no longer opening: it reached its shell, or it is over.
     Settled,
     /// The program ended successfully: the view has nothing left to show.
@@ -832,7 +834,12 @@ impl TerminalView {
             Some(Offer::Fill(_)) if self.synchronized => cx.emit(TerminalViewEvent::FillEach),
             Some(Offer::Fill(_)) => self.fill_password(cx),
             Some(Offer::Unlock(_)) => self.unlock_for_prompt(window, cx),
-            Some(Offer::Missing(_)) | None => {}
+            Some(Offer::Missing(Asker::Sudo)) => {
+                if let Some(hop) = &self.hop {
+                    cx.emit(TerminalViewEvent::AddSudoPassword(hop.user.clone()));
+                }
+            }
+            Some(Offer::Missing(Asker::Su)) | None => {}
         }
     }
 
@@ -901,7 +908,8 @@ impl TerminalView {
                     Asker::Sudo => hop.account(),
                     Asker::Su => format!("root@{}", hop.address),
                 };
-                (language.nothing_kept(asker, &account), None)
+                let button = (asker == Asker::Sudo).then_some(Text::AddPassword);
+                (language.nothing_kept(asker, &account), button)
             }
         };
         if self.synchronized && matches!(offer, Offer::Fill(_)) {

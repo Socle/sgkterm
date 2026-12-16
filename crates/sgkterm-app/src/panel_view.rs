@@ -51,6 +51,8 @@ pub enum PanelEvent {
     NewKey,
     /// The user wants to write a password into the vault.
     AddPassword,
+    /// Asks for an identity, which belongs to a folder or a server.
+    AddIdentity,
     /// The user wants another value for a password of the vault.
     ChangeKept(SecretId),
     /// The user wants Touch ID to open the vault.
@@ -903,10 +905,32 @@ impl PanelView {
                     .map(|status| div().child(SharedString::from(status))),
             )
             .child(
-                div().flex().child(
-                    button("add", Text::AddPassword, Look::Main)
-                        .on_click(cx.listener(|_, _, _, cx| cx.emit(PanelEvent::AddPassword))),
-                ),
+                div()
+                    .flex()
+                    .gap_2()
+                    .child(
+                        button("add-identity", Text::AddIdentityButton, Look::Main).on_click(
+                            cx.listener(|view, _, _, cx| {
+                                let language = cx.global::<Preferences>().language;
+                                if sgkterm_core::dialog::Dialog::add_linked_identity(
+                                    language,
+                                    &servers::catalog(cx),
+                                )
+                                .is_none()
+                                {
+                                    view.status =
+                                        Some(language.text(Text::NoPlaceForIdentity).to_owned());
+                                    cx.notify();
+                                } else {
+                                    cx.emit(PanelEvent::AddIdentity);
+                                }
+                            }),
+                        ),
+                    )
+                    .child(
+                        button("add", Text::AddPassword, Look::Plain)
+                            .on_click(cx.listener(|_, _, _, cx| cx.emit(PanelEvent::AddPassword))),
+                    ),
             )
             .child(settings);
 

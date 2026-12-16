@@ -30,7 +30,7 @@ fn catalog() -> Catalog {
 }
 
 fn form() -> Dialog {
-    Dialog::add_password(Language::English, &catalog())
+    Dialog::add_password(Language::English, &catalog(), "")
 }
 
 fn type_into(form: &mut Dialog, rank: usize, text: &str) {
@@ -40,8 +40,8 @@ fn type_into(form: &mut Dialog, rank: usize, text: &str) {
 }
 
 fn passwords(form: &mut Dialog) {
+    type_into(form, 1, "s3cret-value");
     type_into(form, 2, "s3cret-value");
-    type_into(form, 3, "s3cret-value");
 }
 
 fn choose(form: &mut Dialog, rank: usize, option: &str) {
@@ -62,7 +62,7 @@ fn tag(form: &mut Dialog, text: &str) {
 }
 
 #[test]
-fn a_login_asks_for_a_server_and_no_scope() {
+fn a_sudo_password_has_no_server_and_goes_everywhere_by_default() {
     let mut form = form();
     assert_eq!(
         form.widgets(),
@@ -70,47 +70,20 @@ fn a_login_asks_for_a_server_and_no_scope() {
             Target::Field(0),
             Target::Choice(0),
             Target::Field(1),
-            Target::Field(2),
-            Target::Field(3)
-        ]
-    );
-    type_into(&mut form, 0, "alice");
-    passwords(&mut form);
-    // Without a server, it is no login.
-    assert!(form.kept_password(Language::English).is_none());
-    assert!(form.error.is_some());
-    type_into(&mut form, 1, "web.example.test:2222");
-    let kept = form.kept_password(Language::English).expect("kept");
-    assert!(matches!(kept.id, SecretId::Password(account) if account.starts_with("alice@")));
-    assert_eq!(kept.scope, None);
-}
-
-#[test]
-fn a_sudo_password_has_no_server_and_goes_everywhere_by_default() {
-    let mut form = form();
-    choose(&mut form, 0, "Answer sudo");
-    assert_eq!(
-        form.widgets(),
-        [
-            Target::Field(0),
-            Target::Choice(0),
-            Target::Choice(1),
-            Target::Field(2),
-            Target::Field(3)
+            Target::Field(2)
         ]
     );
     type_into(&mut form, 0, "alice");
     passwords(&mut form);
     let kept = form.kept_password(Language::English).expect("kept");
     assert_eq!(kept.id, SecretId::Sudo("alice".to_owned()));
-    assert_eq!(kept.scope, Some(SudoScope::Everywhere));
+    assert_eq!(kept.scope, SudoScope::Everywhere);
 }
 
 #[test]
 fn a_sudo_password_for_tags_takes_existing_tags_only() {
     let mut form = form();
-    choose(&mut form, 0, "Answer sudo");
-    choose(&mut form, 1, "Chosen tags and servers");
+    choose(&mut form, 0, "Chosen tags and servers");
     assert!(form.widgets().contains(&Target::Tags));
     type_into(&mut form, 0, "alice");
     passwords(&mut form);
@@ -128,34 +101,28 @@ fn a_sudo_password_for_tags_takes_existing_tags_only() {
     assert_eq!(kept.id, SecretId::Sudo("alice".to_owned()));
     assert_eq!(
         kept.scope,
-        Some(SudoScope::Targets {
+        SudoScope::Targets {
             tags: vec!["Critical".to_owned(), "front".to_owned()],
             servers: Vec::new()
-        })
+        }
     );
 }
 
 #[test]
 fn without_any_tag_in_use_a_sudo_password_can_only_go_everywhere() {
     let empty = Catalog::new(&Inventory::default(), &Organisation::default());
-    let mut form = Dialog::add_password(Language::English, &empty);
-    choose(&mut form, 0, "Answer sudo");
-    assert_eq!(form.choices[1].options.len(), 1);
+    let form = Dialog::add_password(Language::English, &empty, "");
+    assert_eq!(form.choices[0].options.len(), 1);
     assert!(!form.widgets().contains(&Target::Tags));
 }
 
 #[test]
-fn the_account_is_checked_whatever_the_use() {
-    for sudo in [false, true] {
-        let mut form = form();
-        if sudo {
-            choose(&mut form, 0, "Answer sudo");
-        }
-        type_into(&mut form, 0, "al ice");
-        passwords(&mut form);
-        assert!(form.kept_password(Language::English).is_none());
-        assert!(form.error.is_some());
-    }
+fn the_account_is_checked() {
+    let mut form = form();
+    type_into(&mut form, 0, "al ice");
+    passwords(&mut form);
+    assert!(form.kept_password(Language::English).is_none());
+    assert!(form.error.is_some());
 }
 
 #[test]
@@ -203,8 +170,7 @@ fn the_tags_of_a_scope_are_shown_and_can_be_changed() {
 #[test]
 fn a_sudo_password_can_be_offered_on_chosen_servers() {
     let mut form = form();
-    choose(&mut form, 0, "Answer sudo");
-    choose(&mut form, 1, "Chosen tags and servers");
+    choose(&mut form, 0, "Chosen tags and servers");
     type_into(&mut form, 0, "alice");
     passwords(&mut form);
     // A server is chosen by its name after an @; one that does not exist is
@@ -217,10 +183,10 @@ fn a_sudo_password_can_be_offered_on_chosen_servers() {
     let kept = form.kept_password(Language::English).expect("kept");
     assert_eq!(
         kept.scope,
-        Some(SudoScope::Targets {
+        SudoScope::Targets {
             tags: vec!["front".to_owned()],
             servers: vec![ServerId::Manual(3)],
-        })
+        }
     );
 }
 

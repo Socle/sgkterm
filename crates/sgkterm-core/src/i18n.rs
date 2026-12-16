@@ -399,25 +399,19 @@ texts! {
     /// A password of sudo that is offered nowhere.
     SudoNowhere => ("Not offered", "Non proposé", "No se ofrece"),
     /// Writes a password into the vault.
-    AddPassword => ("Add a password…", "Ajouter un mot de passe…", "Añadir una contraseña…"),
+    AddPassword => ("Add a sudo password…", "Ajouter un mot de passe sudo…", "Añadir una contraseña de sudo…"),
     /// Keeps what was typed in that dialog.
     AddButton => ("Add", "Ajouter", "Añadir"),
     /// Title of that dialog.
-    AddPasswordTitle => ("Add a password", "Ajouter un mot de passe", "Añadir una contraseña"),
+    AddPasswordTitle => ("Add a sudo password", "Ajouter un mot de passe sudo", "Añadir una contraseña de sudo"),
     /// What the server field decides.
     AddPasswordExplanation => (
-        "A login is used at its server, to log in and to answer sudo, and comes first. A password for sudo has no server: it is offered, for this account, on every server or on those with the tags chosen.",
-        "Une connexion sert sur son serveur, pour se connecter et répondre à sudo, et passe en premier. Un mot de passe pour sudo n’a pas de serveur : il est proposé, pour ce compte, sur tous les serveurs ou sur ceux qui ont les tags choisis.",
-        "Un acceso sirve en su servidor, para entrar y responder a sudo, y tiene prioridad. Una contraseña para sudo no tiene servidor: se ofrece, para esta cuenta, en todos los servidores o en los que tengan las etiquetas elegidas."
+        "The password of the account that sudo asks for, when it is not the one used to log in: that one, kept with a server, a folder or an identity, answers sudo already.",
+        "Le mot de passe que demande sudo pour ce compte, quand ce n’est pas celui de la connexion : celui-là, gardé avec un serveur, un dossier ou une identité, répond déjà à sudo.",
+        "La contraseña que sudo pide para esa cuenta, cuando no es la del acceso: esa, guardada con un servidor, una carpeta o una identidad, ya responde a sudo."
     ),
     /// The account name of a password.
     KeptAccount => ("Account", "Compte", "Cuenta"),
-    /// The server of a password.
-    KeptServer => (
-        "Server, with :port if not 22",
-        "Serveur, avec :port si ce n’est pas 22",
-        "Servidor, con :puerto si no es 22"
-    ),
     /// The password, which stays as it is when nothing is typed.
     PasswordFieldOrKeep => (
         "New password (empty keeps it)",
@@ -442,16 +436,6 @@ texts! {
         "Supprimer le mot de passe",
         "Eliminar la contraseña"
     ),
-    /// What a password of the vault serves.
-    PasswordUse => ("Use", "Usage", "Uso"),
-    /// A password to log in at a server.
-    PasswordForLogin => (
-        "Log in at a server",
-        "Se connecter à un serveur",
-        "Entrar en un servidor"
-    ),
-    /// A password to answer sudo.
-    PasswordForSudo => ("Answer sudo", "Répondre à sudo", "Responder a sudo"),
     /// Where a password of sudo is offered.
     SudoWhere => ("Offered on", "Proposé sur", "Ofrecida en"),
     /// Every server.
@@ -474,12 +458,6 @@ texts! {
         "Un tag, ou @ et un serveur, puis Entrée",
         "Una etiqueta, o @ y un servidor, y pulse Intro"
     ),
-    /// No server was typed for a login.
-    ServerWanted => (
-        "Type the server this password logs in to.",
-        "Saisissez le serveur auquel ce mot de passe permet de se connecter.",
-        "Escriba el servidor en el que esta contraseña permite entrar."
-    ),
     /// No tag was chosen for a password of sudo.
     SudoTagsWanted => (
         "Choose at least one tag or server.",
@@ -488,6 +466,20 @@ texts! {
     ),
     /// The password again.
     KeptPasswordAgain => ("Password, again", "Mot de passe, de nouveau", "Contraseña, otra vez"),
+    /// Under the password of an identity: it answers sudo too.
+    IdentitySudoHint => (
+        "This password also answers sudo on the servers that use this identity. For another password for sudo: Vault, Add a sudo password.",
+        "Ce mot de passe répond aussi à sudo sur les serveurs qui utilisent cette identité. Pour un autre mot de passe sudo : Coffre, Ajouter un mot de passe sudo.",
+        "Esta contraseña también responde a sudo en los servidores que usan esta identidad. Para otra contraseña de sudo: Cofre, Añadir una contraseña de sudo."
+    ),
+    /// The button of the vault that adds an identity.
+    AddIdentityButton => ("Add an identity…", "Ajouter une identité…", "Añadir una identidad…"),
+    /// No folder nor server to give an identity to.
+    NoPlaceForIdentity => (
+        "An identity belongs to a folder or a server: make one first.",
+        "Une identité appartient à un dossier ou à un serveur : créez-en d’abord un.",
+        "Una identidad pertenece a una carpeta o a un servidor: cree uno antes."
+    ),
     /// Writes another value for what the vault keeps.
     ChangeKept => ("Edit…", "Modifier…", "Editar…"),
     /// Title of that dialog.
@@ -497,12 +489,6 @@ texts! {
         "Type an account name, without spaces or @.",
         "Saisissez un nom de compte, sans espace ni @.",
         "Escriba un nombre de cuenta, sin espacios ni @."
-    ),
-    /// The server typed is none.
-    ServerNotAddress => (
-        "The server is not a name or address.",
-        "Le serveur n’est ni un nom ni une adresse.",
-        "El servidor no es un nombre ni una dirección."
     ),
     /// No password was typed.
     PasswordWanted => ("Type the password.", "Saisissez le mot de passe.", "Escriba la contraseña."),

@@ -70,3 +70,36 @@ fn a_line_of_an_identity_opens_the_whole_identity() {
     assert!(Dialog::edit_place(language, "manual:99", &defaults).is_none());
     assert!(Dialog::edit_place(language, "elsewhere", &defaults).is_none());
 }
+
+#[test]
+fn an_identity_made_from_the_vault_belongs_to_a_folder_or_a_server() {
+    let language = Language::English;
+    let empty = Catalog::new(&Inventory::default(), &Organisation::default());
+    // Nothing to give it to.
+    assert!(Dialog::add_linked_identity(language, &empty).is_none());
+
+    let mut organisation = Organisation::default();
+    organisation.add_folder(FolderId::ROOT, "prod").unwrap();
+    organisation
+        .add_server(NewServer {
+            name: "web".to_owned(),
+            address: "web.example.test".to_owned(),
+            folder: FolderId::ROOT,
+            ..NewServer::default()
+        })
+        .unwrap();
+    let catalog = Catalog::new(&Inventory::default(), &organisation);
+    let form = Dialog::add_linked_identity(language, &catalog).unwrap();
+    let places = &form
+        .choices
+        .iter()
+        .find(|choice| choice.label == language.text(Text::DefinedForLabel))
+        .unwrap()
+        .options;
+    assert!(!places.contains(&language.text(Text::WholeOrganisation).to_owned()));
+    assert_eq!(places.len(), 2);
+    assert!(places.iter().any(|place| place.contains("web")));
+    assert!(places.iter().any(|place| place.contains("prod")));
+    // The password of the identity answers sudo too, and the form says so.
+    assert!(form.body.join(" ").contains("sudo"));
+}

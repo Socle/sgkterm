@@ -443,7 +443,7 @@ pub struct KeptPassword {
     /// The password.
     pub secret: Secret,
     /// Where it is offered, for a password of `sudo`.
-    pub scope: Option<crate::inventory::SudoScope>,
+    pub scope: crate::inventory::SudoScope,
 }
 
 /// A dialog.

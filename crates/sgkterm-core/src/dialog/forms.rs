@@ -29,9 +29,8 @@ use crate::{
         OrganisationError, ServerId, ServerSettings, SudoScope, TagRule, check_identity,
     },
     recording::Record,
-    server_address::ServerAddress,
     settings::TicketDelegation,
-    ssh::{Applied, Defaults, Hop, ProxySpec, RouteError, Secret, applied, printable},
+    ssh::{Applied, Defaults, ProxySpec, RouteError, Secret, applied, printable},
 };
 
 /// What typed for jump hosts or a key file means there is none.
@@ -116,7 +115,6 @@ pub(super) enum Key {
     /// What narrows the identities listed.
     Search,
     /// What a password of the vault serves.
-    PasswordUse,
     /// Where a password of `sudo` is offered.
     SudoWhere,
 }
@@ -1859,15 +1857,52 @@ impl Dialog {
         suggested: Option<IdentityScope>,
         fresh: Option<Waiting>,
     ) -> Self {
+        Self::identity_form_in(language, catalog, editing, suggested, fresh, false)
+    }
+
+    /// A new identity that belongs to a folder or to a server, as the vault
+    /// makes one: never to the whole organisation. `None` when there is neither
+    /// a folder nor a server yet.
+    pub fn add_linked_identity(language: Language, catalog: &Catalog) -> Option<Self> {
+        let any = catalog.folders().next().is_some() || !catalog.entries().is_empty();
+        any.then(|| Self::identity_form_in(language, catalog, None, None, None, true))
+    }
+
+    fn identity_form_in(
+        language: Language,
+        catalog: &Catalog,
+        editing: Option<&Known>,
+        suggested: Option<IdentityScope>,
+        fresh: Option<Waiting>,
+        linked: bool,
+    ) -> Self {
         let fresh = fresh.filter(|_| editing.is_none());
         let (mut ids, mut names) = folders(language, catalog, false, None);
         // The top is the whole organisation, which comes first and by itself.
         ids.remove(0);
         names.remove(0);
-        let mut scopes = vec![IdentityScope::Global];
+        let (mut scopes, mut places) = if linked {
+            (Vec::new(), Vec::new())
+        } else {
+            (
+                vec![IdentityScope::Global],
+                vec![language.text(Text::WholeOrganisation).to_owned()],
+            )
+        };
         scopes.extend(ids.into_iter().map(IdentityScope::Folder));
-        let mut places = vec![language.text(Text::WholeOrganisation).to_owned()];
         places.extend(names);
+        if linked {
+            let mut servers: Vec<(String, ServerId)> = catalog
+                .entries()
+                .iter()
+                .map(|entry| (server_scope(language, catalog, &entry.id), entry.id.clone()))
+                .collect();
+            servers.sort_by_key(|(name, _)| name.to_lowercase());
+            for (name, id) in servers {
+                scopes.push(IdentityScope::Server(id));
+                places.push(name);
+            }
+        }
         // A server may keep one for itself alone: the first choice, then.
         let wanted = editing.map(|known| known.scope.clone()).or(suggested);
         if let Some(IdentityScope::Server(id)) = &wanted {
@@ -1963,6 +1998,9 @@ impl Dialog {
             }
         };
         dialog = dialog.saving(language);
+        dialog
+            .body
+            .push(language.text(Text::IdentitySudoHint).to_owned());
         dialog.kept_place = editing.map(|known| identity_place(known.identity.id));
         dialog.refresh();
         dialog
@@ -2455,22 +2493,16 @@ impl Dialog {
         }
     }
 
-    /// A password to write into the vault: a login at a server, or the password
-    /// of `sudo` for an account name, offered on every server or on those with
-    /// tags in use.
-    pub fn add_password(language: Language, catalog: &Catalog) -> Self {
+    /// A password of `sudo` to write into the vault, for an account name
+    /// (`account` is what is proposed), offered on every server or on the tags
+    /// and servers chosen.
+    pub fn add_password(language: Language, catalog: &Catalog, account: &str) -> Self {
         let label = |text| language.text(text).to_owned();
         let mut dialog = Self::new(Kind::AddPassword, language.text(Text::AddPasswordTitle))
             .field(label(Text::KeptAccount), false)
-            .field(label(Text::KeptServer), false)
             .field(label(Text::PasswordField), true)
-            .field(label(Text::KeptPasswordAgain), true)
-            .choosing(
-                language.text(Text::PasswordUse),
-                Key::PasswordUse,
-                vec![label(Text::PasswordForLogin), label(Text::PasswordForSudo)],
-                0,
-            );
+            .field(label(Text::KeptPasswordAgain), true);
+        dialog.fields[0].input.preset(account);
         let tags = sudo_targets(language, Vec::new(), catalog);
         // Without a tag or a server, there is nothing to choose among.
         let mut places = vec![label(Text::SudoEverywhere)];
@@ -2494,41 +2526,31 @@ impl Dialog {
     /// What [`Self::add_password`] was given, if it can be kept; otherwise the
     /// dialog says why.
     pub fn kept_password(&mut self, language: Language) -> Option<KeptPassword> {
-        let typed = |rank: usize| {
-            let field = self.fields.get(rank);
-            field.map_or("", |field| field.input.text()).trim()
-        };
-        let (user, server) = (typed(0).to_owned(), typed(1).to_owned());
-        let sudo = self
-            .choices
+        let user = self
+            .fields
             .first()
-            .is_some_and(|choice| choice.chosen == 1);
-        let problem = |text: Text| language.text(text).to_owned();
-        let checked = if user.is_empty()
+            .map_or("", |field| field.input.text())
+            .trim()
+            .to_owned();
+        if user.is_empty()
             || user.contains(|c: char| c == '@' || c.is_whitespace() || c.is_control())
         {
-            Err(problem(Text::AccountNameWanted))
-        } else if sudo {
-            self.sudo_scope(language)
-                .map(|scope| (SecretId::Sudo(user.clone()), Some(scope)))
-        } else if server.is_empty() {
-            Err(problem(Text::ServerWanted))
-        } else {
-            server
-                .parse::<ServerAddress>()
-                .map(|address| (SecretId::Password(Hop::new(&user, address).account()), None))
-                .map_err(|_| problem(Text::ServerNotAddress))
-        };
-        match checked {
-            Ok((id, scope)) => {
-                let secret = self.typed_password(language, 2)?;
-                Some(KeptPassword { id, secret, scope })
-            }
+            self.error = Some(language.text(Text::AccountNameWanted).to_owned());
+            return None;
+        }
+        let scope = match self.sudo_scope(language) {
+            Ok(scope) => scope,
             Err(message) => {
                 self.error = Some(message);
-                None
+                return None;
             }
-        }
+        };
+        let secret = self.typed_password(language, 1)?;
+        Some(KeptPassword {
+            id: SecretId::Sudo(user),
+            secret,
+            scope,
+        })
     }
 
     /// Another password of `sudo` for `account`, or only another scope: where
@@ -2636,11 +2658,7 @@ impl Dialog {
 
     /// Where the password of `sudo` being added is offered.
     fn sudo_scope(&self, language: Language) -> Result<SudoScope, String> {
-        let tags_asked = match self.form {
-            Some(Form::KeptSudo) => self.sudo_tags_chosen(),
-            _ => self.choices.get(1).is_some_and(|choice| choice.chosen == 1),
-        };
-        if !tags_asked {
+        if !self.sudo_tags_chosen() {
             return Ok(SudoScope::Everywhere);
         }
         let Some(input) = &self.tags else {
@@ -2802,20 +2820,11 @@ impl Dialog {
             return Some(widgets);
         }
         if matches!(self.form, Some(Form::KeptPassword)) {
-            let sudo = self
-                .choices
-                .first()
-                .is_some_and(|choice| choice.chosen == 1);
             let mut widgets = vec![Target::Field(0), Target::Choice(0)];
-            if sudo {
-                widgets.push(Target::Choice(1));
-                if self.choices.get(1).is_some_and(|choice| choice.chosen == 1) {
-                    widgets.push(Target::Tags);
-                }
-            } else {
-                widgets.push(Target::Field(1));
+            if self.sudo_tags_chosen() {
+                widgets.push(Target::Tags);
             }
-            widgets.extend([Target::Field(2), Target::Field(3)]);
+            widgets.extend([Target::Field(1), Target::Field(2)]);
             return Some(widgets);
         }
         let criterion = self.criterion()?;
