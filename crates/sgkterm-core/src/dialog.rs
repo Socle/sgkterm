@@ -247,6 +247,8 @@ pub enum Role {
     LowerRule,
     /// Files what waits.
     FileNow,
+    /// Files the servers again as chosen rules say, wherever they are.
+    Reapply,
     /// Does not merge two servers, now or later.
     KeepApart,
     /// Goes on beside the current terminal.
@@ -2527,6 +2529,7 @@ impl Dialog {
                 | Role::Download
                 | Role::ReadDirectory
                 | Role::FileNow
+                | Role::Reapply
                 | Role::KeepApart
                 | Role::Beside
                 | Role::Diagnose

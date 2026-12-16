@@ -518,6 +518,10 @@ pub(super) enum Form {
     Import {
         plan: Box<ImportPlan>,
     },
+    /// Servers to file again, each where the rules chosen say.
+    Reapply {
+        moves: Vec<(ServerId, FolderId)>,
+    },
     /// Servers filed elsewhere to be moved where a rule says.
     MoveFiled {
         servers: Vec<ServerId>,
@@ -2084,6 +2088,9 @@ impl Dialog {
         if table.fileable {
             buttons.push((Text::FileNow, Role::FileNow));
         }
+        if matches!(self.form, Some(Form::Rules)) && !table.is_empty() {
+            buttons.push((Text::ReapplyRules, Role::Reapply));
+        }
         buttons.push((Text::Close, Role::Cancel));
         self.set_buttons(language, &buttons);
         if let Some(focused) = focused {
@@ -2285,7 +2292,9 @@ impl Dialog {
         let rule = catalog.rules().iter().find(|rule| rule.id == id)?;
         let named = |folder| {
             let path = catalog.path(folder);
-            if path.is_empty() {
+            if folder == FolderId::UNSORTED {
+                language.text(Text::Unsorted).to_owned()
+            } else if path.is_empty() {
                 language.text(Text::TopFolder).to_owned()
             } else {
                 path
@@ -2366,6 +2375,10 @@ impl Dialog {
         if !matches!(self.form, Some(Form::Rules)) {
             return None;
         }
+        if role == Role::Reapply {
+            let chosen = self.table.as_ref().map_or_else(Vec::new, Table::marked_ids);
+            return Self::reapply_form(language, catalog, &chosen);
+        }
         match (role, selected.as_slice()) {
             (Role::AddRule, _) => Self::rule_form(language, catalog, None),
             (Role::EditRule, [only]) => {
@@ -2391,6 +2404,65 @@ impl Dialog {
             }
             _ => None,
         }
+    }
+
+    /// What files the servers again as the rules `chosen` say (all the rules
+    /// when none is), each where the first of them fitting it puts it; `None`
+    /// when no server would move.
+    fn reapply_form(language: Language, catalog: &Catalog, chosen: &[u64]) -> Option<Self> {
+        let rules: Vec<&FilingRule> = catalog
+            .rules()
+            .iter()
+            .filter(|rule| chosen.is_empty() || chosen.contains(&rule.id))
+            .collect();
+        let named = |folder| {
+            let path = catalog.path(folder);
+            if folder == FolderId::UNSORTED {
+                language.text(Text::Unsorted).to_owned()
+            } else if path.is_empty() {
+                language.text(Text::TopFolder).to_owned()
+            } else {
+                path
+            }
+        };
+        let mut moves = Vec::new();
+        let mut lines = Vec::new();
+        for entry in catalog.entries() {
+            if !matches!(entry.id, ServerId::Discovered(_)) {
+                continue;
+            }
+            let Some(rule) = rules
+                .iter()
+                .find(|rule| rule.criterion.fits(&entry.name, &entry.groups))
+            else {
+                continue;
+            };
+            if entry.folder != rule.folder {
+                lines.push(Language::moving(
+                    &entry.name,
+                    &named(entry.folder),
+                    &named(rule.folder),
+                ));
+                moves.push((entry.id.clone(), rule.folder));
+            }
+        }
+        if moves.is_empty() {
+            return None;
+        }
+        let count = moves.len();
+        let mut dialog = Self::form(language.text(Text::ReapplyTitle), Form::Reapply { moves });
+        dialog.body = vec![language.reapply(count, chosen.len())];
+        dialog.body.extend(shortened(lines));
+        dialog.set_buttons(
+            language,
+            &[
+                (Text::MoveFiledButton, Role::Accept),
+                (Text::LeaveFiled, Role::Cancel),
+            ],
+        );
+        // Return alone moves nothing.
+        dialog.focus = 1;
+        Some(dialog)
     }
 
     /// A filing rule, new or `editing` one; `None` while there is no folder to
@@ -2611,6 +2683,11 @@ impl Dialog {
             (Form::Rules, Role::LowerRule) => organisation.lower_rules(&selected),
             (Form::Rules, Role::FileNow) => {
                 said = Some(language.filed(organisation.file_unsorted(inventory)));
+                Ok(())
+            }
+            (Form::Rules, Role::Reapply) => {
+                // Asked by `opens` when some server would move.
+                said = Some(language.nothing_to_move());
                 Ok(())
             }
             (Form::Merge { manual, discovered }, Role::KeepApart) => {
@@ -3152,6 +3229,19 @@ impl Dialog {
                 if before != held(organisation, rule) {
                     outcome.changed = Some((rule, filed));
                 }
+                Ok(())
+            }
+            Form::Reapply { moves } => {
+                let folders: BTreeSet<FolderId> = moves.iter().map(|(_, folder)| *folder).collect();
+                for folder in folders {
+                    let servers: Vec<ServerId> = moves
+                        .iter()
+                        .filter(|(_, to)| *to == folder)
+                        .map(|(server, _)| server.clone())
+                        .collect();
+                    organisation.place(&servers, folder).map_err(wrong)?;
+                }
+                outcome.said = Some(language.filed(moves.len()));
                 Ok(())
             }
             Form::MoveFiled {

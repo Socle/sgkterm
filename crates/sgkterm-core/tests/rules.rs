@@ -256,6 +256,7 @@ fn only_one_rule_at_a_time_is_edited() {
         Role::RaiseRule,
         Role::LowerRule,
         Role::FileNow,
+        Role::Reapply,
         Role::Cancel,
     ];
     assert_eq!(roles(&form), all);
@@ -605,4 +606,66 @@ fn nothing_is_asked_when_no_filed_server_would_move() {
     let given_up = world.pattern_rule(&list, "web*", "Web");
     assert!(!asked(&world, &given_up));
     assert!(!asked(&world, &list));
+}
+
+#[test]
+fn re_applying_all_rules_moves_servers_wherever_they_are_filed() {
+    let (mut world, _) = World::ruled();
+    let (web, front) = (world.web, world.front);
+    // Filed by hand, against the rules.
+    let web1 = ServerId::Discovered("web1.sgkterm.test".to_owned());
+    world.organisation.place(&[web1], web).unwrap();
+    let list = world.rules();
+    assert!(roles(&list).contains(&Role::Reapply));
+    let mut question = world.opened(&list, Role::Reapply).expect("a question");
+    let body = question.body.join(" ");
+    for said in [
+        "web1.sgkterm.test (Web → Web/Front)",
+        "web2.sgkterm.test",
+        "db1.sgkterm.test",
+    ] {
+        assert!(body.contains(said), "{said} not in {body}");
+    }
+    // Return alone moves nothing.
+    assert_eq!(question.submit(), Some(Role::Cancel));
+    assert!(world.apply(&mut question), "{:?}", question.error);
+    // The first rule fitting each, as when they arrive.
+    assert_eq!(world.place("web1"), front);
+    assert_eq!(world.place("web2"), front);
+    assert_eq!(world.place("db1"), web);
+}
+
+#[test]
+fn re_applying_chosen_rules_looks_at_them_alone() {
+    let (mut world, _) = World::ruled();
+    let web = world.web;
+    let mut list = world.rules();
+    // Only the third rule, which files the web servers in `Web`, although the
+    // first one would file them in `Web/Front`.
+    list.click_row(2);
+    list.mark_row();
+    assert_eq!(marked(&list), [2]);
+    let mut question = world.opened(&list, Role::Reapply).expect("a question");
+    assert!(world.apply(&mut question), "{:?}", question.error);
+    assert_eq!(world.place("web1"), web);
+    assert_eq!(world.place("web2"), web);
+    assert_eq!(world.place("db1"), FolderId::UNSORTED);
+}
+
+#[test]
+fn nothing_is_asked_when_re_applying_would_move_nothing() {
+    let (mut world, _) = World::ruled();
+    assert_eq!(world.organisation.file_unsorted(&world.inventory), 3);
+    let mut list = world.rules();
+    assert!(world.opened(&list, Role::Reapply).is_none());
+    let said = world.act(&mut list, Role::Reapply);
+    assert!(said.is_none());
+    assert!(list.preview.as_deref().unwrap().contains("No server"));
+}
+
+#[test]
+fn the_list_offers_to_re_apply_only_when_there_are_rules() {
+    let world = World::new();
+    let list = world.rules();
+    assert!(!roles(&list).contains(&Role::Reapply));
 }
