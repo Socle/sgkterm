@@ -60,10 +60,16 @@ commands or jump hosts from the file only if you tick them.
   minutes without activity (a setting, which can be turned off).
 - **For a folder or a server:** the *Access* tab of its window keeps a password
   for the account of the *Connection* tab.
-- **Add a password by hand:** *Security* → *Vault…* → *Add a password…*.
-  To **log in** with it, write the server too, exactly as SGKterm connects to it
-  (name or address). With the server left empty, it only answers `sudo`, on every
-  server, and is never used to log in.
+- **To log in,** keep the password with an identity, a folder or a server (see
+  *Identities* in the reference): it goes into the vault, and it answers `sudo` too.
+- **A different password for `sudo`:** *Security* → *Vault…* → *Add a sudo
+  password…* (or the button of the banner under a terminal where `sudo` asks for a
+  password that nothing keeps). Give the account name, and choose where it is
+  offered: on every server, or on the tags and servers you pick. It is never used
+  to log in.
+- **Add an identity from the vault:** *Add an identity…* opens the usual window of an
+  identity, for a folder or a server. *Edit…* on a line of the vault opens the window
+  of its identity, folder or server.
 - **A lost master password cannot be recovered.**
 
 ## Kerberos configuration
@@ -128,8 +134,9 @@ All are off until you set them.
 | Record the session in a file | Saves the output. It may contain secrets |
 | Proxy | Connects through a SOCKS 5 or HTTP proxy |
 
-To offer the password on **every** server, open *Security* → *Vault…* and tick
-*Offer at sudo and su on every server*. A server or folder set to *No* stays off.
+To offer a password at `sudo` on several servers at once, give it a scope in the
+vault (*Add a sudo password…*, or *Edit…* on its line): every server, or the tags and
+servers you choose. A server or folder set to *No* stays off.
 
 On Linux, if SGKterm says there is no window to choose files, install
 `xdg-desktop-portal` and the portal of your desktop, then log in again. For

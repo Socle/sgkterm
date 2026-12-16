@@ -27,9 +27,30 @@ over and lists the keys of `~/.ssh`. Its file is `vault.toml`, next to
 - A secret is kept only once it has proved right.
 - A kept password answers only a prompt asking for the account password, never a
   one-time code.
-- The list of the vault also adds, changes and forgets passwords. A password added
-  without a server is the `sudo` password of that account name: offered at `sudo`
-  on any server that has none of its own, never used to log in.
+- The list of the vault also adds, edits and forgets passwords. *Add a sudo
+  password…* keeps the `sudo` password of an account name, which is never used to
+  log in. It is kept for an account name, with a scope saying where it is offered:
+  **every server**, **chosen tags and servers** (a tag, or `@` and a server name;
+  only those that exist), or **nowhere** (kept, not offered). A scope with tags and
+  servers adds them up: a server is reached if it carries a tag or is one of them,
+  whether the tag is its own, its folder's, a rule's or a group of the directory.
+  A password with no scope, like those kept before scopes existed, is offered where
+  passwords are filled, as before.
+- The password of a login is not added by hand: keep it with an identity, a folder
+  or a server. It answers `sudo` too, so a password for `sudo` is only needed when
+  it differs. At a `sudo` prompt, the first that is kept wins: the account's own
+  password, then those of the server, its folders and the identity, then the one for
+  `sudo`.
+- *Add an identity…* opens the window of an identity, for a folder or a server.
+  *Edit…* on a line of an identity, a folder or a server opens its window, password
+  included, then returns to the vault; on a password for `sudo` it edits the scope and,
+  if you type one, the password.
+- When the tags and servers of a scope no longer exist (a tag removed, a server
+  deleted), SGKterm asks whether to **disable `sudo`** for that password (kept, offered
+  nowhere), **delete the password**, or decide **later**.
+- The scope is not a secret: it is written in `organisation.toml`, in clear, beside
+  the other accounts noted outside the vault, never in `vault.toml`. It is not part of
+  an export.
 
 **Passwords of a folder or a server.** The *Access* tab of their window keeps a
 password in the vault, for the account named on the same tab. It answers the password prompt of
