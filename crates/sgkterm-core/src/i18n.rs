@@ -386,10 +386,18 @@ texts! {
     PasswordField => ("Password", "Mot de passe", "Contraseña"),
     /// What a password kept for an account name serves.
     SudoKind => (
-        "sudo password, on any server",
-        "Mot de passe sudo, sur tout serveur",
-        "Contraseña de sudo, en cualquier servidor"
+        "sudo passwords",
+        "Mots de passe sudo",
+        "Contraseñas de sudo"
     ),
+    /// A password of sudo that has no scope of its own.
+    SudoDefault => (
+        "As the folders and servers say",
+        "Selon les dossiers et les serveurs",
+        "Según las carpetas y los servidores"
+    ),
+    /// A password of sudo that is offered nowhere.
+    SudoNowhere => ("Not offered", "Non proposé", "No se ofrece"),
     /// Writes a password into the vault.
     AddPassword => ("Add a password…", "Ajouter un mot de passe…", "Añadir una contraseña…"),
     /// Keeps what was typed in that dialog.
@@ -473,24 +481,6 @@ texts! {
         "Synchronized: each pane gets its own.",
         "Synchro : chaque panneau reçoit le sien.",
         "Sincronizado: cada panel recibe la suya."
-    ),
-    /// The box offering the passwords on every server.
-    FillEverywhere => (
-        "Offer at sudo and su on every server",
-        "Proposer à sudo et su sur tous les serveurs",
-        "Ofrecer en sudo y su en todos los servidores"
-    ),
-    /// Said once they are filled everywhere.
-    FillEverywhereOn => (
-        "Offered at sudo and su on every server, except where a folder or a server says no.",
-        "Proposé à sudo et su sur tous les serveurs, sauf là où un dossier ou un serveur dit non.",
-        "Ofrecido en sudo y su en todos los servidores, salvo donde una carpeta o un servidor diga que no."
-    ),
-    /// Said once they are filled only where asked.
-    FillEverywhereOff => (
-        "Offered at sudo and su only where a folder or a server says yes.",
-        "Proposé à sudo et su seulement là où un dossier ou un serveur dit oui.",
-        "Ofrecido en sudo y su solo donde una carpeta o un servidor diga que sí."
     ),
     /// Title of a passphrase question.
     PassphraseTitle => ("Protected key", "Clé protégée", "Clave protegida"),
@@ -5160,6 +5150,24 @@ impl Language {
             format!("Serveurs classés : {count}."),
             format!("Servidores clasificados: {count}."),
         )
+    }
+
+    /// Says where a password of `sudo` is offered.
+    pub fn sudo_scope(self, scope: Option<&crate::inventory::SudoScope>) -> String {
+        use crate::inventory::SudoScope;
+        match scope {
+            None => self.text(Text::SudoDefault).to_owned(),
+            Some(SudoScope::Everywhere) => self.text(Text::SudoEverywhere).to_owned(),
+            Some(SudoScope::Off) => self.text(Text::SudoNowhere).to_owned(),
+            Some(SudoScope::Tags(tags)) => {
+                let tags: Vec<String> = tags.iter().map(|tag| printable(tag)).collect();
+                self.choose(
+                    format!("Servers with {}", tags.join(", ")),
+                    format!("Serveurs ayant {}", tags.join(", ")),
+                    format!("Servidores con {}", tags.join(", ")),
+                )
+            }
+        }
     }
 
     /// Says that a tag is not used anywhere.

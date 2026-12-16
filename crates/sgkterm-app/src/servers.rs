@@ -441,22 +441,6 @@ fn organise(servers: &mut Servers, act: impl FnOnce(&mut Organisation)) {
     }
 }
 
-/// Whether the prompts of `sudo` and `su` are filled where nothing says.
-pub fn fills_everywhere(cx: &App) -> bool {
-    cx.global::<Servers>().organisation.fills_everywhere()
-}
-
-/// Sets that, and writes it. Says what prevented it.
-pub fn fill_everywhere(everywhere: bool, cx: &mut App) -> Option<String> {
-    cx.update_global(|servers: &mut Servers, _| {
-        organise(servers, |organisation| {
-            organisation.set_fill_everywhere(everywhere);
-        });
-        let refused = servers.organisation_problem.as_ref();
-        refused.map(ToString::to_string).or(servers.problem.clone())
-    })
-}
-
 /// The catalog as it stands, for a form that offers what exists.
 pub fn catalog(cx: &App) -> Catalog {
     let servers = cx.global::<Servers>();

@@ -4,9 +4,12 @@
 
 //! Lists the user walks through: what the vault keeps, and their keys.
 
+use std::collections::BTreeMap;
+
 use crate::{
     arrangement::Shape,
     i18n::{Language, Text},
+    inventory::SudoScope,
     key_files::KeyInfo,
     origin::Origin,
     ssh::printable,
@@ -28,13 +31,13 @@ pub struct Row {
 /// The kinds the vault lists its secrets by, from the top.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum VaultGroup {
-    /// Passwords of folders.
+    /// Identities of folders.
     Folders,
-    /// Passwords of servers.
+    /// Identities of servers.
     Servers,
-    /// Passwords of identities.
+    /// Identities of their own.
     Identities,
-    /// Passwords of `sudo`, on any server.
+    /// Passwords of `sudo`.
     Sudo,
     /// Passphrases of private keys.
     Keys,
@@ -43,12 +46,21 @@ pub enum VaultGroup {
 }
 
 impl VaultGroup {
+    /// Where its heading stands: identities of every kind share one.
+    fn order(self) -> u8 {
+        match self {
+            Self::Folders | Self::Servers | Self::Identities => 0,
+            Self::Sudo => 1,
+            Self::Keys => 2,
+            Self::Kerberos => 3,
+        }
+    }
+
     /// Its heading.
     pub fn text(self) -> Text {
         match self {
-            Self::Folders => Text::HomeFolders,
-            Self::Servers => Text::HomeServers,
-            Self::Identities => Text::IdentitiesButton,
+            // Folders, servers and named identities are all identities.
+            Self::Folders | Self::Servers | Self::Identities => Text::IdentitiesButton,
             Self::Sudo => Text::SudoKind,
             Self::Keys => Text::PassphraseKind,
             Self::Kerberos => Text::KerberosKind,
@@ -137,19 +149,29 @@ pub fn vault_list(
     language: Language,
     entries: &[SecretId],
     named: impl Fn(&str) -> Option<String>,
+    scopes: &BTreeMap<String, SudoScope>,
     query: &str,
 ) -> (Vec<SecretId>, Vec<Row>) {
     let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
     let mut listed: Vec<(SecretId, Row)> = entries
         .iter()
-        .map(|entry| (entry.clone(), vault_row(entry, &named)))
+        .map(|entry| {
+            let mut row = vault_row(entry, &named);
+            if let SecretId::Sudo(user) = entry {
+                row.detail = printable(&language.sudo_scope(scopes.get(user)));
+            }
+            (entry.clone(), row)
+        })
         .filter(|(_, row)| {
             let heading = row.group.map_or("", |group| language.text(group.text()));
             let said = format!("{} {} {heading}", row.title, row.detail).to_lowercase();
             words.iter().all(|word| said.contains(word))
         })
         .collect();
-    listed.sort_by_cached_key(|(_, row)| (row.group, row.title.to_lowercase()));
+    // Identities of every kind stand together, by name.
+    listed.sort_by_cached_key(|(_, row)| {
+        (row.group.map(VaultGroup::order), row.title.to_lowercase())
+    });
     listed.into_iter().unzip()
 }
 

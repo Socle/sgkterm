@@ -5,7 +5,7 @@
 //! The content of the vault, the keys of the user and the workspaces, drawn
 //! over the terminals.
 
-use std::{env, path::PathBuf};
+use std::{collections::BTreeMap, env, path::PathBuf};
 
 use gpui::{
     AnyElement, App, ClipboardItem, Context, ElementInputHandler, EventEmitter, FocusHandle,
@@ -15,7 +15,7 @@ use gpui::{
 use sgkterm_core::{
     dialog::TextField,
     i18n::Text,
-    inventory::Catalog,
+    inventory::{Catalog, SudoScope},
     key_files::{self, KeyInfo},
     panel::{Panel, VaultGroup, key_rows, vault_list, workspace_rows},
     vault::{SecretId, VaultState},
@@ -27,7 +27,6 @@ use crate::{
     icons::{self, Icon},
     keys, saved,
     secrets::{self, Secrets},
-    servers,
     servers::Servers,
     text_input::{TextInput, text_input},
     ui::{self, Look},
@@ -205,7 +204,13 @@ impl PanelView {
                         name
                     })
                 };
-                let (entries, rows) = vault_list(language, &entries, named, self.search.text());
+                let scopes: BTreeMap<String, SudoScope> = servers
+                    .organisation
+                    .sudo_scopes()
+                    .map(|(account, scope)| (account.to_owned(), scope.clone()))
+                    .collect();
+                let (entries, rows) =
+                    vault_list(language, &entries, named, &scopes, self.search.text());
                 self.entries = entries;
                 rows
             }
@@ -334,22 +339,6 @@ impl PanelView {
     fn chosen_password(&self) -> Option<SecretId> {
         let entry = self.entries.get(self.list.selected()?)?;
         (!matches!(entry, SecretId::Passphrase(_))).then(|| entry.clone())
-    }
-
-    /// Turns on or off offering the passwords on every server.
-    fn toggle_everywhere(&mut self, cx: &mut Context<Self>) {
-        let everywhere = !servers::fills_everywhere(cx);
-        let language = cx.global::<Preferences>().language;
-        let said = if everywhere {
-            Text::FillEverywhereOn
-        } else {
-            Text::FillEverywhereOff
-        };
-        self.status = Some(
-            servers::fill_everywhere(everywhere, cx)
-                .unwrap_or_else(|| language.text(said).to_owned()),
-        );
-        cx.notify();
     }
 
     fn copy_key(&mut self, cx: &mut Context<Self>) {
@@ -710,20 +699,21 @@ impl PanelView {
             );
 
         let mut lines: Vec<AnyElement> = Vec::new();
-        let mut headed = None;
+        let mut headed: Option<Text> = None;
         // Which line of the list each row is, headings counted.
         let mut places = Vec::new();
         for (rank, row) in self.list.rows.iter().enumerate() {
-            if row.group != headed {
-                headed = row.group;
-                lines.extend(headed.map(|group| {
+            let heading = row.group.map(VaultGroup::text);
+            if heading != headed {
+                headed = heading;
+                lines.extend(headed.map(|text| {
                     div()
                         .flex_none()
                         .pt_2()
                         .px_2()
                         .text_size(px(11.0))
                         .text_color(muted)
-                        .child(language.text(group.text()))
+                        .child(language.text(text))
                         .into_any_element()
                 }));
             }
@@ -857,14 +847,6 @@ impl PanelView {
                     .text_size(px(11.0))
                     .text_color(muted)
                     .child(language.text(Text::VaultSettings)),
-            )
-            .child(
-                tick(
-                    "everywhere",
-                    Text::FillEverywhere,
-                    servers::fills_everywhere(cx),
-                )
-                .on_click(cx.listener(|view, _, _, cx| view.toggle_everywhere(cx))),
             )
             .children(touch_id)
             .child(
