@@ -258,6 +258,9 @@ fn defaults(command: Command, system: System) -> &'static [&'static str] {
         C::Hide => (&["cmd-h"], &[]),
         C::HideOthers => (&["alt-cmd-h"], &[]),
         C::Minimize => (&["cmd-m"], &[]),
+        // Shift-Command-W closes a tab here; the window has no shortcut on a
+        // Mac. A Linux desktop closes windows with Alt-F4.
+        C::CloseWindow => (&[], &["alt-f4"]),
         // The shortcut each system gives it: Control-Command-F on a Mac, F11 on
         // a Linux desktop.
         C::ToggleFullScreen => (&["ctrl-cmd-f"], &["f11"]),

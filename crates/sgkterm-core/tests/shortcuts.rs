@@ -490,3 +490,16 @@ fn the_window_goes_full_screen_as_each_system_does() {
             .any(|group| group.contains(&Command::ToggleFullScreen))
     );
 }
+
+#[test]
+fn the_main_shortcuts_of_a_window_are_those_of_its_system() {
+    let linux = Shortcuts::new(System::Linux);
+    // Alt-F4 closes a window on a Linux desktop; on a Mac Shift-Command-W
+    // closes a tab, and the window is closed from its menu.
+    assert_eq!(of(&linux, Command::CloseWindow), ["alt-f4"]);
+    assert_eq!(of(&mac(), Command::CloseWindow), [""; 0]);
+    assert_eq!(of(&mac(), Command::CloseTab), ["shift-cmd-w"]);
+    // The desktops of Linux put away and enlarge windows with their own.
+    assert_eq!(of(&linux, Command::Minimize), [""; 0]);
+    assert_eq!(of(&linux, Command::Zoom), [""; 0]);
+}

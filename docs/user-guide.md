@@ -103,6 +103,7 @@ templates for FreeIPA and Active Directory (replace the example names).
 | Search the output | ⌘F | Ctrl+Shift+F |
 | Open a link | ⌘-click | Ctrl-click |
 | Full screen | ⌃⌘F | F11 |
+| Close the window | — | Alt+F4 |
 
 - **Type in several panes at once:** ⇧⌘I / Ctrl+Shift+I. Careful: passwords are
   repeated too.
