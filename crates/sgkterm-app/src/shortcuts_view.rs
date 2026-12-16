@@ -114,6 +114,16 @@ impl ShortcutsView {
         cx.notify();
     }
 
+    /// Changes what is searched.
+    fn search(
+        &mut self,
+        cx: &mut Context<Self>,
+        change: impl FnOnce(&mut ShortcutList, &sgkterm_core::shortcuts::Shortcuts),
+    ) {
+        change(&mut self.list, &cx.global::<Keys>().shortcuts);
+        self.scroll.scroll_to_item(0);
+    }
+
     fn reveal(&self) {
         if let Some(rank) = self.list.list.selected() {
             self.scroll.scroll_to_item(rank);
@@ -121,13 +131,32 @@ impl ShortcutsView {
     }
 
     fn key_down(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
-        match event.keystroke.key.as_str() {
+        let stroke = &event.keystroke;
+        let held = stroke.modifiers;
+        match stroke.key.as_str() {
             "up" => self.list.walk(false),
             "down" => self.list.walk(true),
             "enter" => self.list.capture(),
-            "backspace" | "delete" => self.edit(cx, ShortcutList::clear),
+            "delete" => self.edit(cx, ShortcutList::clear),
+            // Typing searches the commands; Backspace takes a letter back.
+            "backspace" => self.search(cx, |list, shortcuts| list.erase(shortcuts)),
+            // The search first, then the list.
+            "escape" if !self.list.query().is_empty() => {
+                self.search(cx, |list, shortcuts| list.search("", shortcuts));
+            }
             "escape" => cx.emit(ShortcutsEvent::Closed),
-            _ => {}
+            _ => {
+                if let Some(letter) = stroke.key_char.as_deref().and_then(|text| {
+                    let mut letters = text.chars();
+                    letters.next().filter(|_| letters.next().is_none())
+                }) && !held.control
+                    && !held.platform
+                    && !held.alt
+                    && !letter.is_control()
+                {
+                    self.search(cx, |list, shortcuts| list.type_char(letter, shortcuts));
+                }
+            }
         }
         self.reveal();
         // Nothing typed here is for the terminal.
@@ -241,6 +270,16 @@ impl Render for ShortcutsView {
                     .font_weight(gpui::FontWeight::BOLD)
                     .child(language.text(Text::ShortcutsTitle)),
             )
+            .child({
+                let query = self.list.query();
+                div()
+                    .opacity(if query.is_empty() { 0.5 } else { 1.0 })
+                    .child(SharedString::from(if query.is_empty() {
+                        format!("⌕ {}", language.text(Text::TypeToSearch))
+                    } else {
+                        format!("⌕ {query}")
+                    }))
+            })
             .child(
                 div()
                     .id("shortcut-rows")
@@ -249,7 +288,14 @@ impl Render for ShortcutsView {
                     .min_h_0()
                     .overflow_y_scroll()
                     .track_scroll(&self.scroll)
-                    .children(rows),
+                    .children(rows)
+                    .children(self.list.list.rows.is_empty().then(|| {
+                        div()
+                            .px_2()
+                            .py_1()
+                            .opacity(0.5)
+                            .child(language.text(Text::VaultNothingFound))
+                    })),
             )
             .children(said.map(|said| {
                 div()
