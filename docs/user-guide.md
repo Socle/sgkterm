@@ -189,6 +189,8 @@ setting ("history", "lock", "font"…).
 | Kerberos | Authority of the realm, configuration, ticket |
 | Advanced | SSH agent |
 
+![The settings page on Appearance: theme, font, text size and highlighted words](images/settings-appearance.png)
+
 - A form is written by **Save**, and also when you go to another category (a
   value that cannot be understood is said and keeps you where you are).
 - **Appearance** shows what is chosen. *Choose…* opens the list of themes or fonts
@@ -196,6 +198,9 @@ setting ("history", "lock", "font"…).
   has − and +, and *Usual*; it only changes the terminals, not the menus.
 - The commands of the *View* menu (*Themes…*, *Fonts…*, larger and smaller text)
   and *Shortcuts…* open this page on the right category.
+- Typing in the page searches the categories: "history" shows *Terminal* only.
+
+  ![Searching "history" in the settings](images/settings-search.png)
 - Esc clears the search, then leaves the page. A new language applies after a
   restart.
 

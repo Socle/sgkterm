@@ -16,6 +16,8 @@ the settings in one page, by category: General, Appearance, Terminal, Keyboard,
 Security, Kerberos, Advanced. A search field above the categories finds a setting
 by name. The page writes `settings.toml`; you can also edit the file.
 
+![Security: the lock of the vault, the delegation of the ticket and the buttons to the vault and the keys](../images/settings-security.png)
+
 - Only what you change is written; your comments stay.
 - A file that cannot be read is reported and left alone.
 - A new language applies at the next start, a new history length to new terminals,
