@@ -214,6 +214,9 @@ pub struct MainWindow {
     /// Whether the vault is shown again once the form opened from one of its
     /// lines is done with.
     back_to_vault: bool,
+    /// The category of the settings to come back to once the window a button of
+    /// the page opened (the vault, the ticket) is done with.
+    settings_return: Option<Category>,
     /// Whether the window lets what is behind it be seen, as last told to the
     /// system.
     see_through: bool,
@@ -262,6 +265,7 @@ impl MainWindow {
             home,
             at_home: true,
             back_to_vault: false,
+            settings_return: None,
             see_through: false,
             overlay: None,
             leaving: false,
@@ -331,6 +335,23 @@ impl MainWindow {
         cx.global_mut::<Themes>().preview = None;
         self.close_menus(cx);
         self.focus_active(window, cx);
+        // What a button of the settings opened gives the page back when it ends,
+        // unless it went on to another window: that one will.
+        if self.settings_return.is_some() {
+            cx.defer_in(window, |main, window, cx| {
+                main.return_to_settings(window, cx);
+            });
+        }
+    }
+
+    /// Shows the settings page again, where it was left, when nothing else is
+    /// shown over the window.
+    fn return_to_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.overlay.is_none()
+            && let Some(category) = self.settings_return.take()
+        {
+            self.open_settings(Start::Category(category), window, cx);
+        }
     }
 
     /// Says what the application is, and shows its licences on request.

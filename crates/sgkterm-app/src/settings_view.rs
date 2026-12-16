@@ -123,6 +123,11 @@ impl SettingsView {
         view
     }
 
+    /// The category in view.
+    pub fn category(&self) -> Category {
+        self.category
+    }
+
     /// Whether a theme is being previewed, which another window would leave
     /// behind.
     pub fn previewing(&self) -> bool {

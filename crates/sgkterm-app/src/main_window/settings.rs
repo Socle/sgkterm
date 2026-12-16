@@ -39,6 +39,10 @@ impl MainWindow {
         if self.previewing(cx) {
             return;
         }
+        // Opened by hand, the page is not one to come back to.
+        if self.overlay.is_none() {
+            self.settings_return = None;
+        }
         let Some(settings) = self.stored_settings(cx) else {
             return;
         };
@@ -52,9 +56,19 @@ impl MainWindow {
                     command,
                     Command::CheckForUpdates | Command::AutomaticUpdates
                 ) {
+                    // The page comes back where it was when that is done with.
+                    let category = view.read(cx).category();
                     main.dismiss(window, cx);
+                    main.settings_return = Some(category);
                 }
                 window.dispatch_action(actions::of(*command), cx);
+                // The action comes first, being asked before this: what opens no
+                // window gives the page back at once.
+                if main.settings_return.is_some() {
+                    cx.defer_in(window, |main, window, cx| {
+                        main.return_to_settings(window, cx);
+                    });
+                }
                 view.update(cx, |_, cx| cx.notify());
             }
             SettingsEvent::TextSize(step) => main.zoom_text(*step, cx),
