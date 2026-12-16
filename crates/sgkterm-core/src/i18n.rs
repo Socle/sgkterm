@@ -489,9 +489,9 @@ texts! {
     /// The password again.
     KeptPasswordAgain => ("Password, again", "Mot de passe, de nouveau", "Contraseña, otra vez"),
     /// Writes another value for what the vault keeps.
-    ChangeKept => ("Change…", "Modifier…", "Cambiar…"),
+    ChangeKept => ("Edit…", "Modifier…", "Editar…"),
     /// Title of that dialog.
-    ChangeKeptTitle => ("Change a password", "Modifier un mot de passe", "Cambiar una contraseña"),
+    ChangeKeptTitle => ("Edit a password", "Modifier un mot de passe", "Editar una contraseña"),
     /// No usable account name was typed.
     AccountNameWanted => (
         "Type an account name, without spaces or @.",
