@@ -440,15 +440,19 @@ fn the_buttons_remove_and_restore() {
 
 #[test]
 fn menus_show_a_shortcut_any_keyboard_types() {
-    // A menu shows the first one: a letter, a key known by name, or the comma,
-    // never a sign that French or Spanish keyboards only reach through Option.
+    // A menu shows the first one: a letter, a key known by name, the comma, or
+    // the plus, minus and equal signs (which both keyboards reach without
+    // Option), never another sign that French or Spanish keyboards only reach
+    // through Option.
     for system in [System::Mac, System::Linux] {
         let shortcuts = Shortcuts::new(system);
         for command in Command::ALL {
             if let Some(shown) = shortcuts.of(command).first() {
                 let key = shown.key.as_str();
                 assert!(
-                    key.len() > 1 || key == "," || key.chars().all(|c| c.is_ascii_alphanumeric()),
+                    key.len() > 1
+                        || [",", "+", "-", "="].contains(&key)
+                        || key.chars().all(|c| c.is_ascii_alphanumeric()),
                     "{command:?} shows {key}"
                 );
             }

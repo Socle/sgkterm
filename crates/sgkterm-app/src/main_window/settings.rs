@@ -7,7 +7,7 @@
 use gpui::{AppContext, Context, Entity, Window};
 use sgkterm_core::{
     dialog::{Dialog, Role},
-    settings::Settings,
+    settings::{Settings, USUAL_FONT_SIZE, zoomed},
 };
 
 use super::{MainWindow, Overlay};
@@ -87,6 +87,29 @@ impl MainWindow {
         // The font applies at once.
         appearance::Fonts::reload(cx);
         cx.refresh_windows();
+    }
+
+    /// Makes the text of the terminals one step larger or smaller, or, when no
+    /// step is given, of its usual size. Written in the settings at once, as the
+    /// font is.
+    pub(super) fn zoom_text(&mut self, step: Option<i16>, cx: &mut Context<Self>) {
+        let Some(folder) = preferences::folder() else {
+            return;
+        };
+        let file = folder.join("settings.toml");
+        // What the file holds now: it may have been changed by hand.
+        let mut settings = match Settings::load(&file) {
+            Ok(settings) => settings,
+            Err(error) => {
+                let language = cx.global::<Preferences>().language;
+                self.tell_settings(&language.invalid_settings(&error.to_string()), cx);
+                return;
+            }
+        };
+        settings.font_size = step
+            .map(|step| zoomed(settings.text_size(), step))
+            .filter(|&size| size != USUAL_FONT_SIZE);
+        self.keep_settings(settings, cx);
     }
 
     /// The list of fonts. The font chosen is written in the settings file at once,

@@ -18,7 +18,7 @@ use sgkterm_core::{
 };
 
 use crate::{
-    appearance::{self, FONT_SIZE, LINE_HEIGHT},
+    appearance,
     terminal_view::{Placement, TerminalView},
 };
 
@@ -40,6 +40,8 @@ pub struct Frame {
     composing: String,
     face: Font,
     cell_width: Pixels,
+    font_size: f32,
+    line_height: f32,
     images: HashMap<u32, Arc<RenderImage>>,
 }
 
@@ -47,6 +49,8 @@ struct Painter<'a> {
     face: &'a Font,
     cell_width: Pixels,
     origin: Point<Pixels>,
+    font_size: f32,
+    line_height: f32,
 }
 
 impl Painter<'_> {
@@ -54,14 +58,14 @@ impl Painter<'_> {
         self.origin
             + point(
                 self.cell_width * column as f32,
-                px(LINE_HEIGHT) * row as f32,
+                px(self.line_height) * row as f32,
             )
     }
 
     fn cells(&self, column: usize, row: usize, width: usize) -> Bounds<Pixels> {
         Bounds::new(
             self.cell(column, row),
-            size(self.cell_width * width as f32, px(LINE_HEIGHT)),
+            size(self.cell_width * width as f32, px(self.line_height)),
         )
     }
 
@@ -78,9 +82,9 @@ impl Painter<'_> {
         let width = grouped.then_some(self.cell_width);
         let line = window
             .text_system()
-            .shape_line(text, px(FONT_SIZE), &[run], width);
+            .shape_line(text, px(self.font_size), &[run], width);
         // A line that cannot be drawn leaves its cells empty.
-        let _ = line.paint(at, px(LINE_HEIGHT), TextAlign::Left, None, window, cx);
+        let _ = line.paint(at, px(self.line_height), TextAlign::Left, None, window, cx);
     }
 
     fn run(&self, len: usize, colour: gpui::Hsla) -> TextRun {
@@ -130,16 +134,17 @@ impl Element for TerminalElement {
         cx: &mut App,
     ) -> Frame {
         let face = font(appearance::font_family(cx));
+        let (font_size, line_height) = (appearance::font_size(cx), appearance::line_height(cx));
         let text = window.text_system();
         let font_id = text.resolve_font(&face);
         let cell_width = text
-            .em_advance(font_id, px(FONT_SIZE))
-            .unwrap_or(px(FONT_SIZE * 0.6));
+            .em_advance(font_id, px(font_size))
+            .unwrap_or(px(font_size * 0.6));
         let grid = CellGrid::fitting(
             f32::from(bounds.size.width),
             f32::from(bounds.size.height),
             f32::from(cell_width),
-            LINE_HEIGHT,
+            line_height,
         );
         let (screen, composing, images, dropped) = self.view.update(cx, |view, cx| {
             view.place(Placement { bounds, grid }, cx);
@@ -156,6 +161,8 @@ impl Element for TerminalElement {
             composing,
             face,
             cell_width,
+            font_size,
+            line_height,
             images,
         }
     }
@@ -180,6 +187,8 @@ impl Element for TerminalElement {
             face: &frame.face,
             cell_width: frame.cell_width,
             origin: bounds.origin,
+            font_size: frame.font_size,
+            line_height: frame.line_height,
         };
 
         for (row, content) in frame.screen.rows.iter().enumerate() {
@@ -194,10 +203,10 @@ impl Element for TerminalElement {
                 // The whole picture, of which this row shows its part.
                 let here = painter.cells(slice.column, row, slice.columns);
                 let whole = Bounds::new(
-                    here.origin - point(px(0.0), px(LINE_HEIGHT) * slice.row as f32),
+                    here.origin - point(px(0.0), px(frame.line_height) * slice.row as f32),
                     size(
                         painter.cell_width * slice.picture.columns as f32,
-                        px(LINE_HEIGHT) * slice.rows as f32,
+                        px(frame.line_height) * slice.rows as f32,
                     ),
                 );
                 // A picture that cannot be drawn leaves its cells empty.
