@@ -27,6 +27,12 @@ enum Capture {
 pub struct ShortcutList {
     /// The rows, in the order of [`Command::ALL`].
     pub list: Panel,
+    /// Every command with its row, whatever is searched.
+    all: Vec<(Command, Row)>,
+    /// The commands of `list`, in the same order.
+    shown: Vec<Command>,
+    /// What is searched: every word must be in the name or the shortcuts.
+    query: String,
     capture: Capture,
     language: Language,
 }
@@ -43,6 +49,9 @@ impl ShortcutList {
     pub fn new(language: Language, shortcuts: &Shortcuts) -> Self {
         let mut list = Self {
             list: Panel::default(),
+            all: Vec::new(),
+            shown: Vec::new(),
+            query: String::new(),
             capture: Capture::Idle,
             language,
         };
@@ -53,7 +62,7 @@ impl ShortcutList {
     /// Says anew the shortcuts of each command.
     pub fn refresh(&mut self, shortcuts: &Shortcuts) {
         let language = self.language;
-        let rows = Command::ALL
+        self.all = Command::ALL
             .into_iter()
             .map(|command| {
                 let chords: Vec<String> = shortcuts
@@ -69,19 +78,76 @@ impl ShortcutList {
                     detail = format!("{detail} — {}", language.text(Text::ShortcutChanged));
                 }
                 let title = name(command, language, shortcuts.system()).to_owned();
-                Row {
-                    title,
-                    detail,
-                    group: None,
-                }
+                (
+                    command,
+                    Row {
+                        title,
+                        detail,
+                        group: None,
+                    },
+                )
             })
             .collect();
+        self.filter();
+    }
+
+    /// Keeps the rows that have every word searched, the command selected
+    /// staying selected when it is still there.
+    fn filter(&mut self) {
+        let before = self.command();
+        let words: Vec<String> = self
+            .query
+            .split_whitespace()
+            .map(str::to_lowercase)
+            .collect();
+        let (shown, rows): (Vec<Command>, Vec<Row>) = self
+            .all
+            .iter()
+            .filter(|(_, row)| {
+                let said = format!("{} {}", row.title, row.detail).to_lowercase();
+                words.iter().all(|word| said.contains(word))
+            })
+            .map(|(command, row)| (*command, row.clone()))
+            .unzip();
+        self.shown = shown;
         self.list.replace(rows);
+        if let Some(rank) = before.and_then(|c| self.shown.iter().position(|&own| own == c)) {
+            self.list.select(rank);
+        } else {
+            self.list.select(0);
+        }
+    }
+
+    /// What is searched.
+    pub fn query(&self) -> &str {
+        &self.query
+    }
+
+    /// Searches the commands by name or by shortcut, giving up any change
+    /// under way.
+    pub fn search(&mut self, query: &str, _: &Shortcuts) {
+        self.capture = Capture::Idle;
+        query.clone_into(&mut self.query);
+        self.filter();
+    }
+
+    /// Adds a letter to the search.
+    pub fn type_char(&mut self, letter: char, shortcuts: &Shortcuts) {
+        let mut query = self.query.clone();
+        query.push(letter);
+        self.search(&query, shortcuts);
+    }
+
+    /// Takes the last letter off the search.
+    pub fn erase(&mut self, shortcuts: &Shortcuts) {
+        let mut query = self.query.clone();
+        query.pop();
+        self.search(&query, shortcuts);
     }
 
     /// The command selected.
     pub fn command(&self) -> Option<Command> {
-        Command::ALL.get(self.list.selected()?).copied()
+        self.shown.get(self.list.selected()?).copied()
     }
 
     /// Selects a command, giving up any change under way.

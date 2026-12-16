@@ -180,9 +180,10 @@ pictures. Kitty and Sixel are not read.
 
 ## Shortcuts
 
-*Shortcuts…* (*SGKterm* menu or right click) lists every command. Return or double
-click, then the new keys. Backspace removes a shortcut; a button restores the
-defaults.
+*Shortcuts…* (*SGKterm* menu or right click) lists every command. Type to search
+by name or by shortcut (Backspace takes a letter back, Escape clears the search).
+Return or double click, then the new keys. Delete removes a shortcut; a button
+restores the defaults.
 
 - Keys used by another command are taken from it only after confirmation.
 - Refused: keys terminal programs need (on macOS a shortcut needs ⌘, Control-Tab

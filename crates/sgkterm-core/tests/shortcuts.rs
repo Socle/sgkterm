@@ -470,3 +470,59 @@ fn a_linux_desktop_writes_keys_in_its_language() {
     assert_eq!(shown("cmd-enter", Language::Spanish), "Super+Intro");
     assert_eq!(shown("alt-left", Language::French), "Alt+←");
 }
+
+#[test]
+fn the_list_is_searched_by_name_and_by_shortcut() {
+    let shortcuts = mac();
+    let mut list = ShortcutList::new(Language::English, &shortcuts);
+    let all = list.list.rows.len();
+    assert_eq!(all, Command::ALL.len());
+    assert_eq!(list.query(), "");
+
+    // By the name of the action, in any case, every word needed.
+    list.search("SPLIT side", &shortcuts);
+    assert_eq!(list.list.rows.len(), 1);
+    assert_eq!(list.command(), Some(Command::SplitColumns));
+    assert_eq!(list.list.rows[0].detail, "⌘D");
+
+    // By the shortcut: the commands that hold it.
+    list.search("⇧⌘D", &shortcuts);
+    assert_eq!(list.command(), Some(Command::SplitRows));
+
+    // Nothing found leaves nothing to change.
+    list.search("zzz", &shortcuts);
+    assert!(list.list.rows.is_empty());
+    assert_eq!(list.command(), None);
+
+    // The shortcut of a command found is changed as ever.
+    let mut shortcuts = mac();
+    list.search("split side", &shortcuts);
+    list.clear(&mut shortcuts);
+    assert_eq!(of(&shortcuts, Command::SplitColumns), [""; 0]);
+    assert_eq!(list.command(), Some(Command::SplitColumns));
+    // Even after a change, the search holds.
+    assert_eq!(list.list.rows.len(), 1);
+
+    // An empty search lists everything again.
+    list.search("", &shortcuts);
+    assert_eq!(list.list.rows.len(), all);
+}
+
+#[test]
+fn typing_and_erasing_edit_the_search_and_give_up_a_change_under_way() {
+    let shortcuts = mac();
+    let mut list = ShortcutList::new(Language::English, &shortcuts);
+    list.capture();
+    for letter in "fon".chars() {
+        list.type_char(letter, &shortcuts);
+    }
+    assert_eq!(list.query(), "fon");
+    assert!(!list.waiting());
+    assert_eq!(list.command(), Some(Command::Fonts));
+    list.erase(&shortcuts);
+    assert_eq!(list.query(), "fo");
+    // Erasing nothing is harmless.
+    list.search("", &shortcuts);
+    list.erase(&shortcuts);
+    assert_eq!(list.query(), "");
+}
