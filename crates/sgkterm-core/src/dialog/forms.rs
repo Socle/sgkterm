@@ -5,7 +5,9 @@
 //! The forms of the inventory: what they ask, and what they change.
 
 use super::TagOrigin;
-use super::{Chip, Choice, Dialog, Kept, Kind, Role, Table, TagInput, Target, tags::distinct};
+use super::{
+    Chip, Choice, Dialog, Kept, KeptPassword, Kind, Role, Table, TagInput, Target, tags::distinct,
+};
 use super::{Inheritance, Page, RowList, Toggle};
 use crate::inventory::variables;
 use crate::{
@@ -24,11 +26,12 @@ use crate::{
     inventory::{
         AlertColour, Catalog, Criterion, Duplicate, Entry, FilingRule, FolderId, Identity,
         IdentityScope, Inventory, JumpError, Known, MethodGroup, NewServer, Organisation,
-        OrganisationError, ServerId, ServerSettings, TagRule, check_identity,
+        OrganisationError, ServerId, ServerSettings, SudoScope, TagRule, check_identity,
     },
     recording::Record,
+    server_address::ServerAddress,
     settings::TicketDelegation,
-    ssh::{Applied, Defaults, ProxySpec, RouteError, applied, printable},
+    ssh::{Applied, Defaults, Hop, ProxySpec, RouteError, applied, printable},
 };
 
 /// What typed for jump hosts or a key file means there is none.
@@ -112,6 +115,10 @@ pub(super) enum Key {
     SingleUse,
     /// What narrows the identities listed.
     Search,
+    /// What a password of the vault serves.
+    PasswordUse,
+    /// Where a password of `sudo` is offered.
+    SudoWhere,
 }
 
 /// What is said under each setting of a form, of what it inherits.
@@ -518,6 +525,8 @@ pub(super) enum Form {
     Import {
         plan: Box<ImportPlan>,
     },
+    /// A password to keep in the vault: what it asks depends on what it serves.
+    KeptPassword,
     /// Servers to file again, each where the rules chosen say.
     Reapply {
         moves: Vec<(ServerId, FolderId)>,
@@ -2406,6 +2415,100 @@ impl Dialog {
         }
     }
 
+    /// A password to write into the vault: a login at a server, or the password
+    /// of `sudo` for an account name, offered on every server or on those with
+    /// tags in use.
+    pub fn add_password(language: Language, catalog: &Catalog) -> Self {
+        let label = |text| language.text(text).to_owned();
+        let mut dialog = Self::new(Kind::AddPassword, language.text(Text::AddPasswordTitle))
+            .field(label(Text::KeptAccount), false)
+            .field(label(Text::KeptServer), false)
+            .field(label(Text::PasswordField), true)
+            .field(label(Text::KeptPasswordAgain), true)
+            .choosing(
+                language.text(Text::PasswordUse),
+                Key::PasswordUse,
+                vec![label(Text::PasswordForLogin), label(Text::PasswordForSudo)],
+                0,
+            );
+        let mut tags = tag_input(language, Vec::new(), Vec::new(), catalog);
+        tags.only_known = true;
+        // Without a tag in use, there is nothing to choose among.
+        let mut places = vec![label(Text::SudoEverywhere)];
+        if tags.has_known() {
+            places.push(label(Text::SudoWithTags));
+        }
+        dialog = dialog.choosing(language.text(Text::SudoWhere), Key::SudoWhere, places, 0);
+        dialog.tags = Some(tags);
+        dialog = dialog.buttons(
+            language,
+            &[
+                (Text::AddButton, Role::Accept),
+                (Text::Cancel, Role::Cancel),
+            ],
+        );
+        dialog.form = Some(Form::KeptPassword);
+        dialog.body.push(label(Text::AddPasswordExplanation));
+        dialog
+    }
+
+    /// What [`Self::add_password`] was given, if it can be kept; otherwise the
+    /// dialog says why.
+    pub fn kept_password(&mut self, language: Language) -> Option<KeptPassword> {
+        let typed = |rank: usize| {
+            let field = self.fields.get(rank);
+            field.map_or("", |field| field.input.text()).trim()
+        };
+        let (user, server) = (typed(0).to_owned(), typed(1).to_owned());
+        let sudo = self
+            .choices
+            .first()
+            .is_some_and(|choice| choice.chosen == 1);
+        let problem = |text: Text| language.text(text).to_owned();
+        let checked = if user.is_empty()
+            || user.contains(|c: char| c == '@' || c.is_whitespace() || c.is_control())
+        {
+            Err(problem(Text::AccountNameWanted))
+        } else if sudo {
+            self.sudo_scope(language)
+                .map(|scope| (SecretId::Sudo(user.clone()), Some(scope)))
+        } else if server.is_empty() {
+            Err(problem(Text::ServerWanted))
+        } else {
+            server
+                .parse::<ServerAddress>()
+                .map(|address| (SecretId::Password(Hop::new(&user, address).account()), None))
+                .map_err(|_| problem(Text::ServerNotAddress))
+        };
+        match checked {
+            Ok((id, scope)) => {
+                let secret = self.typed_password(language, 2)?;
+                Some(KeptPassword { id, secret, scope })
+            }
+            Err(message) => {
+                self.error = Some(message);
+                None
+            }
+        }
+    }
+
+    /// Where the password of `sudo` being added is offered.
+    fn sudo_scope(&self, language: Language) -> Result<SudoScope, String> {
+        if self.choices.get(1).is_none_or(|choice| choice.chosen == 0) {
+            return Ok(SudoScope::Everywhere);
+        }
+        let chips = match &self.tags {
+            Some(tags) => tags.finished()?,
+            None => Vec::new(),
+        };
+        if chips.is_empty() {
+            return Err(language.text(Text::SudoTagsWanted).to_owned());
+        }
+        Ok(SudoScope::Tags(
+            chips.into_iter().map(|chip| chip.name).collect(),
+        ))
+    }
+
     /// What files the servers again as the rules `chosen` say (all the rules
     /// when none is), each where the first of them fitting it puts it; `None`
     /// when no server would move.
@@ -2539,6 +2642,23 @@ impl Dialog {
     /// The widgets of a form that does not show them all: a rule asks what to
     /// match, then only what that needs, then where to file.
     pub(super) fn form_widgets(&self) -> Option<Vec<Target>> {
+        if matches!(self.form, Some(Form::KeptPassword)) {
+            let sudo = self
+                .choices
+                .first()
+                .is_some_and(|choice| choice.chosen == 1);
+            let mut widgets = vec![Target::Field(0), Target::Choice(0)];
+            if sudo {
+                widgets.push(Target::Choice(1));
+                if self.choices.get(1).is_some_and(|choice| choice.chosen == 1) {
+                    widgets.push(Target::Tags);
+                }
+            } else {
+                widgets.push(Target::Field(1));
+            }
+            widgets.extend([Target::Field(2), Target::Field(3)]);
+            return Some(widgets);
+        }
         let criterion = self.criterion()?;
         let what = match criterion {
             Criterion::Group(_) | Criterion::Groups(_) => Target::Choice(1),
@@ -3231,6 +3351,7 @@ impl Dialog {
                 }
                 Ok(())
             }
+            Form::KeptPassword => Ok(()),
             Form::Reapply { moves } => {
                 let folders: BTreeSet<FolderId> = moves.iter().map(|(_, folder)| *folder).collect();
                 for folder in folders {
@@ -3423,7 +3544,7 @@ fn ruled_tags(language: Language, tags: Vec<String>) -> Kept {
     }
 }
 
-fn tag_input(
+pub(super) fn tag_input(
     language: Language,
     chips: Vec<Chip>,
     groups: Vec<String>,

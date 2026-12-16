@@ -648,7 +648,7 @@ impl MainWindow {
         let language = cx.global::<Preferences>().language;
         let dialog = match &changed {
             Some(id) => Dialog::change_kept_password(language, id),
-            None => Dialog::add_password(language),
+            None => Dialog::add_password(language, &servers::catalog(cx)),
         };
         let dialog = cx.new(|cx| DialogView::new(dialog, cx));
         cx.subscribe_in(&dialog, window, move |main, dialog, event, window, cx| {
@@ -661,10 +661,14 @@ impl MainWindow {
             let vault = cx.global::<Secrets>().vault.clone();
             let kept = dialog.update(cx, |view, cx| {
                 cx.notify();
-                let (id, secret) = match &changed {
-                    Some(id) => (id.clone(), view.dialog.new_kept_value(language)?),
-                    None => view.dialog.kept_password(language)?,
+                let (id, secret, scope) = match &changed {
+                    Some(id) => (id.clone(), view.dialog.new_kept_value(language)?, None),
+                    None => {
+                        let kept = view.dialog.kept_password(language)?;
+                        (kept.id, kept.secret, kept.scope)
+                    }
                 };
+                let id_for_scope = id.clone();
                 let written = vault.with(|vault| {
                     if changed.is_none() && vault.secret(&id).is_some() {
                         return Err(language.text(Text::KeptAlready).to_owned());
@@ -672,6 +676,12 @@ impl MainWindow {
                     vault
                         .remember(id, &secret)
                         .map_err(|error| language.vault_error(&error))
+                });
+                let written = written.and_then(|()| match (&id_for_scope, scope) {
+                    (SecretId::Sudo(account), Some(scope)) => {
+                        servers::offer_sudo(language, account, scope, cx).map_or(Ok(()), Err)
+                    }
+                    _ => Ok(()),
                 });
                 match written {
                     Ok(()) => Some(()),

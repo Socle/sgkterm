@@ -398,17 +398,49 @@ texts! {
     AddPasswordTitle => ("Add a password", "Ajouter un mot de passe", "Añadir una contraseña"),
     /// What the server field decides.
     AddPasswordExplanation => (
-        "Without a server, the password is only used to answer sudo, for this account on any server. With a server, it is used there to log in and to answer sudo, and comes first.",
-        "Sans serveur, le mot de passe sert seulement à répondre à sudo, pour ce compte sur n’importe quel serveur. Avec un serveur, il sert là à se connecter et à répondre à sudo, et passe en premier.",
-        "Sin servidor, la contraseña solo sirve para responder a sudo, para esta cuenta en cualquier servidor. Con un servidor, sirve allí para entrar y responder a sudo, y tiene prioridad."
+        "A login is used at its server, to log in and to answer sudo, and comes first. A password for sudo has no server: it is offered, for this account, on every server or on those with the tags chosen.",
+        "Une connexion sert sur son serveur, pour se connecter et répondre à sudo, et passe en premier. Un mot de passe pour sudo n’a pas de serveur : il est proposé, pour ce compte, sur tous les serveurs ou sur ceux qui ont les tags choisis.",
+        "Un acceso sirve en su servidor, para entrar y responder a sudo, y tiene prioridad. Una contraseña para sudo no tiene servidor: se ofrece, para esta cuenta, en todos los servidores o en los que tengan las etiquetas elegidas."
     ),
     /// The account name of a password.
     KeptAccount => ("Account", "Compte", "Cuenta"),
-    /// The server of a password, if it has one.
+    /// The server of a password.
     KeptServer => (
-        "Server (optional), with :port if not 22",
-        "Serveur (facultatif), avec :port si ce n’est pas 22",
-        "Servidor (opcional), con :puerto si no es 22"
+        "Server, with :port if not 22",
+        "Serveur, avec :port si ce n’est pas 22",
+        "Servidor, con :puerto si no es 22"
+    ),
+    /// What a password of the vault serves.
+    PasswordUse => ("Use", "Usage", "Uso"),
+    /// A password to log in at a server.
+    PasswordForLogin => (
+        "Log in at a server",
+        "Se connecter à un serveur",
+        "Entrar en un servidor"
+    ),
+    /// A password to answer sudo.
+    PasswordForSudo => ("Answer sudo", "Répondre à sudo", "Responder a sudo"),
+    /// Where a password of sudo is offered.
+    SudoWhere => ("Offered on", "Proposé sur", "Ofrecida en"),
+    /// Every server.
+    SudoEverywhere => ("Every server", "Tous les serveurs", "Todos los servidores"),
+    /// The servers carrying tags.
+    SudoWithTags => (
+        "Servers with these tags",
+        "Les serveurs ayant ces tags",
+        "Los servidores con estas etiquetas"
+    ),
+    /// No server was typed for a login.
+    ServerWanted => (
+        "Type the server this password logs in to.",
+        "Saisissez le serveur auquel ce mot de passe permet de se connecter.",
+        "Escriba el servidor en el que esta contraseña permite entrar."
+    ),
+    /// No tag was chosen for a password of sudo.
+    SudoTagsWanted => (
+        "Choose at least one tag.",
+        "Choisissez au moins un tag.",
+        "Elija al menos una etiqueta."
     ),
     /// The password again.
     KeptPasswordAgain => ("Password, again", "Mot de passe, de nouveau", "Contraseña, otra vez"),
@@ -5127,6 +5159,16 @@ impl Language {
             format!("Servers filed: {count}."),
             format!("Serveurs classés : {count}."),
             format!("Servidores clasificados: {count}."),
+        )
+    }
+
+    /// Says that a tag is not used anywhere.
+    pub fn tag_unknown(self, tag: &str) -> String {
+        let tag = printable(tag);
+        self.choose(
+            format!("No server, folder or rule uses the tag “{tag}”."),
+            format!("Aucun serveur, dossier ni règle n’utilise le tag « {tag} »."),
+            format!("Ningún servidor, carpeta ni regla usa la etiqueta «{tag}»."),
         )
     }
 

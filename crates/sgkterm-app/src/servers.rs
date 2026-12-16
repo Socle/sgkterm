@@ -15,9 +15,11 @@ use sgkterm_core::{
     browser::{Browser, BrowserState},
     dialog::{Dialog, Role, directory_names},
     discovery::{self, Discovery, DiscoveryRequest},
-    i18n::Text,
+    i18n::{Language, Text},
     import,
-    inventory::{Bundle, Catalog, DirectorySettings, FolderId, Inventory, Organisation, Schedule},
+    inventory::{
+        Bundle, Catalog, DirectorySettings, FolderId, Inventory, Organisation, Schedule, SudoScope,
+    },
     journal::Event,
     recent,
     ssh::{Defaults, RouteError},
@@ -452,6 +454,35 @@ pub fn fill_everywhere(everywhere: bool, cx: &mut App) -> Option<String> {
         });
         let refused = servers.organisation_problem.as_ref();
         refused.map(ToString::to_string).or(servers.problem.clone())
+    })
+}
+
+/// The catalog as it stands, for a form that offers what exists.
+pub fn catalog(cx: &App) -> Catalog {
+    let servers = cx.global::<Servers>();
+    Catalog::new(&servers.inventory, &servers.organisation)
+}
+
+/// Says where the password of `sudo` kept for `account` is offered, and
+/// writes it. Says what prevented it.
+pub fn offer_sudo(
+    language: Language,
+    account: &str,
+    scope: SudoScope,
+    cx: &mut App,
+) -> Option<String> {
+    cx.update_global(|servers: &mut Servers, _| {
+        if let Some(problem) = &servers.organisation_problem {
+            return Some(problem.to_string());
+        }
+        let mut refused = None;
+        organise(servers, |organisation| {
+            refused = organisation
+                .set_sudo_scope(account, scope)
+                .err()
+                .map(|error| language.organisation_error(&error));
+        });
+        refused.or(servers.problem.clone())
     })
 }
 

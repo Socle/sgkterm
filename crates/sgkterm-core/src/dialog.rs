@@ -14,8 +14,7 @@ use crate::{
     openings::MANY,
     panel::vault_row,
     recent::Destination,
-    server_address::ServerAddress,
-    ssh::{Answer, Hop, Question, Secret, printable},
+    ssh::{Answer, Question, Secret, printable},
     text_area::TextArea,
     theme::{LEAST_OPACITY, Rgb, Theme},
     themes::{ThemeError, parse_hex},
@@ -433,6 +432,17 @@ pub struct TicketForm {
     pub code: Option<Secret>,
     /// Whether the password kept is to be erased.
     pub forget: bool,
+}
+
+/// What the dialog of a new password gives to keep.
+#[derive(Debug)]
+pub struct KeptPassword {
+    /// What identifies it.
+    pub id: SecretId,
+    /// The password.
+    pub secret: Secret,
+    /// Where it is offered, for a password of `sudo`.
+    pub scope: Option<crate::inventory::SudoScope>,
 }
 
 /// A dialog.
@@ -1622,55 +1632,6 @@ impl Dialog {
             name.input.preset("id_ed25519");
         }
         dialog
-    }
-
-    /// A password to write into the vault: for an account name, at one server
-    /// or, for `sudo` only, at any.
-    pub fn add_password(language: Language) -> Self {
-        let label = |text| language.text(text).to_owned();
-        let mut dialog = Self::new(Kind::AddPassword, language.text(Text::AddPasswordTitle))
-            .field(label(Text::KeptAccount), false)
-            .field(label(Text::KeptServer), false)
-            .field(label(Text::PasswordField), true)
-            .field(label(Text::KeptPasswordAgain), true)
-            .buttons(
-                language,
-                &[
-                    (Text::AddButton, Role::Accept),
-                    (Text::Cancel, Role::Cancel),
-                ],
-            );
-        dialog.body.push(label(Text::AddPasswordExplanation));
-        dialog
-    }
-
-    /// What [`Self::add_password`] was given, if it can be kept; otherwise the
-    /// dialog says why.
-    pub fn kept_password(&mut self, language: Language) -> Option<(SecretId, Secret)> {
-        let typed = |rank: usize| {
-            let field = self.fields.get(rank);
-            field.map_or("", |field| field.input.text()).trim()
-        };
-        let (user, server) = (typed(0), typed(1));
-        let id = if user.is_empty()
-            || user.contains(|c: char| c == '@' || c.is_whitespace() || c.is_control())
-        {
-            Err(Text::AccountNameWanted)
-        } else if server.is_empty() {
-            Ok(SecretId::Sudo(user.to_owned()))
-        } else {
-            server
-                .parse::<ServerAddress>()
-                .map(|address| SecretId::Password(Hop::new(user, address).account()))
-                .map_err(|_| Text::ServerNotAddress)
-        };
-        match id {
-            Ok(id) => Some((id, self.typed_password(language, 2)?)),
-            Err(problem) => {
-                self.error = Some(language.text(problem).to_owned());
-                None
-            }
-        }
     }
 
     /// Another value for a password the vault keeps.

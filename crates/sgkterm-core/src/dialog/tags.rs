@@ -88,6 +88,8 @@ pub struct TagInput {
     pub input: TextField,
     /// The tags already used, by name.
     known: Vec<String>,
+    /// Whether only those can be chosen.
+    pub(super) only_known: bool,
     /// Rank, among the proposals, of the highlighted one.
     highlighted: Option<usize>,
     language: Language,
@@ -127,6 +129,7 @@ impl TagInput {
             given: Vec::new(),
             input: TextField::default(),
             known,
+            only_known: false,
             highlighted: None,
             language,
         };
@@ -136,6 +139,11 @@ impl TagInput {
 
     /// Shows the tags folders give: `passed` to some of what the form changes,
     /// `given` to all of it.
+    /// Whether any tag is in use.
+    pub(super) fn has_known(&self) -> bool {
+        !self.known.is_empty()
+    }
+
     pub(super) fn receive(&mut self, passed: Kept, given: Vec<String>) {
         self.passed = passed;
         self.given = given;
@@ -207,6 +215,9 @@ impl TagInput {
         }
         // The spelling already used is kept.
         let used = self.known.iter().find(|tag| same(tag));
+        if self.only_known && used.is_none() {
+            return Err(self.language.tag_unknown(written));
+        }
         let name = used.map_or_else(|| written.to_owned(), Clone::clone);
         self.chips.push(Chip {
             name,
