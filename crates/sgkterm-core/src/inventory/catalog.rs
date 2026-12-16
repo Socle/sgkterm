@@ -611,9 +611,16 @@ impl Catalog {
             None => Sudo::Follows,
             Some(SudoScope::Everywhere) => Sudo::Offered,
             Some(SudoScope::Off) => Sudo::Withheld,
-            Some(SudoScope::Tags(wanted)) => {
+            Some(SudoScope::Targets {
+                tags: wanted,
+                servers,
+            }) => {
                 let carried = entry.is_some_and(|entry| {
-                    tagged(entry).any(|tag| wanted.iter().any(|wanted| key(wanted) == key(tag)))
+                    servers
+                        .iter()
+                        .any(|server| canonical(server) == canonical(&entry.id))
+                        || tagged(entry)
+                            .any(|tag| wanted.iter().any(|wanted| key(wanted) == key(tag)))
                 });
                 if carried {
                     Sudo::Offered
@@ -635,13 +642,17 @@ impl Catalog {
             || self.tag_rules.iter().any(|rule| rule.tags.iter().any(same))
     }
 
-    /// The accounts whose password of `sudo` is offered by tags that nothing
-    /// carries any more, which can therefore never be offered.
-    pub fn sudo_without_tags(&self) -> Vec<String> {
+    /// The accounts whose password of `sudo` is offered on tags that nothing
+    /// carries any more and on servers that no longer exist, which can
+    /// therefore never be offered.
+    pub fn sudo_unreachable(&self) -> Vec<String> {
         self.sudo
             .iter()
             .filter_map(|(account, scope)| match scope {
-                SudoScope::Tags(wanted) if !wanted.iter().any(|tag| self.tag_in_use(tag)) => {
+                SudoScope::Targets { tags, servers }
+                    if !tags.iter().any(|tag| self.tag_in_use(tag))
+                        && !servers.iter().any(|server| self.entry(server).is_some()) =>
+                {
                     Some(account.clone())
                 }
                 _ => None,

@@ -110,7 +110,7 @@ fn a_sudo_password_has_no_server_and_goes_everywhere_by_default() {
 fn a_sudo_password_for_tags_takes_existing_tags_only() {
     let mut form = form();
     choose(&mut form, 0, "Answer sudo");
-    choose(&mut form, 1, "Servers with these tags");
+    choose(&mut form, 1, "Chosen tags and servers");
     assert!(form.widgets().contains(&Target::Tags));
     type_into(&mut form, 0, "alice");
     passwords(&mut form);
@@ -128,10 +128,10 @@ fn a_sudo_password_for_tags_takes_existing_tags_only() {
     assert_eq!(kept.id, SecretId::Sudo("alice".to_owned()));
     assert_eq!(
         kept.scope,
-        Some(SudoScope::Tags(vec![
-            "Critical".to_owned(),
-            "front".to_owned()
-        ]))
+        Some(SudoScope::Targets {
+            tags: vec!["Critical".to_owned(), "front".to_owned()],
+            servers: Vec::new()
+        })
     );
 }
 
@@ -178,7 +178,10 @@ fn another_scope_can_be_given_without_a_new_password() {
 #[test]
 fn the_tags_of_a_scope_are_shown_and_can_be_changed() {
     let catalog = catalog();
-    let now = SudoScope::Tags(vec!["front".to_owned()]);
+    let now = SudoScope::Targets {
+        tags: vec!["front".to_owned()],
+        servers: Vec::new(),
+    };
     let mut form = Dialog::change_kept_sudo(Language::English, "alice", Some(&now), &catalog);
     assert!(form.widgets().contains(&Target::Tags));
     tag(&mut form, "back");
@@ -190,6 +193,45 @@ fn the_tags_of_a_scope_are_shown_and_can_be_changed() {
     assert!(secret.is_some());
     assert_eq!(
         scope,
-        SudoScope::Tags(vec!["front".to_owned(), "back".to_owned()])
+        SudoScope::Targets {
+            tags: vec!["front".to_owned(), "back".to_owned()],
+            servers: Vec::new()
+        }
     );
+}
+
+#[test]
+fn a_sudo_password_can_be_offered_on_chosen_servers() {
+    let mut form = form();
+    choose(&mut form, 0, "Answer sudo");
+    choose(&mut form, 1, "Chosen tags and servers");
+    type_into(&mut form, 0, "alice");
+    passwords(&mut form);
+    // A server is chosen by its name after an @; one that does not exist is
+    // refused.
+    tag(&mut form, "@nothing");
+    assert!(form.error.is_some());
+    assert!(form.dismiss_typing());
+    tag(&mut form, "@DB");
+    tag(&mut form, "front");
+    let kept = form.kept_password(Language::English).expect("kept");
+    assert_eq!(
+        kept.scope,
+        Some(SudoScope::Targets {
+            tags: vec!["front".to_owned()],
+            servers: vec![ServerId::Manual(3)],
+        })
+    );
+}
+
+#[test]
+fn the_servers_of_a_scope_are_shown_when_it_is_changed() {
+    let catalog = catalog();
+    let now = SudoScope::Targets {
+        tags: Vec::new(),
+        servers: vec![ServerId::Manual(2)],
+    };
+    let mut form = Dialog::change_kept_sudo(Language::English, "alice", Some(&now), &catalog);
+    let (_, scope) = form.kept_sudo_change(Language::English).unwrap();
+    assert_eq!(scope, now);
 }

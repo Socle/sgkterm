@@ -2433,9 +2433,8 @@ impl Dialog {
                 vec![label(Text::PasswordForLogin), label(Text::PasswordForSudo)],
                 0,
             );
-        let mut tags = tag_input(language, Vec::new(), Vec::new(), catalog);
-        tags.only_known = true;
-        // Without a tag in use, there is nothing to choose among.
+        let tags = sudo_targets(language, Vec::new(), catalog);
+        // Without a tag or a server, there is nothing to choose among.
         let mut places = vec![label(Text::SudoEverywhere)];
         if tags.has_known() {
             places.push(label(Text::SudoWithTags));
@@ -2503,8 +2502,24 @@ impl Dialog {
         catalog: &Catalog,
     ) -> Self {
         let label = |text| language.text(text).to_owned();
-        let mut tags = tag_input(language, Vec::new(), Vec::new(), catalog);
-        tags.only_known = true;
+        let wanted = match scope {
+            Some(SudoScope::Targets { tags, servers }) => tags
+                .iter()
+                .map(|tag| Chip {
+                    name: tag.clone(),
+                    partial: None,
+                })
+                .chain(servers.iter().filter_map(|id| {
+                    let entry = catalog.entry(id)?;
+                    Some(Chip {
+                        name: server_chip(&catalog.designation(entry)),
+                        partial: None,
+                    })
+                }))
+                .collect(),
+            _ => Vec::new(),
+        };
+        let mut tags = sudo_targets(language, wanted, catalog);
         let with_tags = tags.has_known();
         let mut places = vec![label(Text::SudoEverywhere)];
         if with_tags {
@@ -2512,19 +2527,11 @@ impl Dialog {
         }
         places.push(label(Text::SudoNowhere));
         let chosen = match scope {
-            Some(SudoScope::Tags(wanted)) if with_tags => {
-                tags.chips = wanted
-                    .iter()
-                    .map(|tag| Chip {
-                        name: tag.clone(),
-                        partial: None,
-                    })
-                    .collect();
-                1
-            }
+            Some(SudoScope::Targets { .. }) if with_tags => 1,
             Some(SudoScope::Off) => places.len() - 1,
             _ => 0,
         };
+        tags.only_known = true;
         let mut dialog = Self::new(Kind::ChangeKept, language.text(Text::ChangeKeptTitle))
             .field(label(Text::PasswordFieldOrKeep), true)
             .field(label(Text::KeptPasswordAgain), true)
@@ -2598,16 +2605,22 @@ impl Dialog {
         if !tags_asked {
             return Ok(SudoScope::Everywhere);
         }
-        let chips = match &self.tags {
-            Some(tags) => tags.finished()?,
-            None => Vec::new(),
+        let Some(input) = &self.tags else {
+            return Err(language.text(Text::SudoTagsWanted).to_owned());
         };
-        if chips.is_empty() {
+        let chips = input.finished()?;
+        let mut tags = Vec::new();
+        let mut servers = Vec::new();
+        for chip in chips {
+            match input.server_of(&chip.name) {
+                Some(id) => servers.push(id.clone()),
+                None => tags.push(chip.name),
+            }
+        }
+        if tags.is_empty() && servers.is_empty() {
             return Err(language.text(Text::SudoTagsWanted).to_owned());
         }
-        Ok(SudoScope::Tags(
-            chips.into_iter().map(|chip| chip.name).collect(),
-        ))
+        Ok(SudoScope::Targets { tags, servers })
     }
 
     /// What files the servers again as the rules `chosen` say (all the rules
@@ -3650,6 +3663,27 @@ fn ruled_tags(language: Language, tags: Vec<String>) -> Kept {
         label: language.text(Text::RuleTagsKept).to_owned(),
         tags,
     }
+}
+
+/// How a server is written among the tags it is chosen with.
+fn server_chip(designation: &str) -> String {
+    format!("@{designation}")
+}
+
+/// The tags in use and the servers a password of `sudo` can be offered on.
+fn sudo_targets(language: Language, chips: Vec<Chip>, catalog: &Catalog) -> TagInput {
+    let mut tags = tag_input(language, chips, Vec::new(), catalog);
+    tags.only_known = true;
+    tags.label = language.text(Text::SudoTargetsLabel).to_owned();
+    tags.placeholder = language.text(Text::SudoTargetsPlaceholder).to_owned();
+    let mut servers: Vec<(String, ServerId)> = catalog
+        .entries()
+        .iter()
+        .map(|entry| (server_chip(&catalog.designation(entry)), entry.id.clone()))
+        .collect();
+    servers.sort_by_key(|(name, _)| name.to_lowercase());
+    tags.servers = servers;
+    tags
 }
 
 pub(super) fn tag_input(

@@ -1635,15 +1635,10 @@ impl Dialog {
         dialog
     }
 
-    /// Asks what to do with the password of `sudo` kept for `account`, whose
-    /// tags no server, folder or rule carries any more. Without the vault open,
-    /// it cannot be deleted.
-    pub fn sudo_lost_tags(
-        language: Language,
-        account: &str,
-        tags: &[String],
-        can_delete: bool,
-    ) -> Self {
+    /// Asks what to do with the password of `sudo` kept for `account`, offered
+    /// on tags and servers that no longer exist. Without the vault open, it
+    /// cannot be deleted.
+    pub fn sudo_lost_targets(language: Language, account: &str, can_delete: bool) -> Self {
         let mut buttons = vec![(Text::DisableSudoButton, Role::Accept)];
         if can_delete {
             buttons.push((Text::DeletePasswordButton, Role::Remove));
@@ -1651,7 +1646,7 @@ impl Dialog {
         buttons.push((Text::Later, Role::Cancel));
         let mut dialog = Self::new(Kind::SudoLost, language.text(Text::SudoLostTitle))
             .buttons(language, &buttons);
-        dialog.body.push(language.sudo_lost(account, tags));
+        dialog.body.push(language.sudo_lost(account));
         dialog
     }
 

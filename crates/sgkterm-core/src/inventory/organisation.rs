@@ -391,9 +391,15 @@ struct Stored {
 pub enum SudoScope {
     /// On every server.
     Everywhere,
-    /// On the servers carrying one of these tags, their own, those of their
-    /// folders, those a rule gives them, or a group of the directory.
-    Tags(Vec<String>),
+    /// On the servers carrying one of these tags (their own, those of their
+    /// folders, those a rule gives them, or a group of the directory), and on
+    /// these servers.
+    Targets {
+        /// The tags.
+        tags: Vec<String>,
+        /// The servers, each by what designates it.
+        servers: Vec<ServerId>,
+    },
     /// Nowhere: the password is kept, and not offered.
     Off,
 }
@@ -413,6 +419,8 @@ struct SudoEntry {
     scope: SudoKind,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     tags: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    servers: Vec<ServerId>,
 }
 
 fn is_unnumbered(top: &u64) -> bool {
@@ -788,7 +796,10 @@ impl Organisation {
                 .map(|entry| {
                     let scope = match entry.scope {
                         SudoKind::All => SudoScope::Everywhere,
-                        SudoKind::Tags => SudoScope::Tags(entry.tags),
+                        SudoKind::Tags => SudoScope::Targets {
+                            tags: entry.tags,
+                            servers: entry.servers,
+                        },
                         SudoKind::Off => SudoScope::Off,
                     };
                     (entry.account, scope)
@@ -1046,16 +1057,19 @@ impl Organisation {
                         account: account.clone(),
                         scope: SudoKind::All,
                         tags: Vec::new(),
+                        servers: Vec::new(),
                     },
-                    SudoScope::Tags(tags) => SudoEntry {
+                    SudoScope::Targets { tags, servers } => SudoEntry {
                         account: account.clone(),
                         scope: SudoKind::Tags,
                         tags: tags.clone(),
+                        servers: servers.clone(),
                     },
                     SudoScope::Off => SudoEntry {
                         account: account.clone(),
                         scope: SudoKind::Off,
                         tags: Vec::new(),
+                        servers: Vec::new(),
                     },
                 })
                 .collect(),
@@ -1097,7 +1111,25 @@ impl Organisation {
             return Err(OrganisationError::NoAccount);
         }
         let scope = match scope {
-            SudoScope::Tags(written) => SudoScope::Tags(given(&written)?),
+            SudoScope::Targets {
+                tags: written,
+                servers,
+            } => {
+                let tags = tags(&written)?;
+                let mut kept: Vec<ServerId> = Vec::new();
+                for server in servers {
+                    if !kept.contains(&server) {
+                        kept.push(server);
+                    }
+                }
+                if tags.is_empty() && kept.is_empty() {
+                    return Err(OrganisationError::NoTag);
+                }
+                SudoScope::Targets {
+                    tags,
+                    servers: kept,
+                }
+            }
             other => other,
         };
         self.sudo.insert(account.to_owned(), scope);

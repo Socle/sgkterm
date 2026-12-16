@@ -73,7 +73,10 @@ impl World {
 }
 
 fn tags(names: &[&str]) -> SudoScope {
-    SudoScope::Tags(names.iter().map(|name| (*name).to_owned()).collect())
+    SudoScope::Targets {
+        tags: names.iter().map(|name| (*name).to_owned()).collect(),
+        servers: Vec::new(),
+    }
 }
 
 #[test]
@@ -222,7 +225,13 @@ fn a_scope_needs_an_account_and_real_tags() {
     );
     assert!(
         organisation
-            .set_sudo_scope("alice", SudoScope::Tags(Vec::new()))
+            .set_sudo_scope(
+                "alice",
+                SudoScope::Targets {
+                    tags: Vec::new(),
+                    servers: Vec::new()
+                }
+            )
             .is_err()
     );
     assert!(
@@ -249,21 +258,139 @@ fn a_scope_whose_tags_are_all_gone_is_found() {
     organisation
         .set_sudo_scope(
             "alice",
-            SudoScope::Tags(vec!["Front".to_owned(), "gone".to_owned()]),
+            SudoScope::Targets {
+                tags: vec!["Front".to_owned(), "gone".to_owned()],
+                servers: Vec::new(),
+            },
         )
         .unwrap();
     organisation
-        .set_sudo_scope("bob", SudoScope::Tags(vec!["gone".to_owned()]))
+        .set_sudo_scope(
+            "bob",
+            SudoScope::Targets {
+                tags: vec!["gone".to_owned()],
+                servers: Vec::new(),
+            },
+        )
         .unwrap();
     organisation
         .set_sudo_scope("carol", SudoScope::Everywhere)
         .unwrap();
     let catalog = Catalog::new(&Inventory::default(), &organisation);
     // One tag still carried is enough; the other kinds of scope are not tags.
-    assert_eq!(catalog.sudo_without_tags(), ["bob"]);
+    assert_eq!(catalog.sudo_unreachable(), ["bob"]);
     organisation.set_tags(&web, &[]).unwrap();
     let catalog = Catalog::new(&Inventory::default(), &organisation);
-    assert_eq!(catalog.sudo_without_tags(), ["alice", "bob"]);
+    assert_eq!(catalog.sudo_unreachable(), ["alice", "bob"]);
     // A tag rule or a folder still gives the tag.
     assert!(!catalog.tag_in_use("front"));
+}
+
+#[test]
+fn a_password_for_servers_goes_to_those_servers_and_to_no_other() {
+    let mut world = World::new();
+    let web = world.server("web", FolderId::ROOT, &[]);
+    world.server("db", FolderId::ROOT, &[]);
+    world
+        .organisation
+        .set_sudo_scope(
+            "alice",
+            SudoScope::Targets {
+                tags: Vec::new(),
+                servers: vec![web],
+            },
+        )
+        .unwrap();
+    assert_eq!(world.offered("web"), (true, true));
+    assert_eq!(world.offered("db"), (false, false));
+}
+
+#[test]
+fn servers_and_tags_add_up() {
+    let mut world = World::new();
+    let web = world.server("web", FolderId::ROOT, &[]);
+    world.server("db", FolderId::ROOT, &["critical"]);
+    world.server("other", FolderId::ROOT, &[]);
+    world
+        .organisation
+        .set_sudo_scope(
+            "alice",
+            SudoScope::Targets {
+                tags: vec!["critical".to_owned()],
+                servers: vec![web],
+            },
+        )
+        .unwrap();
+    assert!(world.offered("web").0);
+    assert!(world.offered("db").0);
+    assert!(!world.offered("other").0);
+}
+
+#[test]
+fn a_scope_needs_a_tag_or_a_server_and_keeps_each_once() {
+    let mut organisation = Organisation::default();
+    assert!(
+        organisation
+            .set_sudo_scope(
+                "alice",
+                SudoScope::Targets {
+                    tags: Vec::new(),
+                    servers: Vec::new()
+                }
+            )
+            .is_err()
+    );
+    let web = ServerId::Manual(2);
+    organisation
+        .set_sudo_scope(
+            "alice",
+            SudoScope::Targets {
+                tags: Vec::new(),
+                servers: vec![web.clone(), web.clone()],
+            },
+        )
+        .unwrap();
+    assert_eq!(
+        organisation.sudo_scope("alice"),
+        Some(&SudoScope::Targets {
+            tags: Vec::new(),
+            servers: vec![web]
+        })
+    );
+}
+
+#[test]
+fn a_scope_whose_servers_are_all_gone_is_found_and_survives_the_file() {
+    let mut organisation = Organisation::default();
+    let id = organisation
+        .add_server(NewServer {
+            name: "web".to_owned(),
+            address: "web.sgkterm.test".to_owned(),
+            folder: FolderId::ROOT,
+            ..NewServer::default()
+        })
+        .unwrap();
+    let web = ServerId::Manual(id);
+    organisation
+        .set_sudo_scope(
+            "alice",
+            SudoScope::Targets {
+                tags: Vec::new(),
+                servers: vec![web.clone()],
+            },
+        )
+        .unwrap();
+    let folder = tempfile::tempdir().unwrap();
+    let file = folder.path().join("organisation.toml");
+    organisation.save(&file).unwrap();
+    let reloaded = Organisation::load(&file).unwrap();
+    assert_eq!(
+        reloaded.sudo_scope("alice"),
+        organisation.sudo_scope("alice")
+    );
+    let catalog = Catalog::new(&Inventory::default(), &organisation);
+    assert!(catalog.sudo_unreachable().is_empty());
+    organisation.remove_server(id).unwrap();
+    let catalog = Catalog::new(&Inventory::default(), &organisation);
+    assert_eq!(catalog.sudo_unreachable(), ["alice"]);
 }

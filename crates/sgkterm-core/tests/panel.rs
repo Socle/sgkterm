@@ -155,11 +155,14 @@ fn a_password_of_sudo_says_where_it_is_offered() {
     use sgkterm_core::inventory::SudoScope;
     let scopes = BTreeMap::from([(
         "alice".to_owned(),
-        SudoScope::Tags(vec!["db".to_owned(), "prod".to_owned()]),
+        SudoScope::Targets {
+            tags: vec!["db".to_owned(), "prod".to_owned()],
+            servers: Vec::new(),
+        },
     )]);
     let (_, rows) = vault_list(Language::English, &kept(), named, &scopes, "");
     let sudo = rows.iter().find(|row| row.group == Some(VaultGroup::Sudo));
-    assert_eq!(sudo.unwrap().detail, "Servers with db, prod");
+    assert_eq!(sudo.unwrap().detail, "Tags and servers: db, prod");
     let off = BTreeMap::from([("alice".to_owned(), SudoScope::Off)]);
     let (_, rows) = vault_list(Language::English, &kept(), named, &off, "");
     let sudo = rows.iter().find(|row| row.group == Some(VaultGroup::Sudo));

@@ -458,9 +458,21 @@ texts! {
     SudoEverywhere => ("Every server", "Tous les serveurs", "Todos los servidores"),
     /// The servers carrying tags.
     SudoWithTags => (
-        "Servers with these tags",
-        "Les serveurs ayant ces tags",
-        "Los servidores con estas etiquetas"
+        "Chosen tags and servers",
+        "Des tags et des serveurs choisis",
+        "Etiquetas y servidores elegidos"
+    ),
+    /// The label of the tags and servers a password of `sudo` is offered on.
+    SudoTargetsLabel => (
+        "Tags and servers",
+        "Tags et serveurs",
+        "Etiquetas y servidores"
+    ),
+    /// What is said where nothing is typed yet among them.
+    SudoTargetsPlaceholder => (
+        "A tag, or @ and a server, then Return",
+        "Un tag, ou @ et un serveur, puis Entrée",
+        "Una etiqueta, o @ y un servidor, y pulse Intro"
     ),
     /// No server was typed for a login.
     ServerWanted => (
@@ -470,9 +482,9 @@ texts! {
     ),
     /// No tag was chosen for a password of sudo.
     SudoTagsWanted => (
-        "Choose at least one tag.",
-        "Choisissez au moins un tag.",
-        "Elija al menos una etiqueta."
+        "Choose at least one tag or server.",
+        "Choisissez au moins un tag ou un serveur.",
+        "Elija al menos una etiqueta o un servidor."
     ),
     /// The password again.
     KeptPasswordAgain => ("Password, again", "Mot de passe, de nouveau", "Contraseña, otra vez"),
@@ -5176,31 +5188,39 @@ impl Language {
         )
     }
 
-    /// Says that a password of `sudo` lost every tag that offered it.
-    pub fn sudo_lost(self, account: &str, tags: &[String]) -> String {
+    /// Says that a password of `sudo` lost every tag and server that offered it.
+    pub fn sudo_lost(self, account: &str) -> String {
         let account = printable(account);
-        let tags: Vec<String> = tags.iter().map(|tag| printable(tag)).collect();
-        let tags = tags.join(", ");
         self.choose(
-            format!("The sudo password of {account} was offered on the servers with {tags}, but no server, folder or rule has them any more. It is offered nowhere."),
-            format!("Le mot de passe sudo de {account} était proposé sur les serveurs ayant {tags}, mais plus aucun serveur, dossier ni règle ne les a. Il n’est proposé nulle part."),
-            format!("La contraseña de sudo de {account} se ofrecía en los servidores con {tags}, pero ya ningún servidor, carpeta ni regla los tiene. No se ofrece en ninguna parte."),
+            format!("The sudo password of {account} was offered on tags and servers that no longer exist. It is offered nowhere."),
+            format!("Le mot de passe sudo de {account} était proposé sur des tags et des serveurs qui n’existent plus. Il n’est proposé nulle part."),
+            format!("La contraseña de sudo de {account} se ofrecía en etiquetas y servidores que ya no existen. No se ofrece en ninguna parte."),
         )
     }
 
     /// Says where a password of `sudo` is offered.
-    pub fn sudo_scope(self, scope: Option<&crate::inventory::SudoScope>) -> String {
+    pub fn sudo_scope(
+        self,
+        scope: Option<&crate::inventory::SudoScope>,
+        server: &dyn Fn(&crate::inventory::ServerId) -> String,
+    ) -> String {
         use crate::inventory::SudoScope;
         match scope {
             None => self.text(Text::SudoDefault).to_owned(),
             Some(SudoScope::Everywhere) => self.text(Text::SudoEverywhere).to_owned(),
             Some(SudoScope::Off) => self.text(Text::SudoNowhere).to_owned(),
-            Some(SudoScope::Tags(tags)) => {
-                let tags: Vec<String> = tags.iter().map(|tag| printable(tag)).collect();
+            Some(SudoScope::Targets { tags, servers }) => {
+                let mut named: Vec<String> = tags.iter().map(|tag| printable(tag)).collect();
+                named.extend(
+                    servers
+                        .iter()
+                        .map(|id| format!("@{}", printable(&server(id)))),
+                );
+                let named = named.join(", ");
                 self.choose(
-                    format!("Servers with {}", tags.join(", ")),
-                    format!("Serveurs ayant {}", tags.join(", ")),
-                    format!("Servidores con {}", tags.join(", ")),
+                    format!("Tags and servers: {named}"),
+                    format!("Tags et serveurs : {named}"),
+                    format!("Etiquetas y servidores: {named}"),
                 )
             }
         }

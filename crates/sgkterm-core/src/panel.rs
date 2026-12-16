@@ -158,7 +158,10 @@ pub fn vault_list(
         .map(|entry| {
             let mut row = vault_row(entry, &named);
             if let SecretId::Sudo(user) = entry {
-                row.detail = printable(&language.sudo_scope(scopes.get(user)));
+                let server = |id: &crate::inventory::ServerId| {
+                    named(&crate::inventory::server_place(id)).unwrap_or_default()
+                };
+                row.detail = printable(&language.sudo_scope(scopes.get(user), &server));
             }
             (entry.clone(), row)
         })

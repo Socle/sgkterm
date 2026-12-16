@@ -455,19 +455,10 @@ pub fn sudo_scope(account: &str, cx: &App) -> Option<SudoScope> {
         .cloned()
 }
 
-/// The passwords of `sudo` that no tag reaches any more, with the tags that
-/// were to offer them.
-pub fn sudo_without_tags(cx: &App) -> Vec<(String, Vec<String>)> {
+/// The passwords of `sudo` that no tag or server reaches any more.
+pub fn sudo_unreachable(cx: &App) -> Vec<String> {
     let servers = cx.global::<Servers>();
-    let catalog = Catalog::new(&servers.inventory, &servers.organisation);
-    catalog
-        .sudo_without_tags()
-        .into_iter()
-        .filter_map(|account| match servers.organisation.sudo_scope(&account) {
-            Some(SudoScope::Tags(tags)) => Some((account, tags.clone())),
-            _ => None,
-        })
-        .collect()
+    Catalog::new(&servers.inventory, &servers.organisation).sudo_unreachable()
 }
 
 /// Forgets where the password of `sudo` kept for `account` was offered.

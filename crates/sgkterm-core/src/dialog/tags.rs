@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 use super::{Dialog, Target, TextField};
 use crate::{
     i18n::{Language, Text},
-    inventory::{OrganisationError, is_tag},
+    inventory::{OrganisationError, ServerId, is_tag},
 };
 
 /// Most tags proposed at once.
@@ -90,6 +90,8 @@ pub struct TagInput {
     known: Vec<String>,
     /// Whether only those can be chosen.
     pub(super) only_known: bool,
+    /// Servers that can be chosen too, as `@` and what designates them.
+    pub(super) servers: Vec<(String, ServerId)>,
     /// Rank, among the proposals, of the highlighted one.
     highlighted: Option<usize>,
     language: Language,
@@ -130,6 +132,7 @@ impl TagInput {
             input: TextField::default(),
             known,
             only_known: false,
+            servers: Vec::new(),
             highlighted: None,
             language,
         };
@@ -141,7 +144,18 @@ impl TagInput {
     /// `given` to all of it.
     /// Whether any tag is in use.
     pub(super) fn has_known(&self) -> bool {
-        !self.known.is_empty()
+        !self.known.is_empty() || !self.servers.is_empty()
+    }
+
+    /// The server a chip stands for, if it is not a tag.
+    pub(super) fn server_of(&self, chip: &str) -> Option<&ServerId> {
+        if self.known.iter().any(|tag| tag == chip) {
+            return None;
+        }
+        self.servers
+            .iter()
+            .find(|(name, _)| name == chip)
+            .map(|(_, id)| id)
     }
 
     pub(super) fn receive(&mut self, passed: Kept, given: Vec<String>) {
@@ -185,6 +199,7 @@ impl TagInput {
         let mut proposals: Vec<&str> = self
             .known
             .iter()
+            .chain(self.servers.iter().map(|(name, _)| name))
             .map(String::as_str)
             .filter(|tag| !whole(tag) && tag.to_lowercase().contains(&typed))
             .collect();
@@ -214,7 +229,11 @@ impl TagInput {
             return Err(self.language.tag_given(written));
         }
         // The spelling already used is kept.
-        let used = self.known.iter().find(|tag| same(tag));
+        let used = self
+            .known
+            .iter()
+            .chain(self.servers.iter().map(|(name, _)| name))
+            .find(|tag| same(tag));
         if self.only_known && used.is_none() {
             return Err(self.language.tag_unknown(written));
         }

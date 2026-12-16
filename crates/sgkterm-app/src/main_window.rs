@@ -720,12 +720,12 @@ impl MainWindow {
     /// Asks what to do with a password of `sudo` that no tag reaches any more,
     /// if there is one; says whether it asked.
     fn ask_lost_sudo(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let Some((account, tags)) = servers::sudo_without_tags(cx).into_iter().next() else {
+        let Some(account) = servers::sudo_unreachable(cx).into_iter().next() else {
             return false;
         };
         let language = cx.global::<Preferences>().language;
         let can_delete = cx.global::<Secrets>().state() == VaultState::Open;
-        let dialog = Dialog::sudo_lost_tags(language, &account, &tags, can_delete);
+        let dialog = Dialog::sudo_lost_targets(language, &account, can_delete);
         let dialog = cx.new(|cx| DialogView::new(dialog, cx));
         cx.subscribe_in(&dialog, window, move |main, _, event, window, cx| {
             let DialogEvent::Chosen(role) = event;
