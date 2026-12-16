@@ -219,6 +219,9 @@ impl MainWindow {
             }
             TerminalViewEvent::Reconnect => main.reconnect(view, window, cx),
             TerminalViewEvent::FillEach => main.fill_each(view, cx),
+            TerminalViewEvent::AddSudoPassword(account) => {
+                main.write_password(None, Some(account), window, cx);
+            }
             TerminalViewEvent::Focused => {
                 for tab in main.tabs.iter_mut() {
                     if let Some(pane) = tab.panes.find(|own| own == view) {

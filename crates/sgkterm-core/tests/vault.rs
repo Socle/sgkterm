@@ -135,7 +135,13 @@ fn a_kerberos_password_is_kept_apart_from_that_of_a_server() {
     assert_eq!(again.secret(&realm), Some(Secret::from("of the realm")));
     assert_eq!(again.secret(&server), Some(Secret::from("of the server")));
     for language in Language::ALL {
-        let (_, rows) = vault_list(language, &again.entries(), |_| None, "");
+        let (_, rows) = vault_list(
+            language,
+            &again.entries(),
+            |_| None,
+            &Default::default(),
+            "",
+        );
         assert_eq!(rows.len(), 2);
         assert_ne!(rows[0].group, rows[1].group);
     }
@@ -153,7 +159,13 @@ fn a_sudo_password_of_a_user_survives_and_is_listed_as_such() {
     again.unlock(&master()).unwrap();
     assert_eq!(again.secret(&sudo), Some(Secret::from("for sudo")));
     for language in Language::ALL {
-        let (_, rows) = vault_list(language, &again.entries(), |_| None, "");
+        let (_, rows) = vault_list(
+            language,
+            &again.entries(),
+            |_| None,
+            &Default::default(),
+            "",
+        );
         assert_eq!(rows[0].title, "alice");
         assert_eq!(rows[0].group, Some(VaultGroup::Sudo));
         assert!(language.text(VaultGroup::Sudo.text()).contains("sudo"));

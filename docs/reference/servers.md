@@ -118,7 +118,8 @@ password, a key file, the order of the sign-in methods. It is the only place
 where they are set: a server or a folder holds none of its own, it names the
 identity it opens with. Make them in *Identities…* on the home page, or from the
 form of a server or of a folder with its *Identities…* button, where *Add*,
-*Edit* and *Delete* work on what is available. One made from a server is defined
+*Edit* and *Delete* work on what is available. The vault also has *Add an
+identity…*, for a folder or a server. One made from a server is defined
 for that server alone, unless you choose its folder or the whole organisation in
 *Defined for*; one made from a folder is defined for that folder. From the form
 of a server or of a folder that is not saved yet, *This new server* (or *This
@@ -136,13 +137,16 @@ whether it is single use.
 - **Password.** Type it with the identity, it goes into the vault, never into a
   file: it is sent, for the account of the identity, to every server opened with
   it, before the passwords kept for a server or a folder, and only when that
-  account is the one used. Empty changes nothing. The vault lists it under
+  account is the one used. It answers `sudo` too on those servers. Empty changes
+  nothing. The vault lists it under
   *Identities*. A key file is named in the same form; its passphrase is asked
   once, then kept as usual. Renaming an identity or changing its account loses
   nothing, and the servers and folders that open with it keep opening with it; deleting it, or the folder that defines it, erases its password too,
   and asks you to open the vault first when it is closed.
 - **Where it is defined.** For the whole organisation, for one folder and what it
-  holds, or for one server alone, each hiding the identity of the same name
+  holds, or for one server alone (when you add one, *Defined for* is searched by
+  typing: the list keeps what holds every word you type, so a long list of folders and
+  servers is not walked), each hiding the identity of the same name
   defined above it. A name is unique where it is defined, whatever its case. An
   identity of a server follows it when it moves and goes with it when it is
   deleted, password included; it is listed with the name of the server.
@@ -208,7 +212,7 @@ All are off unless set.
 | Setting | Effect |
 |---|---|
 | Commands on opening | Typed in the shell when it opens, one command a line (*+ Add a command*, *✕* to take one off), from the top folder down to the server. *No commands, not even those from above* cuts them all |
-| Offer the kept password to `sudo` and `su` | Offered in a banner under the terminal at their prompt and no other; sent only on ⌘↩ (Ctrl+↩) or a click. The vault panel can turn it on everywhere; a folder or server set to *No* stays off |
+| Offer the kept password to `sudo` and `su` | Offered in a banner under the terminal at their prompt and no other; sent only on ⌘↩ (Ctrl+↩) or a click. A password for `sudo` kept in the vault says where it is offered (every server, or tags and servers); a folder or server set to *No* stays off |
 | Variables | A name and a value a line, asked of the server with SSH `env` requests. The server sets only those its `AcceptEnv` allows and says nothing of the others. Added from the top folder down, a nearer value replacing the same name; *No variables, not even those from above* takes none. A value cannot hold a semicolon. Not for secrets: they are stored as written |
 | Resume in `tmux` | Reopening the server joins its `tmux` session again, and so does *Reconnect* after a cut. Off unless asked, for servers of the inventory. The session is named `sgkterm-<server>` and is kept by `tmux` on the server, with no time limit, until its last shell exits or the server stops it (`tmux kill-session -t sgkterm-<server>`). Two tabs on the same server join the same session and share its screen: a line above the terminal says so when another client is already attached. Closing the tab or pane on purpose asks whether to end the `tmux` session (*Keep it* by default). Ending is decided on the server: the session is killed only if this connection is its only client, so a session another tab, window or machine uses stays. A cut connection, a program that exits or the end of the application never ends it |
 | Record the session | Output only, as text or as a replayable asciicast, in files only you can read. It may hold secrets |

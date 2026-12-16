@@ -24,7 +24,7 @@ use crate::{
     ServerAddress,
     inventory::{
         Alert, AlertColour, AlertLabel, Catalog, Effective, Entry, FolderId, Jump, MethodGroup,
-        ServerId, Source,
+        ServerId, Source, Sudo,
     },
     recording::Kind,
     settings::TicketDelegation,
@@ -242,6 +242,18 @@ pub fn destination_as(
             account: hop.user.clone(),
         })
         .collect();
+    // The password of `sudo` of the account, where its scope reaches the server.
+    let entry = target
+        .server
+        .as_ref()
+        .and_then(|server| defaults.catalog.entry(server));
+    let sudo = defaults.catalog.sudo_for(&hop.user, entry);
+    hop.sudo = (sudo != Sudo::Withheld).then(|| SecretId::Sudo(hop.user.clone()));
+    // Where a scope reaches the server, the prompts are filled unless a folder
+    // or the server itself says no.
+    let fill_passwords = target
+        .fill_passwords
+        .unwrap_or_else(|| defaults.catalog.fills_everywhere() || sudo == Sudo::Offered);
     // A jump host is only crossed: it is never lent the agent, whatever says so.
     hop.forward_agent = target.forward_agent;
     // What the inventory says of delegation is for the destination alone.
@@ -268,7 +280,7 @@ pub fn destination_as(
         script: target.script,
         tmux_session: target.tmux_session,
         env: target.env,
-        fill_passwords: target.fill_passwords,
+        fill_passwords,
         record: target.record,
         proxy: target.proxy,
         alert: target.alert,
@@ -594,8 +606,9 @@ struct Resolved {
     /// The place the vault keeps the password of its identity, and the account
     /// that password is for.
     identity_secret: Option<(String, String)>,
-    /// Whether the inventory has the prompts of `sudo` and `su` filled.
-    fill_passwords: bool,
+    /// Whether the inventory says that the prompts of `sudo` and `su` are filled,
+    /// or not; `None` when nothing says.
+    fill_passwords: Option<bool>,
     record: Option<Kind>,
     proxy: Option<ProxySpec>,
     tmux_session: Option<String>,
@@ -1019,10 +1032,7 @@ impl Resolver<'_> {
             summary: effective.summary.is_some_and(|summary| summary.value),
             script,
             tmux_session,
-            fill_passwords: effective.fill_passwords.map_or_else(
-                || self.defaults.catalog.fills_everywhere(),
-                |fill| fill.value,
-            ),
+            fill_passwords: effective.fill_passwords.map(|fill| fill.value),
             record: effective.record.and_then(|record| record.value.kind()),
             proxy: effective.proxy.and_then(|proxy| proxy.value.parse().ok()),
             alert: None,

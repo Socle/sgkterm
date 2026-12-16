@@ -66,6 +66,7 @@ impl Dialog {
             hint: Some(label(Text::TunnelKindHint)),
             key: Key::Kind,
             inherited: None,
+            searchable: false,
         });
         dialog.edited_tunnel = edited.map(|tunnel| tunnel.id);
         if let Some(tunnel) = edited {

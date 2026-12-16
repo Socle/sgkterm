@@ -4,7 +4,7 @@
 
 //! The lists of what the vault keeps and of the keys of the user.
 
-use std::path::PathBuf;
+use std::{collections::BTreeMap, path::PathBuf};
 
 use sgkterm_core::{
     i18n::Language,
@@ -17,7 +17,7 @@ fn panel(count: usize) -> Panel {
     let entries: Vec<_> = (0..count)
         .map(|rank| SecretId::Password(format!("user{rank}@server")))
         .collect();
-    Panel::new(vault_list(Language::English, &entries, |_| None, "").1)
+    Panel::new(vault_list(Language::English, &entries, |_| None, &BTreeMap::new(), "").1)
 }
 
 #[test]
@@ -95,7 +95,7 @@ fn named(place: &str) -> Option<String> {
 /// What a password is for comes first, the account under it, kind by kind.
 #[test]
 fn the_vault_lists_what_it_keeps_by_kind() {
-    let (entries, rows) = vault_list(Language::English, &kept(), named, "");
+    let (entries, rows) = vault_list(Language::English, &kept(), named, &BTreeMap::new(), "");
     let said: Vec<_> = rows
         .iter()
         .map(|row| (row.group, row.title.as_str(), row.detail.as_str()))
@@ -103,22 +103,28 @@ fn the_vault_lists_what_it_keeps_by_kind() {
     assert_eq!(
         said,
         [
-            (Some(VaultGroup::Folders), "Lab/Runners", "alice"),
+            // Folders and servers are identities: one list, by name.
             (Some(VaultGroup::Servers), "db.sgkterm.test:22", "carol"),
+            (Some(VaultGroup::Folders), "Lab/Runners", "alice"),
             (Some(VaultGroup::Servers), "web.sgkterm.test", "bob"),
-            (Some(VaultGroup::Sudo), "alice", ""),
+            (
+                Some(VaultGroup::Sudo),
+                "alice",
+                "As the folders and servers say"
+            ),
             (Some(VaultGroup::Keys), "id", "/home/test/.ssh/id"),
         ]
     );
     // Each line still stands for its own secret.
-    assert_eq!(entries[0], kept()[4]);
+    assert_eq!(entries[1], kept()[4]);
     assert_eq!(entries[2], kept()[2]);
 }
 
 #[test]
 fn the_vault_is_searched_by_words() {
     let found = |query: &str| -> Vec<String> {
-        let (entries, rows) = vault_list(Language::English, &kept(), named, query);
+        let (entries, rows) =
+            vault_list(Language::English, &kept(), named, &BTreeMap::new(), query);
         assert_eq!(entries.len(), rows.len());
         rows.into_iter().map(|row| row.title).collect()
     };
@@ -142,4 +148,23 @@ fn the_keys_show_their_name_and_identity() {
     assert_eq!(rows[0].title, "id_work");
     assert_eq!(rows[0].detail, "ssh-ed25519 · me · protected\nSHA256:abc");
     assert_eq!(rows[1].detail, "ssh-ed25519 · unprotected\nSHA256:abc");
+}
+
+#[test]
+fn a_password_of_sudo_says_where_it_is_offered() {
+    use sgkterm_core::inventory::SudoScope;
+    let scopes = BTreeMap::from([(
+        "alice".to_owned(),
+        SudoScope::Targets {
+            tags: vec!["db".to_owned(), "prod".to_owned()],
+            servers: Vec::new(),
+        },
+    )]);
+    let (_, rows) = vault_list(Language::English, &kept(), named, &scopes, "");
+    let sudo = rows.iter().find(|row| row.group == Some(VaultGroup::Sudo));
+    assert_eq!(sudo.unwrap().detail, "Tags and servers: db, prod");
+    let off = BTreeMap::from([("alice".to_owned(), SudoScope::Off)]);
+    let (_, rows) = vault_list(Language::English, &kept(), named, &off, "");
+    let sudo = rows.iter().find(|row| row.group == Some(VaultGroup::Sudo));
+    assert_eq!(sudo.unwrap().detail, "Not offered");
 }

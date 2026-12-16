@@ -15,9 +15,11 @@ use sgkterm_core::{
     browser::{Browser, BrowserState},
     dialog::{Dialog, Role, directory_names},
     discovery::{self, Discovery, DiscoveryRequest},
-    i18n::Text,
+    i18n::{Language, Text},
     import,
-    inventory::{Bundle, Catalog, DirectorySettings, FolderId, Inventory, Organisation, Schedule},
+    inventory::{
+        Bundle, Catalog, DirectorySettings, FolderId, Inventory, Organisation, Schedule, SudoScope,
+    },
     journal::Event,
     recent,
     ssh::{Defaults, RouteError},
@@ -439,19 +441,55 @@ fn organise(servers: &mut Servers, act: impl FnOnce(&mut Organisation)) {
     }
 }
 
-/// Whether the prompts of `sudo` and `su` are filled where nothing says.
-pub fn fills_everywhere(cx: &App) -> bool {
-    cx.global::<Servers>().organisation.fills_everywhere()
+/// The catalog as it stands, for a form that offers what exists.
+pub fn catalog(cx: &App) -> Catalog {
+    let servers = cx.global::<Servers>();
+    Catalog::new(&servers.inventory, &servers.organisation)
 }
 
-/// Sets that, and writes it. Says what prevented it.
-pub fn fill_everywhere(everywhere: bool, cx: &mut App) -> Option<String> {
+/// Where the password of `sudo` kept for `account` is offered, if it was said.
+pub fn sudo_scope(account: &str, cx: &App) -> Option<SudoScope> {
+    cx.global::<Servers>()
+        .organisation
+        .sudo_scope(account)
+        .cloned()
+}
+
+/// The passwords of `sudo` that no tag or server reaches any more.
+pub fn sudo_unreachable(cx: &App) -> Vec<String> {
+    let servers = cx.global::<Servers>();
+    Catalog::new(&servers.inventory, &servers.organisation).sudo_unreachable()
+}
+
+/// Forgets where the password of `sudo` kept for `account` was offered.
+pub fn forget_sudo_scope(account: &str, cx: &mut App) {
     cx.update_global(|servers: &mut Servers, _| {
         organise(servers, |organisation| {
-            organisation.set_fill_everywhere(everywhere);
+            organisation.remove_sudo_scope(account);
         });
-        let refused = servers.organisation_problem.as_ref();
-        refused.map(ToString::to_string).or(servers.problem.clone())
+    });
+}
+
+/// Says where the password of `sudo` kept for `account` is offered, and
+/// writes it. Says what prevented it.
+pub fn offer_sudo(
+    language: Language,
+    account: &str,
+    scope: SudoScope,
+    cx: &mut App,
+) -> Option<String> {
+    cx.update_global(|servers: &mut Servers, _| {
+        if let Some(problem) = &servers.organisation_problem {
+            return Some(problem.to_string());
+        }
+        let mut refused = None;
+        organise(servers, |organisation| {
+            refused = organisation
+                .set_sudo_scope(account, scope)
+                .err()
+                .map(|error| language.organisation_error(&error));
+        });
+        refused.or(servers.problem.clone())
     })
 }
 

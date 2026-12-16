@@ -164,6 +164,7 @@ impl Bundle {
         let mut held = organisation.clone();
         held.refused.clear();
         held.fill_everywhere = false;
+        held.sudo.clear();
         let gone: Vec<u64> = held
             .servers
             .values()

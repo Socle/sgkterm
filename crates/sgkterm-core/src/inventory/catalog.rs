@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use super::{
     AlertColour, Applied, FilingRule, Folder, FolderId, Identity, IdentityError, IdentityScope,
     Inventory, Jump, Known, MethodGroup, Organisation, ServerId, ServerSettings, SmartView,
-    TagRule, organisation,
+    SudoScope, TagRule, organisation,
 };
 use crate::{discovery::Access, recording::Record, settings::TicketDelegation};
 
@@ -77,6 +77,18 @@ fn ruled(rules: &[TagRule], name: &str, groups: &[String]) -> Vec<String> {
         .collect();
     tags.sort_by_key(|tag| key(tag));
     tags
+}
+
+/// What the password of `sudo` kept for an account name does on a server.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Sudo {
+    /// No scope was ever said: it is offered wherever passwords are filled, as
+    /// before scopes existed.
+    Follows,
+    /// Its scope reaches the server: offered, and passwords are filled.
+    Offered,
+    /// Its scope does not reach the server.
+    Withheld,
 }
 
 /// Servers that may be opened together.
@@ -181,6 +193,7 @@ pub enum JumpError {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Catalog {
     fill_everywhere: bool,
+    sudo: BTreeMap<String, SudoScope>,
     folders: BTreeMap<FolderId, Folder>,
     unsorted: ServerSettings,
     unsorted_tags: Vec<String>,
@@ -269,6 +282,10 @@ impl Catalog {
                 .cloned()
                 .unwrap_or_default(),
             fill_everywhere: organisation.fills_everywhere(),
+            sudo: organisation
+                .sudo_scopes()
+                .map(|(account, scope)| (account.to_owned(), scope.clone()))
+                .collect(),
             ..Self::default()
         };
         catalog.unsorted_tags = organisation
@@ -585,6 +602,62 @@ impl Catalog {
     /// Whether the prompts of `sudo` and `su` are filled where nothing says.
     pub fn fills_everywhere(&self) -> bool {
         self.fill_everywhere
+    }
+
+    /// What the password of `sudo` kept for an account name does on a server of
+    /// the inventory, or on a destination that is none (`entry` is `None`).
+    pub fn sudo_for(&self, account: &str, entry: Option<&Entry>) -> Sudo {
+        match self.sudo.get(account) {
+            None => Sudo::Follows,
+            Some(SudoScope::Everywhere) => Sudo::Offered,
+            Some(SudoScope::Off) => Sudo::Withheld,
+            Some(SudoScope::Targets {
+                tags: wanted,
+                servers,
+            }) => {
+                let carried = entry.is_some_and(|entry| {
+                    servers
+                        .iter()
+                        .any(|server| canonical(server) == canonical(&entry.id))
+                        || tagged(entry)
+                            .any(|tag| wanted.iter().any(|wanted| key(wanted) == key(tag)))
+                });
+                if carried {
+                    Sudo::Offered
+                } else {
+                    Sudo::Withheld
+                }
+            }
+        }
+    }
+
+    /// Whether some server, folder or rule still carries `tag`.
+    pub fn tag_in_use(&self, tag: &str) -> bool {
+        let same = |other: &String| key(other) == key(tag);
+        self.entries.iter().any(|entry| tagged(entry).any(same))
+            || self
+                .folders
+                .values()
+                .any(|folder| folder.tags.iter().any(same))
+            || self.tag_rules.iter().any(|rule| rule.tags.iter().any(same))
+    }
+
+    /// The accounts whose password of `sudo` is offered on tags that nothing
+    /// carries any more and on servers that no longer exist, which can
+    /// therefore never be offered.
+    pub fn sudo_unreachable(&self) -> Vec<String> {
+        self.sudo
+            .iter()
+            .filter_map(|(account, scope)| match scope {
+                SudoScope::Targets { tags, servers }
+                    if !tags.iter().any(|tag| self.tag_in_use(tag))
+                        && !servers.iter().any(|server| self.entry(server).is_some()) =>
+                {
+                    Some(account.clone())
+                }
+                _ => None,
+            })
+            .collect()
     }
 
     /// What the inventory sets for a server.

@@ -14,8 +14,7 @@ use crate::{
     openings::MANY,
     panel::vault_row,
     recent::Destination,
-    server_address::ServerAddress,
-    ssh::{Answer, Hop, Question, Secret, printable},
+    ssh::{Answer, Question, Secret, printable},
     text_area::TextArea,
     theme::{LEAST_OPACITY, Rgb, Theme},
     themes::{ThemeError, parse_hex},
@@ -119,6 +118,8 @@ pub struct Choice {
     key: forms::Key,
     /// What holds while it is left to inherit.
     pub inherited: Option<Inheritance>,
+    /// Whether its list is searched: what is typed keeps the options holding it.
+    pub searchable: bool,
 }
 
 /// What a choice taking several of its options holds.
@@ -399,6 +400,7 @@ enum Kind {
     NewKey,
     AddPassword,
     ChangeKept,
+    SudoLost,
     TrustDevice,
     DistrustDevice,
     Ticket,
@@ -433,6 +435,17 @@ pub struct TicketForm {
     pub code: Option<Secret>,
     /// Whether the password kept is to be erased.
     pub forget: bool,
+}
+
+/// What the dialog of a new password gives to keep.
+#[derive(Debug)]
+pub struct KeptPassword {
+    /// What identifies it.
+    pub id: SecretId,
+    /// The password.
+    pub secret: Secret,
+    /// Where it is offered, for a password of `sudo`.
+    pub scope: crate::inventory::SudoScope,
 }
 
 /// A dialog.
@@ -1624,53 +1637,19 @@ impl Dialog {
         dialog
     }
 
-    /// A password to write into the vault: for an account name, at one server
-    /// or, for `sudo` only, at any.
-    pub fn add_password(language: Language) -> Self {
-        let label = |text| language.text(text).to_owned();
-        let mut dialog = Self::new(Kind::AddPassword, language.text(Text::AddPasswordTitle))
-            .field(label(Text::KeptAccount), false)
-            .field(label(Text::KeptServer), false)
-            .field(label(Text::PasswordField), true)
-            .field(label(Text::KeptPasswordAgain), true)
-            .buttons(
-                language,
-                &[
-                    (Text::AddButton, Role::Accept),
-                    (Text::Cancel, Role::Cancel),
-                ],
-            );
-        dialog.body.push(label(Text::AddPasswordExplanation));
-        dialog
-    }
-
-    /// What [`Self::add_password`] was given, if it can be kept; otherwise the
-    /// dialog says why.
-    pub fn kept_password(&mut self, language: Language) -> Option<(SecretId, Secret)> {
-        let typed = |rank: usize| {
-            let field = self.fields.get(rank);
-            field.map_or("", |field| field.input.text()).trim()
-        };
-        let (user, server) = (typed(0), typed(1));
-        let id = if user.is_empty()
-            || user.contains(|c: char| c == '@' || c.is_whitespace() || c.is_control())
-        {
-            Err(Text::AccountNameWanted)
-        } else if server.is_empty() {
-            Ok(SecretId::Sudo(user.to_owned()))
-        } else {
-            server
-                .parse::<ServerAddress>()
-                .map(|address| SecretId::Password(Hop::new(user, address).account()))
-                .map_err(|_| Text::ServerNotAddress)
-        };
-        match id {
-            Ok(id) => Some((id, self.typed_password(language, 2)?)),
-            Err(problem) => {
-                self.error = Some(language.text(problem).to_owned());
-                None
-            }
+    /// Asks what to do with the password of `sudo` kept for `account`, offered
+    /// on tags and servers that no longer exist. Without the vault open, it
+    /// cannot be deleted.
+    pub fn sudo_lost_targets(language: Language, account: &str, can_delete: bool) -> Self {
+        let mut buttons = vec![(Text::DisableSudoButton, Role::Accept)];
+        if can_delete {
+            buttons.push((Text::DeletePasswordButton, Role::Remove));
         }
+        buttons.push((Text::Later, Role::Cancel));
+        let mut dialog = Self::new(Kind::SudoLost, language.text(Text::SudoLostTitle))
+            .buttons(language, &buttons);
+        dialog.body.push(language.sudo_lost(account));
+        dialog
     }
 
     /// Another value for a password the vault keeps.
@@ -2230,6 +2209,38 @@ impl Dialog {
         self.list = None;
     }
 
+    /// The options of a choice that are shown: all of them, or in a list that is
+    /// searched, those holding every word typed.
+    pub fn visible_options(&self, rank: usize) -> Vec<usize> {
+        let Some(choice) = self.choices.get(rank) else {
+            return Vec::new();
+        };
+        let typed = match &self.list {
+            Some(list) if list.rank == rank && choice.searchable => list.typed.as_str(),
+            _ => "",
+        };
+        let words: Vec<&str> = typed.split_whitespace().collect();
+        choice
+            .options
+            .iter()
+            .enumerate()
+            .filter(|(_, option)| {
+                let option = option.to_lowercase();
+                words.iter().all(|word| option.contains(word))
+            })
+            .map(|(rank, _)| rank)
+            .collect()
+    }
+
+    /// What is typed in the open list of a choice that is searched.
+    pub fn typed_in_list(&self) -> Option<&str> {
+        let list = self.list.as_ref()?;
+        self.choices
+            .get(list.rank)?
+            .searchable
+            .then_some(list.typed.as_str())
+    }
+
     /// The choice whose list is open, and the option highlighted in it.
     pub fn opened(&self) -> Option<(usize, usize)> {
         self.list.as_ref().map(|list| (list.rank, list.option))
@@ -2255,6 +2266,27 @@ impl Dialog {
 
     /// Highlights the following option of the open list, or the preceding one.
     pub fn highlight(&mut self, forward: bool) {
+        let Some(rank) = self.list.as_ref().map(|list| list.rank) else {
+            return;
+        };
+        let searched = self
+            .choices
+            .get(rank)
+            .is_some_and(|choice| choice.searchable);
+        if searched {
+            let shown = self.visible_options(rank);
+            if let (Some(list), false) = (&mut self.list, shown.is_empty()) {
+                let at = shown.iter().position(|&option| option == list.option);
+                let next = match (at, forward) {
+                    (None, true) => 0,
+                    (None, false) => shown.len() - 1,
+                    (Some(at), true) => (at + 1) % shown.len(),
+                    (Some(at), false) => (at + shown.len() - 1) % shown.len(),
+                };
+                list.option = shown[next];
+            }
+            return;
+        }
         let Some(list) = &mut self.list else {
             return;
         };
@@ -2318,6 +2350,19 @@ impl Dialog {
     /// The first option starting with what is typed, or one of whose folders
     /// does; failing that, the first one holding it.
     fn find_typed(&mut self) {
+        // Where the list is searched, the first of the options kept is highlighted.
+        if let Some(rank) = self.list.as_ref().map(|list| list.rank)
+            && self
+                .choices
+                .get(rank)
+                .is_some_and(|choice| choice.searchable)
+        {
+            let shown = self.visible_options(rank);
+            if let (Some(list), Some(&first)) = (&mut self.list, shown.first()) {
+                list.option = first;
+            }
+            return;
+        }
         let Some(list) = &mut self.list else {
             return;
         };
@@ -2435,7 +2480,10 @@ impl Dialog {
     pub fn submit(&mut self) -> Option<Role> {
         // In an open list, Return picks.
         if let Some((rank, option)) = self.opened() {
-            self.pick(rank, option);
+            // Where the list is searched, only what is shown is picked.
+            if self.visible_options(rank).contains(&option) {
+                self.pick(rank, option);
+            }
             return None;
         }
         if self.target() == Target::Table {

@@ -803,8 +803,17 @@ impl DialogView {
 
     /// Scrolls to what has the keyboard, in a form longer than the window.
     fn reveal(&self) {
-        if let Some((_, option)) = self.dialog.opened() {
-            self.options.scroll_to_item(option);
+        if let Some((rank, option)) = self.dialog.opened() {
+            let shown = self.dialog.visible_options(rank);
+            let at = shown.iter().position(|&shown| shown == option);
+            // The line of the search comes first in a list that has one.
+            let header = self
+                .dialog
+                .choices
+                .get(rank)
+                .is_some_and(|choice| choice.searchable);
+            self.options
+                .scroll_to_item(at.unwrap_or(0) + usize::from(header));
         }
         if let Some(rank) = self.dialog.table_rows().iter().position(|row| row.current) {
             self.rows.scroll_to_item(rank);
@@ -1764,175 +1773,202 @@ impl Render for DialogView {
             488.0
         };
 
-        let choices: Vec<_> = self
-            .dialog
-            .choices
-            .iter()
-            .enumerate()
-            .map(|(rank, choice)| {
-                let active = focused && target == Target::Choice(rank);
-                let open = self.dialog.opened().filter(|(open, _)| *open == rank);
-                let was_open = open.is_some();
-                let inherited = choice
-                    .inherited
-                    .as_ref()
-                    .filter(|_| paged && choice.chosen == 0);
-                let said = inherited.map_or_else(|| choice.chosen_text(), |held| &held.value);
-                let faint = inherited.is_some();
-                let value = div()
-                    .id(("choice", rank))
-                    .flex()
-                    .items_center()
-                    .h(px(28.0))
-                    .px_2()
-                    .gap_2()
-                    .rounded_md()
-                    .border_1()
-                    .border_color(if active || was_open { ring } else { border })
-                    .hover(|style| style.bg(chrome))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .when(faint, |value| value.opacity(0.5))
-                            .child(SharedString::from(said.to_owned())),
-                    )
-                    .child(div().flex_none().opacity(0.6).child("▾"))
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |view, _, window, cx| {
-                            if was_open {
-                                view.dialog.focus(Target::Choice(rank));
-                            } else {
-                                view.dialog.open_choice(rank);
-                                view.reveal();
-                            }
-                            window.focus(&view.focus, cx);
-                            cx.notify();
-                        }),
-                    );
-                let several = choice.takes_several();
-                // Beside the field, where the list never pushes it out of sight.
-                let done = (several && was_open).then(|| {
-                    let label = cx.global::<Preferences>().language.text(Text::CloseList);
-                    let label = SharedString::from(label);
-                    ui::button(("close-list", rank), label, Look::Plain, false, theme).on_click(
-                        cx.listener(|view, _, _, cx| {
-                            view.dialog.close_choice();
-                            cx.notify();
-                        }),
-                    )
-                });
-                let value = div()
-                    .flex()
-                    .gap_2()
-                    .child(value.flex_1().min_w_0())
-                    .children(done);
-                let list = open.map(|(_, highlighted)| {
-                    let options: Vec<_> = choice
-                        .options
-                        .iter()
-                        .enumerate()
-                        .map(|(option, name)| {
-                            let chosen = choice.ticked(option);
+        let choices: Vec<_> =
+            self.dialog
+                .choices
+                .iter()
+                .enumerate()
+                .map(|(rank, choice)| {
+                    let active = focused && target == Target::Choice(rank);
+                    let open = self.dialog.opened().filter(|(open, _)| *open == rank);
+                    let was_open = open.is_some();
+                    let inherited = choice
+                        .inherited
+                        .as_ref()
+                        .filter(|_| paged && choice.chosen == 0);
+                    let said = inherited.map_or_else(|| choice.chosen_text(), |held| &held.value);
+                    let faint = inherited.is_some();
+                    let value = div()
+                        .id(("choice", rank))
+                        .flex()
+                        .items_center()
+                        .h(px(28.0))
+                        .px_2()
+                        .gap_2()
+                        .rounded_md()
+                        .border_1()
+                        .border_color(if active || was_open { ring } else { border })
+                        .hover(|style| style.bg(chrome))
+                        .child(
                             div()
-                                .id(("option", option))
-                                .flex()
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .when(faint, |value| value.opacity(0.5))
+                                .child(SharedString::from(said.to_owned())),
+                        )
+                        .child(div().flex_none().opacity(0.6).child("▾"))
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(move |view, _, window, cx| {
+                                if was_open {
+                                    view.dialog.focus(Target::Choice(rank));
+                                } else {
+                                    view.dialog.open_choice(rank);
+                                    view.reveal();
+                                }
+                                window.focus(&view.focus, cx);
+                                cx.notify();
+                            }),
+                        );
+                    let several = choice.takes_several();
+                    // Beside the field, where the list never pushes it out of sight.
+                    let done = (several && was_open).then(|| {
+                        let label = cx.global::<Preferences>().language.text(Text::CloseList);
+                        let label = SharedString::from(label);
+                        ui::button(("close-list", rank), label, Look::Plain, false, theme).on_click(
+                            cx.listener(|view, _, _, cx| {
+                                view.dialog.close_choice();
+                                cx.notify();
+                            }),
+                        )
+                    });
+                    let value = div()
+                        .flex()
+                        .gap_2()
+                        .child(value.flex_1().min_w_0())
+                        .children(done);
+                    let list = open.map(|(_, highlighted)| {
+                        let language = cx.global::<Preferences>().language;
+                        let shown = self.dialog.visible_options(rank);
+                        // A list that is searched says what is typed, or how to.
+                        let header = choice.searchable.then(|| {
+                            let typed = self.dialog.typed_in_list().unwrap_or_default();
+                            let (said, faint) = if typed.is_empty() {
+                                (language.text(Text::TypeToSearch).to_owned(), true)
+                            } else {
+                                (typed.to_owned(), false)
+                            };
+                            div()
                                 .flex_none()
-                                .gap_2()
                                 .px_2()
                                 .py_0p5()
-                                .rounded_md()
-                                .when(option == highlighted, |row| row.bg(selection))
-                                .hover(|style| style.bg(chrome))
-                                .child(
-                                    div()
-                                        .flex_none()
-                                        .w(px(12.0))
-                                        .when(chosen, |mark| mark.child("✓")),
-                                )
-                                .child(
-                                    div()
-                                        .min_w_0()
-                                        .truncate()
-                                        .child(SharedString::from(name.clone())),
-                                )
-                                .on_mouse_down(
-                                    MouseButton::Left,
-                                    cx.listener(move |view, _, window, cx| {
-                                        cx.stop_propagation();
-                                        view.dialog.pick(rank, option);
-                                        window.focus(&view.focus, cx);
-                                        cx.notify();
-                                    }),
-                                )
-                        })
-                        .collect();
-                    let rows = div()
-                        .id("options")
-                        .flex()
-                        .flex_col()
-                        .w(px(list_width))
-                        .max_h(px(220.0))
-                        .overflow_y_scroll()
-                        .track_scroll(&self.options)
-                        .p_1()
-                        .rounded_xl()
-                        .border_1()
-                        .border_color(border)
-                        .bg(paper)
-                        .shadow_lg()
-                        .text_color(text)
-                        .text_size(px(13.0))
-                        .on_scroll(|_, _, cx| cx.stop_propagation())
-                        .children(options);
-                    // Where several are ticked the list stays open: it takes
-                    // its place, so that it hides no button. Closing it on a
-                    // click elsewhere would move that button from under the
-                    // pointer.
-                    if several {
-                        return rows.into_any_element();
+                                .when(faint, |line| line.opacity(0.5))
+                                .child(SharedString::from(format!("⌕ {said}")))
+                        });
+                        let nothing = (choice.searchable && shown.is_empty()).then(|| {
+                            div().flex_none().px_2().py_0p5().opacity(0.5).child(
+                                SharedString::from(
+                                    language.text(Text::VaultNothingFound).to_owned(),
+                                ),
+                            )
+                        });
+                        let options: Vec<_> = choice
+                            .options
+                            .iter()
+                            .enumerate()
+                            .filter(|(option, _)| shown.contains(option))
+                            .map(|(option, name)| {
+                                let chosen = choice.ticked(option);
+                                div()
+                                    .id(("option", option))
+                                    .flex()
+                                    .flex_none()
+                                    .gap_2()
+                                    .px_2()
+                                    .py_0p5()
+                                    .rounded_md()
+                                    .when(option == highlighted, |row| row.bg(selection))
+                                    .hover(|style| style.bg(chrome))
+                                    .child(
+                                        div()
+                                            .flex_none()
+                                            .w(px(12.0))
+                                            .when(chosen, |mark| mark.child("✓")),
+                                    )
+                                    .child(
+                                        div()
+                                            .min_w_0()
+                                            .truncate()
+                                            .child(SharedString::from(name.clone())),
+                                    )
+                                    .on_mouse_down(
+                                        MouseButton::Left,
+                                        cx.listener(move |view, _, window, cx| {
+                                            cx.stop_propagation();
+                                            view.dialog.pick(rank, option);
+                                            window.focus(&view.focus, cx);
+                                            cx.notify();
+                                        }),
+                                    )
+                            })
+                            .collect();
+                        let rows = div()
+                            .id("options")
+                            .flex()
+                            .flex_col()
+                            .w(px(list_width))
+                            .max_h(px(220.0))
+                            .overflow_y_scroll()
+                            .track_scroll(&self.options)
+                            .p_1()
+                            .rounded_xl()
+                            .border_1()
+                            .border_color(border)
+                            .bg(paper)
+                            .shadow_lg()
+                            .text_color(text)
+                            .text_size(px(13.0))
+                            .on_scroll(|_, _, cx| cx.stop_propagation())
+                            .children(header)
+                            .children(options)
+                            .children(nothing);
+                        // Where several are ticked the list stays open: it takes
+                        // its place, so that it hides no button. Closing it on a
+                        // click elsewhere would move that button from under the
+                        // pointer.
+                        if several {
+                            return rows.into_any_element();
+                        }
+                        let rows = rows
+                            // Nothing underneath is for the pointer meanwhile.
+                            .occlude()
+                            .on_mouse_down_out(cx.listener(|view, _, _, cx| {
+                                view.dialog.close_choice();
+                                cx.notify();
+                            }));
+                        // Drawn over what follows, kept inside the window.
+                        deferred(anchored().snap_to_window_with_margin(px(8.0)).child(rows))
+                            .into_any_element()
+                    });
+                    if paged {
+                        let said = match &choice.inherited {
+                            Some(inherited) => inherited.note.clone(),
+                            None => choice.hint.clone(),
+                        };
+                        let control = div()
+                            .flex()
+                            .flex_col()
+                            .gap_1()
+                            .child(value)
+                            .children(list)
+                            .children(said.map(hint))
+                            .into_any_element();
+                        let origin = choice_origins[rank].take();
+                        return row(choice.label.clone(), control, origin);
                     }
-                    let rows = rows
-                        // Nothing underneath is for the pointer meanwhile.
-                        .occlude()
-                        .on_mouse_down_out(cx.listener(|view, _, _, cx| {
-                            view.dialog.close_choice();
-                            cx.notify();
-                        }));
-                    // Drawn over what follows, kept inside the window.
-                    deferred(anchored().snap_to_window_with_margin(px(8.0)).child(rows))
-                        .into_any_element()
-                });
-                if paged {
-                    let said = match &choice.inherited {
-                        Some(inherited) => inherited.note.clone(),
-                        None => choice.hint.clone(),
-                    };
-                    let control = div()
+                    div()
                         .flex()
                         .flex_col()
+                        .flex_none()
                         .gap_1()
+                        .child(SharedString::from(choice.label.clone()))
                         .child(value)
                         .children(list)
-                        .children(said.map(hint))
-                        .into_any_element();
-                    let origin = choice_origins[rank].take();
-                    return row(choice.label.clone(), control, origin);
-                }
-                div()
-                    .flex()
-                    .flex_col()
-                    .flex_none()
-                    .gap_1()
-                    .child(SharedString::from(choice.label.clone()))
-                    .child(value)
-                    .children(list)
-                    .children(choice.hint.clone().map(hint))
-                    .into_any_element()
-            })
-            .collect();
+                        .children(choice.hint.clone().map(hint))
+                        .into_any_element()
+                })
+                .collect();
         let mut choices: Vec<_> = choices.into_iter().map(Some).collect();
         let mut tags = self.tags_widget(focused, window, cx);
         let mut table = self.table_widget(focused, window, cx);

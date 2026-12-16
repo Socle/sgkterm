@@ -386,47 +386,111 @@ texts! {
     PasswordField => ("Password", "Mot de passe", "Contraseña"),
     /// What a password kept for an account name serves.
     SudoKind => (
-        "sudo password, on any server",
-        "Mot de passe sudo, sur tout serveur",
-        "Contraseña de sudo, en cualquier servidor"
+        "sudo passwords",
+        "Mots de passe sudo",
+        "Contraseñas de sudo"
     ),
+    /// A password of sudo that has no scope of its own.
+    SudoDefault => (
+        "As the folders and servers say",
+        "Selon les dossiers et les serveurs",
+        "Según las carpetas y los servidores"
+    ),
+    /// A password of sudo that is offered nowhere.
+    SudoNowhere => ("Not offered", "Non proposé", "No se ofrece"),
     /// Writes a password into the vault.
-    AddPassword => ("Add a password…", "Ajouter un mot de passe…", "Añadir una contraseña…"),
+    AddPassword => ("Add a sudo password…", "Ajouter un mot de passe sudo…", "Añadir una contraseña de sudo…"),
     /// Keeps what was typed in that dialog.
     AddButton => ("Add", "Ajouter", "Añadir"),
     /// Title of that dialog.
-    AddPasswordTitle => ("Add a password", "Ajouter un mot de passe", "Añadir una contraseña"),
+    AddPasswordTitle => ("Add a sudo password", "Ajouter un mot de passe sudo", "Añadir una contraseña de sudo"),
     /// What the server field decides.
     AddPasswordExplanation => (
-        "Without a server, the password is only used to answer sudo, for this account on any server. With a server, it is used there to log in and to answer sudo, and comes first.",
-        "Sans serveur, le mot de passe sert seulement à répondre à sudo, pour ce compte sur n’importe quel serveur. Avec un serveur, il sert là à se connecter et à répondre à sudo, et passe en premier.",
-        "Sin servidor, la contraseña solo sirve para responder a sudo, para esta cuenta en cualquier servidor. Con un servidor, sirve allí para entrar y responder a sudo, y tiene prioridad."
+        "The password of the account that sudo asks for, when it is not the one used to log in: that one, kept with a server, a folder or an identity, answers sudo already.",
+        "Le mot de passe que demande sudo pour ce compte, quand ce n’est pas celui de la connexion : celui-là, gardé avec un serveur, un dossier ou une identité, répond déjà à sudo.",
+        "La contraseña que sudo pide para esa cuenta, cuando no es la del acceso: esa, guardada con un servidor, una carpeta o una identidad, ya responde a sudo."
     ),
     /// The account name of a password.
     KeptAccount => ("Account", "Compte", "Cuenta"),
-    /// The server of a password, if it has one.
-    KeptServer => (
-        "Server (optional), with :port if not 22",
-        "Serveur (facultatif), avec :port si ce n’est pas 22",
-        "Servidor (opcional), con :puerto si no es 22"
+    /// The password, which stays as it is when nothing is typed.
+    PasswordFieldOrKeep => (
+        "New password (empty keeps it)",
+        "Nouveau mot de passe (vide : inchangé)",
+        "Nueva contraseña (vacía: sin cambios)"
+    ),
+    /// Title of the question about a password of sudo that no tag reaches.
+    SudoLostTitle => (
+        "A sudo password reaches no server",
+        "Un mot de passe sudo n’atteint plus aucun serveur",
+        "Una contraseña de sudo ya no llega a ningún servidor"
+    ),
+    /// Stops offering it.
+    DisableSudoButton => (
+        "Disable sudo for it",
+        "Désactiver le sudo",
+        "Desactivar sudo"
+    ),
+    /// Removes it from the vault.
+    DeletePasswordButton => (
+        "Delete the password",
+        "Supprimer le mot de passe",
+        "Eliminar la contraseña"
+    ),
+    /// Where a password of sudo is offered.
+    SudoWhere => ("Offered on", "Proposé sur", "Ofrecida en"),
+    /// Every server.
+    SudoEverywhere => ("Every server", "Tous les serveurs", "Todos los servidores"),
+    /// The servers carrying tags.
+    SudoWithTags => (
+        "Chosen tags and servers",
+        "Des tags et des serveurs choisis",
+        "Etiquetas y servidores elegidos"
+    ),
+    /// The label of the tags and servers a password of `sudo` is offered on.
+    SudoTargetsLabel => (
+        "Tags and servers",
+        "Tags et serveurs",
+        "Etiquetas y servidores"
+    ),
+    /// What is said where nothing is typed yet among them.
+    SudoTargetsPlaceholder => (
+        "A tag, or @ and a server, then Return",
+        "Un tag, ou @ et un serveur, puis Entrée",
+        "Una etiqueta, o @ y un servidor, y pulse Intro"
+    ),
+    /// No tag was chosen for a password of sudo.
+    SudoTagsWanted => (
+        "Choose at least one tag or server.",
+        "Choisissez au moins un tag ou un serveur.",
+        "Elija al menos una etiqueta o un servidor."
     ),
     /// The password again.
     KeptPasswordAgain => ("Password, again", "Mot de passe, de nouveau", "Contraseña, otra vez"),
+    /// Shown at the top of a list of options that is searched, before anything is typed.
+    TypeToSearch => ("Type to search", "Saisir pour chercher", "Escriba para buscar"),
+    /// Under the password of an identity: it answers sudo too.
+    IdentitySudoHint => (
+        "This password also answers sudo on the servers that use this identity. For another password for sudo: Vault, Add a sudo password.",
+        "Ce mot de passe répond aussi à sudo sur les serveurs qui utilisent cette identité. Pour un autre mot de passe sudo : Coffre, Ajouter un mot de passe sudo.",
+        "Esta contraseña también responde a sudo en los servidores que usan esta identidad. Para otra contraseña de sudo: Cofre, Añadir una contraseña de sudo."
+    ),
+    /// The button of the vault that adds an identity.
+    AddIdentityButton => ("Add an identity…", "Ajouter une identité…", "Añadir una identidad…"),
+    /// No folder nor server to give an identity to.
+    NoPlaceForIdentity => (
+        "An identity belongs to a folder or a server: make one first.",
+        "Une identité appartient à un dossier ou à un serveur : créez-en d’abord un.",
+        "Una identidad pertenece a una carpeta o a un servidor: cree uno antes."
+    ),
     /// Writes another value for what the vault keeps.
-    ChangeKept => ("Change…", "Modifier…", "Cambiar…"),
+    ChangeKept => ("Edit…", "Modifier…", "Editar…"),
     /// Title of that dialog.
-    ChangeKeptTitle => ("Change a password", "Modifier un mot de passe", "Cambiar una contraseña"),
+    ChangeKeptTitle => ("Edit a password", "Modifier un mot de passe", "Editar una contraseña"),
     /// No usable account name was typed.
     AccountNameWanted => (
         "Type an account name, without spaces or @.",
         "Saisissez un nom de compte, sans espace ni @.",
         "Escriba un nombre de cuenta, sin espacios ni @."
-    ),
-    /// The server typed is none.
-    ServerNotAddress => (
-        "The server is not a name or address.",
-        "Le serveur n’est ni un nom ni une adresse.",
-        "El servidor no es un nombre ni una dirección."
     ),
     /// No password was typed.
     PasswordWanted => ("Type the password.", "Saisissez le mot de passe.", "Escriba la contraseña."),
@@ -441,24 +505,6 @@ texts! {
         "Synchronized: each pane gets its own.",
         "Synchro : chaque panneau reçoit le sien.",
         "Sincronizado: cada panel recibe la suya."
-    ),
-    /// The box offering the passwords on every server.
-    FillEverywhere => (
-        "Offer at sudo and su on every server",
-        "Proposer à sudo et su sur tous les serveurs",
-        "Ofrecer en sudo y su en todos los servidores"
-    ),
-    /// Said once they are filled everywhere.
-    FillEverywhereOn => (
-        "Offered at sudo and su on every server, except where a folder or a server says no.",
-        "Proposé à sudo et su sur tous les serveurs, sauf là où un dossier ou un serveur dit non.",
-        "Ofrecido en sudo y su en todos los servidores, salvo donde una carpeta o un servidor diga que no."
-    ),
-    /// Said once they are filled only where asked.
-    FillEverywhereOff => (
-        "Offered at sudo and su only where a folder or a server says yes.",
-        "Proposé à sudo et su seulement là où un dossier ou un serveur dit oui.",
-        "Ofrecido en sudo y su solo donde una carpeta o un servidor diga que sí."
     ),
     /// Title of a passphrase question.
     PassphraseTitle => ("Protected key", "Clé protégée", "Clave protegida"),
@@ -5130,6 +5176,54 @@ impl Language {
         )
     }
 
+    /// Says that a password of `sudo` lost every tag and server that offered it.
+    pub fn sudo_lost(self, account: &str) -> String {
+        let account = printable(account);
+        self.choose(
+            format!("The sudo password of {account} was offered on tags and servers that no longer exist. It is offered nowhere."),
+            format!("Le mot de passe sudo de {account} était proposé sur des tags et des serveurs qui n’existent plus. Il n’est proposé nulle part."),
+            format!("La contraseña de sudo de {account} se ofrecía en etiquetas y servidores que ya no existen. No se ofrece en ninguna parte."),
+        )
+    }
+
+    /// Says where a password of `sudo` is offered.
+    pub fn sudo_scope(
+        self,
+        scope: Option<&crate::inventory::SudoScope>,
+        server: &dyn Fn(&crate::inventory::ServerId) -> String,
+    ) -> String {
+        use crate::inventory::SudoScope;
+        match scope {
+            None => self.text(Text::SudoDefault).to_owned(),
+            Some(SudoScope::Everywhere) => self.text(Text::SudoEverywhere).to_owned(),
+            Some(SudoScope::Off) => self.text(Text::SudoNowhere).to_owned(),
+            Some(SudoScope::Targets { tags, servers }) => {
+                let mut named: Vec<String> = tags.iter().map(|tag| printable(tag)).collect();
+                named.extend(
+                    servers
+                        .iter()
+                        .map(|id| format!("@{}", printable(&server(id)))),
+                );
+                let named = named.join(", ");
+                self.choose(
+                    format!("Tags and servers: {named}"),
+                    format!("Tags et serveurs : {named}"),
+                    format!("Etiquetas y servidores: {named}"),
+                )
+            }
+        }
+    }
+
+    /// Says that a tag is not used anywhere.
+    pub fn tag_unknown(self, tag: &str) -> String {
+        let tag = printable(tag);
+        self.choose(
+            format!("No server, folder or rule uses the tag “{tag}”."),
+            format!("Aucun serveur, dossier ni règle n’utilise le tag « {tag} »."),
+            format!("Ningún servidor, carpeta ni regla usa la etiqueta «{tag}»."),
+        )
+    }
+
     /// Says how many servers the rules chosen, or all of them, would move.
     pub fn reapply(self, count: usize, chosen: usize) -> String {
         match (chosen, self) {
@@ -5546,6 +5640,11 @@ impl Language {
                 "A rule needs at least one tag.",
                 "Une règle demande au moins un tag.",
                 "Una regla necesita al menos una etiqueta.",
+            ),
+            OrganisationError::NoAccount => said(
+                "Type an account name.",
+                "Saisissez un nom de compte.",
+                "Escriba un nombre de cuenta.",
             ),
             OrganisationError::FolderCycle => said(
                 "A folder cannot go inside itself.",

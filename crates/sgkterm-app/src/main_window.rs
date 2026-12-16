@@ -218,6 +218,9 @@ pub struct MainWindow {
     /// Whether that page is shown in the place of the tabs. It always is when
     /// no tab is open.
     at_home: bool,
+    /// Whether the vault is shown again once the form opened from one of its
+    /// lines is done with.
+    back_to_vault: bool,
     /// Whether the window lets what is behind it be seen, as last told to the
     /// system.
     see_through: bool,
@@ -265,6 +268,7 @@ impl MainWindow {
             focus: cx.focus_handle(),
             home,
             at_home: true,
+            back_to_vault: false,
             see_through: false,
             overlay: None,
             leaving: false,
@@ -622,8 +626,9 @@ impl MainWindow {
         cx.subscribe_in(&panel, window, |main, _, event, window, cx| match event {
             PanelEvent::Closed => main.dismiss(window, cx),
             PanelEvent::NewKey => main.describe_key(window, cx),
-            PanelEvent::AddPassword => main.write_password(None, window, cx),
-            PanelEvent::ChangeKept(id) => main.write_password(Some(id.clone()), window, cx),
+            PanelEvent::AddPassword => main.write_password(None, None, window, cx),
+            PanelEvent::AddIdentity => main.add_identity_from_vault(window, cx),
+            PanelEvent::ChangeKept(id) => main.write_password(Some(id.clone()), None, window, cx),
             PanelEvent::TrustTouchId => main.ask_about_touch_id(window, cx),
             PanelEvent::DistrustTouchId => main.ask_to_remove_touch_id(window, cx),
             PanelEvent::ChangePassword => main.change_master_password(true, window, cx),
@@ -637,41 +642,96 @@ impl MainWindow {
         self.show(Overlay::Panel(panel), window, cx);
     }
 
+    /// Asks for an identity from the vault: the form of the lists, for a folder
+    /// or a server, then the vault again.
+    fn add_identity_from_vault(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let language = cx.global::<Preferences>().language;
+        let catalog = servers::catalog(cx);
+        if let Some(form) = Dialog::add_linked_identity(language, &catalog) {
+            self.back_to_vault = true;
+            let home = self.home.clone();
+            self.present(&home, form, None, window, cx);
+        }
+    }
+
     /// Asks for a password to keep in the vault: a new one, or another value
     /// for `changed`.
     fn write_password(
         &mut self,
         changed: Option<SecretId>,
+        from_terminal: Option<&str>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let language = cx.global::<Preferences>().language;
+        let asked_by_terminal = from_terminal.is_some();
+        // A line of an identity, a folder or a server opens what the lists of
+        // the inventory open, with the password among the rest.
+        if let Some(SecretId::Inventory { place, .. }) = &changed
+            && let Ok(defaults) = servers::defaults(cx)
+            && let Some(form) = Dialog::edit_place(language, place, &defaults)
+        {
+            self.back_to_vault = true;
+            let home = self.home.clone();
+            self.present(&home, form, None, window, cx);
+            return;
+        }
+        let catalog = servers::catalog(cx);
         let dialog = match &changed {
+            Some(SecretId::Sudo(account)) => {
+                let scope = servers::sudo_scope(account, cx);
+                Dialog::change_kept_sudo(language, account, scope.as_ref(), &catalog)
+            }
             Some(id) => Dialog::change_kept_password(language, id),
-            None => Dialog::add_password(language),
+            None => Dialog::add_password(language, &catalog, from_terminal.unwrap_or_default()),
         };
         let dialog = cx.new(|cx| DialogView::new(dialog, cx));
         cx.subscribe_in(&dialog, window, move |main, dialog, event, window, cx| {
             let DialogEvent::Chosen(role) = event;
             if *role != Role::Accept {
-                main.show_panel(PanelKind::Vault, None, window, cx);
+                if asked_by_terminal {
+                    main.dismiss(window, cx);
+                } else {
+                    main.show_panel(PanelKind::Vault, None, window, cx);
+                }
                 return;
             }
             secrets::activity(cx);
             let vault = cx.global::<Secrets>().vault.clone();
             let kept = dialog.update(cx, |view, cx| {
                 cx.notify();
-                let (id, secret) = match &changed {
-                    Some(id) => (id.clone(), view.dialog.new_kept_value(language)?),
-                    None => view.dialog.kept_password(language)?,
+                let (id, secret, scope) = match &changed {
+                    Some(id @ SecretId::Sudo(_)) => {
+                        let (secret, scope) = view.dialog.kept_sudo_change(language)?;
+                        (id.clone(), secret, Some(scope))
+                    }
+                    Some(id) => (
+                        id.clone(),
+                        Some(view.dialog.new_kept_value(language)?),
+                        None,
+                    ),
+                    None => {
+                        let kept = view.dialog.kept_password(language)?;
+                        (kept.id, Some(kept.secret), Some(kept.scope))
+                    }
                 };
+                let id_for_scope = id.clone();
                 let written = vault.with(|vault| {
                     if changed.is_none() && vault.secret(&id).is_some() {
                         return Err(language.text(Text::KeptAlready).to_owned());
                     }
-                    vault
-                        .remember(id, &secret)
-                        .map_err(|error| language.vault_error(&error))
+                    match &secret {
+                        Some(secret) => vault
+                            .remember(id, secret)
+                            .map_err(|error| language.vault_error(&error)),
+                        None => Ok(()),
+                    }
+                });
+                let written = written.and_then(|()| match (&id_for_scope, scope) {
+                    (SecretId::Sudo(account), Some(scope)) => {
+                        servers::offer_sudo(language, account, scope, cx).map_or(Ok(()), Err)
+                    }
+                    _ => Ok(()),
                 });
                 match written {
                     Ok(()) => Some(()),
@@ -684,11 +744,61 @@ impl MainWindow {
             if kept.is_some() {
                 // Terminals waiting at a prompt look at the vault again.
                 cx.update_global(|_: &mut Secrets, _| {});
-                main.show_panel(PanelKind::Vault, None, window, cx);
+                if asked_by_terminal {
+                    main.dismiss(window, cx);
+                } else {
+                    main.show_panel(PanelKind::Vault, None, window, cx);
+                }
             }
         })
         .detach();
         self.show(Overlay::KeptPassword(dialog), window, cx);
+    }
+
+    /// Asks what to do with a password of `sudo` that no tag reaches any more,
+    /// if there is one; says whether it asked.
+    fn ask_lost_sudo(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(account) = servers::sudo_unreachable(cx).into_iter().next() else {
+            return false;
+        };
+        let language = cx.global::<Preferences>().language;
+        let can_delete = cx.global::<Secrets>().state() == VaultState::Open;
+        let dialog = Dialog::sudo_lost_targets(language, &account, can_delete);
+        let dialog = cx.new(|cx| DialogView::new(dialog, cx));
+        cx.subscribe_in(&dialog, window, move |main, _, event, window, cx| {
+            let DialogEvent::Chosen(role) = event;
+            match role {
+                Role::Accept => {
+                    // A refusal is already said by the list of servers.
+                    let _ = servers::offer_sudo(
+                        language,
+                        &account,
+                        sgkterm_core::inventory::SudoScope::Off,
+                        cx,
+                    );
+                }
+                Role::Remove => {
+                    secrets::activity(cx);
+                    let vault = cx.global::<Secrets>().vault.clone();
+                    let id = SecretId::Sudo(account.clone());
+                    // Forgetting it first: the scope goes with the password.
+                    if vault.with(|vault| vault.forget(&id)).is_ok() {
+                        servers::forget_sudo_scope(&account, cx);
+                        cx.update_global(|_: &mut Secrets, _| {});
+                    }
+                }
+                _ => {
+                    main.back_home(window, cx);
+                    return;
+                }
+            }
+            if !main.ask_lost_sudo(window, cx) {
+                main.back_home(window, cx);
+            }
+        })
+        .detach();
+        self.show(Overlay::KeptPassword(dialog), window, cx);
+        true
     }
 
     fn describe_key(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1239,7 +1349,13 @@ impl MainWindow {
                         servers::redraw(&mut view.browser, cx);
                         cx.notify();
                     });
-                    main.back_home(window, cx);
+                    if std::mem::take(&mut main.back_to_vault) {
+                        main.show_panel(PanelKind::Vault, None, window, cx);
+                    } else {
+                        main.back_home(window, cx);
+                    }
+                    // A tag that went may leave a password of `sudo` unoffered.
+                    main.ask_lost_sudo(window, cx);
                 }
             }
         })
