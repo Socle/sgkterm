@@ -746,6 +746,8 @@ texts! {
     PasswordKind => ("Password", "Mot de passe", "Contraseña"),
     /// The kind of a kept Kerberos password.
     KerberosKind => ("Kerberos password", "Mot de passe Kerberos", "Contraseña de Kerberos"),
+    /// What a new pane offers to open the palette, to find a server.
+    PaneFind => ("Find a server…", "Chercher un serveur…", "Buscar un servidor…"),
     /// Opens the list of discovered servers.
     ShowServers => ("Home", "Accueil", "Inicio"),
     /// Title of the list of discovered servers.

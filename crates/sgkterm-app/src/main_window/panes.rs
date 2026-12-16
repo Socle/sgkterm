@@ -723,7 +723,9 @@ impl MainWindow {
         let view = match choice {
             PaneChoice::Again => self.reopened(divided.clone(), window, cx),
             PaneChoice::Local => self.local_view(window, cx),
-            PaneChoice::Inventory => return self.show_servers(window, cx),
+            // The palette finds a server without leaving the pane: a server chosen
+            // there opens in the pane that waits.
+            PaneChoice::Palette => return self.toggle_palette(window, cx),
             PaneChoice::QuickConnect => return self.ask_destination(window, cx),
             PaneChoice::Tab(tab) => return self.move_into(tab, Spot::Fill(target), window, cx),
         };

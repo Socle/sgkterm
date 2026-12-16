@@ -17,8 +17,8 @@ pub enum PaneChoice {
     Again,
     /// A terminal of this computer.
     Local,
-    /// A server of the inventory.
-    Inventory,
+    /// A server, a command or anything else the palette finds.
+    Palette,
     /// A destination typed.
     QuickConnect,
     /// The panes of another tab, by what designates it.
@@ -60,7 +60,7 @@ impl PaneChooser {
             .map(|name| (PaneChoice::Again, language.same_server(name)));
         let fixed = [
             (PaneChoice::Local, Text::LocalChoice),
-            (PaneChoice::Inventory, Text::ShowServers),
+            (PaneChoice::Palette, Text::PaneFind),
             (PaneChoice::QuickConnect, Text::QuickConnect),
         ]
         .map(|(choice, text)| (choice, language.text(text).to_owned()));
