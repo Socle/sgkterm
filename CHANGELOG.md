@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.9.0](https://github.com/Socle/sgkterm/compare/v0.8.2...v0.9.0) (2026-12-17)
+
+
+### Features
+
+* a sudo password kept in the vault has a scope: every server, or chosen tags and servers ([#72](https://github.com/Socle/sgkterm/issues/72)) ([340b766](https://github.com/Socle/sgkterm/commit/340b7669fd76a4d917672346d745197b66ffe5d3))
+* the list of filing rules re-applies the rules chosen, or all of them, to servers wherever they are filed ([#71](https://github.com/Socle/sgkterm/issues/71)) ([5dc5231](https://github.com/Socle/sgkterm/commit/5dc5231a7318b086d23e5831b0f6c955d59b08b7))
+* the list of shortcuts is searched by the name of an action or by ([7c37aa3](https://github.com/Socle/sgkterm/commit/7c37aa3d6927002688c4b3f132e077751071abb6))
+* the list of shortcuts is searched by the name of an action or by its shortcut ([#77](https://github.com/Socle/sgkterm/issues/77)) ([7c37aa3](https://github.com/Socle/sgkterm/commit/7c37aa3d6927002688c4b3f132e077751071abb6))
+* the settings are gathered in one page, with categories and a search ([#78](https://github.com/Socle/sgkterm/issues/78)) ([da07ae1](https://github.com/Socle/sgkterm/commit/da07ae1c61638e583518426690e00da7d62c56ed))
+* the size of the text of the terminals can be changed, from the ([95c2b65](https://github.com/Socle/sgkterm/commit/95c2b65db8d2e44f15771ee8f56781409c153323))
+* the size of the text of the terminals can be changed, from the View menu or the keyboard ([#75](https://github.com/Socle/sgkterm/issues/75)) ([95c2b65](https://github.com/Socle/sgkterm/commit/95c2b65db8d2e44f15771ee8f56781409c153323))
+* the window can be closed from the Window menu, with Alt+F4 on ([163e754](https://github.com/Socle/sgkterm/commit/163e7544463d6d04897f7fb957a6f85b0a2bc9f0))
+* the window goes full screen with the shortcut of its system, ([163e754](https://github.com/Socle/sgkterm/commit/163e7544463d6d04897f7fb957a6f85b0a2bc9f0))
+* the window goes full screen with the shortcut of its system, Control-Command-F or F11 ([#76](https://github.com/Socle/sgkterm/issues/76)) ([163e754](https://github.com/Socle/sgkterm/commit/163e7544463d6d04897f7fb957a6f85b0a2bc9f0))
+
+
+### Bug Fixes
+
+* a new pane offers the palette to find a server, instead of leaving ([cbd3707](https://github.com/Socle/sgkterm/commit/cbd3707bb5422dffad399a4248e9011dd3d24f98)), closes [#70](https://github.com/Socle/sgkterm/issues/70)
+* a new pane offers the palette to find a server, instead of leaving for the home page ([#74](https://github.com/Socle/sgkterm/issues/74)) ([cbd3707](https://github.com/Socle/sgkterm/commit/cbd3707bb5422dffad399a4248e9011dd3d24f98))
+* Delete removes a shortcut in the list, Backspace edits the search ([7c37aa3](https://github.com/Socle/sgkterm/commit/7c37aa3d6927002688c4b3f132e077751071abb6)), closes [#66](https://github.com/Socle/sgkterm/issues/66)
+* the commands that act on a terminal are greyed out on the home ([da07ae1](https://github.com/Socle/sgkterm/commit/da07ae1c61638e583518426690e00da7d62c56ed))
+
 ## [0.8.2](https://github.com/Socle/sgkterm/compare/v0.8.1...v0.8.2) (2026-12-14)
 
 
