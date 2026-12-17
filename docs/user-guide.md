@@ -201,7 +201,7 @@ setting ("history", "lock", "font"…).
 - Typing in the page searches the categories: "history" shows *Terminal* only.
 
   ![Searching "history" in the settings](images/settings-search.png)
-- Esc clears the search, then leaves the page. A new language applies after a
+- The **Close** button, or Esc after clearing the search, leaves the page. A new language applies after a
   restart.
 
 The window writes the file `settings.toml`, which you may also edit by hand:
