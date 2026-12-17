@@ -2040,14 +2040,17 @@ impl Render for MainWindow {
                 main.ask_side(Side::Tunnels, window, cx);
             }))
             // Not offered, in the menu bar either, to a tab of several panes.
-            .when(offers_files(self.front_panes()), |root| {
+            .when(on_terminal && offers_files(self.front_panes()), |root| {
                 root.on_action(cx.listener(|main, _: &ShowFiles, window, cx| {
                     main.ask_side(Side::Files, window, cx);
                 }))
             })
-            .on_action(cx.listener(|main, _: &ShowSnippets, window, cx| {
-                main.ask_side(Side::Snippets, window, cx);
-            }))
+            // A snippet is typed in a terminal: none to run one on, at home.
+            .when(on_terminal, |root| {
+                root.on_action(cx.listener(|main, _: &ShowSnippets, window, cx| {
+                    main.ask_side(Side::Snippets, window, cx);
+                }))
+            })
             .on_action(cx.listener(|main, _: &ShowWorkspaces, window, cx| {
                 main.show_workspaces(None, window, cx);
             }))
