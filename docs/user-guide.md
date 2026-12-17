@@ -4,7 +4,9 @@ SGKterm is an SSH client. It keeps your servers in one place and signs you in,
 with Kerberos if you have it.
 
 Shortcuts are written macOS / Linux. You can change them in *Shortcuts…*.
-A right click shows what you can do with almost anything.
+A right click shows what you can do with almost anything. The shortcuts your system
+gives its windows work here too (full screen, minimize, hide); the *Window* menu
+lists them, and *Shortcuts…* changes them.
 
 ## Connect to a server
 
@@ -103,6 +105,8 @@ templates for FreeIPA and Active Directory (replace the example names).
 | Smaller terminal text | ⌘- | Ctrl+Shift+- |
 | Usual terminal text size | ⌘0 | Ctrl+Shift+0 |
 | Open a link | ⌘-click | Ctrl-click |
+| Full screen | ⌃⌘F | F11 |
+| Close the window | — | Alt+F4 |
 
 - **Type in several panes at once:** ⇧⌘I / Ctrl+Shift+I. Careful: passwords are
   repeated too.

@@ -36,12 +36,12 @@ use crate::{
     Preferences,
     actions::{
         About, BalancePanes, ChangeMasterPassword, ChooseFont, ChooseTheme, ClosePane, CloseTab,
-        CopyData, Diagnose, Keys, LockVault, MachineSummary, Minimize, NewTab, NextTab, PaneDown,
-        PaneLeft, PaneRight, PaneToTab, PaneUp, PreviousTab, QuickConnect, Reconnect, ReplaceVault,
-        SaveWorkspace, ShowFiles, ShowKerberos, ShowKeys, ShowPalette, ShowServers, ShowSettings,
-        ShowShortcuts, ShowSnippets, ShowTicket, ShowTunnels, ShowVault, ShowWorkspaces,
-        SplitColumns, SplitRows, Synchronise, TextLarger, TextSmaller, TextUsual, TogglePane,
-        ToggleSync, Zoom,
+        CloseWindow, CopyData, Diagnose, Keys, LockVault, MachineSummary, Minimize, NewTab,
+        NextTab, PaneDown, PaneLeft, PaneRight, PaneToTab, PaneUp, PreviousTab, QuickConnect,
+        Reconnect, ReplaceVault, SaveWorkspace, ShowFiles, ShowKerberos, ShowKeys, ShowPalette,
+        ShowServers, ShowSettings, ShowShortcuts, ShowSnippets, ShowTicket, ShowTunnels, ShowVault,
+        ShowWorkspaces, SplitColumns, SplitRows, Synchronise, TextLarger, TextSmaller, TextUsual,
+        ToggleFullScreen, TogglePane, ToggleSync, Zoom,
     },
     appearance::{self, Themes},
     diagnosis_view::{DiagnosisEvent, DiagnosisView},
@@ -2135,6 +2135,12 @@ impl Render for MainWindow {
             }))
             .on_action(cx.listener(|_, _: &Minimize, window, _| window.minimize_window()))
             .on_action(cx.listener(|_, _: &Zoom, window, _| window.zoom_window()))
+            .on_action(cx.listener(|main, _: &CloseWindow, window, cx| {
+                if main.may_close(window, cx) {
+                    window.remove_window();
+                }
+            }))
+            .on_action(cx.listener(|_, _: &ToggleFullScreen, window, _| window.toggle_fullscreen()))
             .on_action(cx.listener(|main, _: &ShowPalette, window, cx| {
                 main.toggle_palette(window, cx);
             }))
