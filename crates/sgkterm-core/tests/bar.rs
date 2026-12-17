@@ -58,8 +58,8 @@ fn the_files_button_is_disabled_for_a_tab_of_several_panes() {
     let enabled = |panes| {
         bar::buttons(Language::English, &shortcuts, 0, false, panes).map(|button| button.enabled)
     };
-    // The home page has no pane.
-    assert_eq!(enabled(0), [true; 4]);
+    // The home page has no pane, so no terminal to run a snippet on or to browse.
+    assert_eq!(enabled(0), [true, false, true, false]);
     assert_eq!(enabled(1), [true; 4]);
     assert_eq!(enabled(2), [true, true, true, false]);
     for language in Language::ALL {
