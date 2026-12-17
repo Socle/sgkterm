@@ -113,7 +113,7 @@ impl MainWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if matches!(self.overlay, Some(Overlay::Themes(_))) {
+        if self.previewing(cx) {
             return;
         }
         let (items, unread) = self.offered_tunnels(cx);

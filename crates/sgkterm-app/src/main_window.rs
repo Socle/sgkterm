@@ -23,6 +23,7 @@ use sgkterm_core::{
     openings::{GroupOpening, MOST_AT_ONCE, Openings, group_opening},
     origin::Origin,
     recent::{self, Destination},
+    settings_page::Category,
     side::{Side, offers_files},
     ssh::{PasswordTurns, Secret},
     tabs::{self, Tabs},
@@ -46,7 +47,6 @@ use crate::{
     appearance::{self, Themes},
     diagnosis_view::{DiagnosisEvent, DiagnosisView},
     dialog_view::{DialogEvent, DialogView},
-    font_view::FontView,
     group_run_view::GroupRunView,
     inventory_view::{InventoryEvent, InventoryView},
     palette_view::PaletteView,
@@ -54,9 +54,8 @@ use crate::{
     preferences::{self, EDITION},
     secrets::{self, Secrets},
     servers::{self, Servers},
-    shortcuts_view::{ShortcutsEvent, ShortcutsView},
+    settings_view::{SettingsView, Start},
     text_menu::{self, TextMenu},
-    theme_view::{ThemeEvent, ThemeView},
     tickets::{self, Tickets},
     updater::Updates,
     vault_view::{GateEvent, VaultGate},
@@ -98,12 +97,8 @@ fn tell_kept(form: &mut Dialog, vault: &SharedVault, state: VaultState) {
 enum Overlay {
     /// The dialog of a new connection.
     Connect(Entity<DialogView>),
-    /// The choice of themes.
-    Themes(Entity<ThemeView>),
-    /// The choice of the font of the terminals, from the settings.
-    Fonts(Entity<FontView>),
-    /// The shortcuts.
-    Shortcuts(Entity<ShortcutsView>),
+    /// The settings: their categories, the themes, the fonts and the shortcuts.
+    Settings(Entity<SettingsView>),
     /// The creation or opening of the vault.
     Gate(Entity<VaultGate>),
     /// The content of the vault, or the keys.
@@ -120,8 +115,9 @@ enum Overlay {
     PasswordChanged(Entity<DialogView>),
     /// The Kerberos ticket.
     Ticket(Entity<DialogView>),
-    /// The settings and the words they highlight.
-    Settings(Entity<DialogView>),
+    /// A form being drafted before it is kept: the words the terminals
+    /// highlight, the certificates of a realm.
+    Draft(Entity<DialogView>),
     /// A form of the inventory, over which it comes back.
     Form(Entity<DialogView>),
     /// The realm and directory.
@@ -154,7 +150,7 @@ impl Overlay {
             | Self::TouchId(view)
             | Self::PasswordChanged(view)
             | Self::Ticket(view)
-            | Self::Settings(view)
+            | Self::Draft(view)
             | Self::Form(view)
             | Self::DirectorySettings(view)
             | Self::About(view)
@@ -162,9 +158,7 @@ impl Overlay {
             | Self::CloseTab(view)
             | Self::OpenGroup(view)
             | Self::Sync(view) => view.focus_handle(cx),
-            Self::Shortcuts(view) => view.focus_handle(cx),
-            Self::Themes(view) => view.focus_handle(cx),
-            Self::Fonts(view) => view.focus_handle(cx),
+            Self::Settings(view) => view.focus_handle(cx),
             Self::Gate(view) | Self::TouchIdRemoval(view) => view.focus_handle(cx),
             Self::Panel(view) => view.focus_handle(cx),
             Self::Diagnosis(view) => view.focus_handle(cx),
@@ -181,7 +175,7 @@ impl Overlay {
             | Self::TouchId(view)
             | Self::PasswordChanged(view)
             | Self::Ticket(view)
-            | Self::Settings(view)
+            | Self::Draft(view)
             | Self::Form(view)
             | Self::DirectorySettings(view)
             | Self::About(view)
@@ -189,9 +183,7 @@ impl Overlay {
             | Self::CloseTab(view)
             | Self::OpenGroup(view)
             | Self::Sync(view) => view.clone().into_any_element(),
-            Self::Shortcuts(view) => view.clone().into_any_element(),
-            Self::Themes(view) => view.clone().into_any_element(),
-            Self::Fonts(view) => view.clone().into_any_element(),
+            Self::Settings(view) => view.clone().into_any_element(),
             Self::Gate(view) | Self::TouchIdRemoval(view) => view.clone().into_any_element(),
             Self::Panel(view) => view.clone().into_any_element(),
             Self::Diagnosis(view) => view.clone().into_any_element(),
@@ -222,6 +214,9 @@ pub struct MainWindow {
     /// Whether the vault is shown again once the form opened from one of its
     /// lines is done with.
     back_to_vault: bool,
+    /// The category of the settings to come back to once the window a button of
+    /// the page opened (the vault, the ticket) is done with.
+    settings_return: Option<Category>,
     /// Whether the window lets what is behind it be seen, as last told to the
     /// system.
     see_through: bool,
@@ -270,6 +265,7 @@ impl MainWindow {
             home,
             at_home: true,
             back_to_vault: false,
+            settings_return: None,
             see_through: false,
             overlay: None,
             leaving: false,
@@ -314,7 +310,7 @@ impl MainWindow {
 
     fn show(&mut self, overlay: Overlay, window: &mut Window, cx: &mut Context<Self>) {
         // A font shown while choosing goes with its list.
-        if !matches!(overlay, Overlay::Fonts(_)) {
+        if !matches!(overlay, Overlay::Settings(_)) {
             cx.global_mut::<appearance::Fonts>().preview = None;
         }
         window.focus(&overlay.focus_handle(cx), cx);
@@ -336,14 +332,32 @@ impl MainWindow {
         // The themes and the font shown while choosing go with their list.
         self.overlay = None;
         cx.global_mut::<appearance::Fonts>().preview = None;
+        cx.global_mut::<Themes>().preview = None;
         self.close_menus(cx);
         self.focus_active(window, cx);
+        // What a button of the settings opened gives the page back when it ends,
+        // unless it went on to another window: that one will.
+        if self.settings_return.is_some() {
+            cx.defer_in(window, |main, window, cx| {
+                main.return_to_settings(window, cx);
+            });
+        }
+    }
+
+    /// Shows the settings page again, where it was left, when nothing else is
+    /// shown over the window.
+    fn return_to_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.overlay.is_none()
+            && let Some(category) = self.settings_return.take()
+        {
+            self.open_settings(Start::Category(category), window, cx);
+        }
     }
 
     /// Says what the application is, and shows its licences on request.
     fn show_about(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // A preview would be left behind.
-        if matches!(self.overlay, Some(Overlay::Themes(_))) {
+        if self.previewing(cx) {
             return;
         }
         let language = cx.global::<Preferences>().language;
@@ -371,7 +385,7 @@ impl MainWindow {
     /// Offers to copy the files of another version into those of this one,
     /// which then starts again.
     pub fn offer_files(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if matches!(self.overlay, Some(Overlay::Themes(_))) {
+        if self.previewing(cx) {
             return;
         }
         let Some(from) = preferences::files_source() else {
@@ -408,18 +422,10 @@ impl MainWindow {
         self.show_themes(None, window, cx);
     }
 
-    /// The list of themes, with `name` highlighted when it is given.
+    /// The list of themes, on the page of the settings, with `name`
+    /// highlighted when it is given.
     fn show_themes(&mut self, name: Option<&str>, window: &mut Window, cx: &mut Context<Self>) {
-        let themes = cx.new(|cx| ThemeView::new(window, cx));
-        if let Some(name) = name {
-            themes.update(cx, |view, cx| view.choose(name, cx));
-        }
-        cx.subscribe_in(&themes, window, |main, _, event, window, cx| match event {
-            ThemeEvent::Closed => main.dismiss(window, cx),
-            ThemeEvent::Edit(name) => main.edit_theme(name, window, cx),
-        })
-        .detach();
-        self.show(Overlay::Themes(themes), window, cx);
+        self.open_settings(Start::Themes(name.map(str::to_owned)), window, cx);
     }
 
     /// The form of a theme. Saved, it comes back to the list, on that theme.
@@ -495,22 +501,12 @@ impl MainWindow {
     }
 
     fn show_shortcuts(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        // A preview would be left behind.
-        if matches!(self.overlay, Some(Overlay::Themes(_))) {
-            return;
-        }
-        let shortcuts = cx.new(|cx| ShortcutsView::new(window, cx));
-        cx.subscribe_in(&shortcuts, window, |main, _, event, window, cx| {
-            let ShortcutsEvent::Closed = event;
-            main.dismiss(window, cx);
-        })
-        .detach();
-        self.show(Overlay::Shortcuts(shortcuts), window, cx);
+        self.open_settings(Start::Category(Category::Keyboard), window, cx);
     }
 
     fn ask_destination(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // A preview would be left behind.
-        if matches!(self.overlay, Some(Overlay::Themes(_))) {
+        if self.previewing(cx) {
             return;
         }
         let language = cx.global::<Preferences>().language;
@@ -535,7 +531,7 @@ impl MainWindow {
         cx: &mut Context<Self>,
     ) -> Result<(), String> {
         // A preview would be left behind.
-        if matches!(self.overlay, Some(Overlay::Themes(_))) {
+        if self.previewing(cx) {
             return Ok(());
         }
         let (request, opening) = self.connection(typed, cx)?;
@@ -592,7 +588,7 @@ impl MainWindow {
 
     /// Shows the content of the vault, after opening or creating it if needed.
     fn show_vault(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if matches!(self.overlay, Some(Overlay::Themes(_))) {
+        if self.previewing(cx) {
             return;
         }
         if cx.global::<Secrets>().state() == VaultState::Open {
@@ -620,7 +616,7 @@ impl MainWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if matches!(self.overlay, Some(Overlay::Themes(_))) {
+        if self.previewing(cx) {
             return;
         }
         let panel = cx.new(|cx| PanelView::new(kind, selected, cx));
@@ -866,7 +862,7 @@ impl MainWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if matches!(self.overlay, Some(Overlay::Themes(_))) {
+        if self.previewing(cx) {
             return;
         }
         let secrets = cx.global::<Secrets>();
@@ -916,7 +912,7 @@ impl MainWindow {
 
     /// Warns, then puts an empty vault in the place of this one.
     fn replace_vault(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if matches!(self.overlay, Some(Overlay::Themes(_))) {
+        if self.previewing(cx) {
             return;
         }
         if cx.global::<Secrets>().state() == VaultState::Absent {
@@ -977,7 +973,7 @@ impl MainWindow {
 
     /// Shows the home page anew, on the folder it showed.
     fn show_servers(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if matches!(self.overlay, Some(Overlay::Themes(_))) {
+        if self.previewing(cx) {
             return;
         }
         let mut browser = servers::browser(cx);
@@ -1512,7 +1508,7 @@ impl MainWindow {
 
     /// Shows the ticket, to obtain or renew it.
     fn show_ticket(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if matches!(self.overlay, Some(Overlay::Themes(_))) {
+        if self.previewing(cx) {
             return;
         }
         let language = cx.global::<Preferences>().language;
@@ -2002,6 +1998,7 @@ impl Render for MainWindow {
         }
         // The menus offer a diagnosis only where there is a server.
         let diagnosable = self.focused_server(cx).is_some();
+        let on_terminal = !self.at_home && self.active_view().is_some();
         let content = div()
             .size_full()
             .flex()
@@ -2043,20 +2040,51 @@ impl Render for MainWindow {
                 main.ask_side(Side::Tunnels, window, cx);
             }))
             // Not offered, in the menu bar either, to a tab of several panes.
-            .when(offers_files(self.front_panes()), |root| {
+            .when(on_terminal && offers_files(self.front_panes()), |root| {
                 root.on_action(cx.listener(|main, _: &ShowFiles, window, cx| {
                     main.ask_side(Side::Files, window, cx);
                 }))
             })
-            .on_action(cx.listener(|main, _: &ShowSnippets, window, cx| {
-                main.ask_side(Side::Snippets, window, cx);
-            }))
+            // A snippet is typed in a terminal: none to run one on, at home.
+            .when(on_terminal, |root| {
+                root.on_action(cx.listener(|main, _: &ShowSnippets, window, cx| {
+                    main.ask_side(Side::Snippets, window, cx);
+                }))
+            })
             .on_action(cx.listener(|main, _: &ShowWorkspaces, window, cx| {
                 main.show_workspaces(None, window, cx);
             }))
-            .on_action(cx.listener(|main, _: &ToggleSync, window, cx| {
-                main.toggle_sync(window, cx);
-            }))
+            // The commands on the panes of a terminal are offered, in the menu bar
+            // too, only where one is shown: not on the home page.
+            .when(on_terminal, |root| {
+                root.on_action(cx.listener(|main, _: &ToggleSync, window, cx| {
+                    main.toggle_sync(window, cx);
+                }))
+                .on_action(cx.listener(|main, _: &BalancePanes, _, cx| {
+                    main.balance_panes(cx);
+                }))
+                .on_action(cx.listener(|main, _: &PaneToTab, window, cx| {
+                    main.pane_to_tab(window, cx);
+                }))
+                .on_action(cx.listener(|main, _: &SplitColumns, window, cx| {
+                    main.split(Axis::Columns, window, cx);
+                }))
+                .on_action(cx.listener(|main, _: &SplitRows, window, cx| {
+                    main.split(Axis::Rows, window, cx);
+                }))
+                .on_action(cx.listener(|main, _: &PaneLeft, window, cx| {
+                    main.walk(Direction::Left, window, cx);
+                }))
+                .on_action(cx.listener(|main, _: &PaneRight, window, cx| {
+                    main.walk(Direction::Right, window, cx);
+                }))
+                .on_action(cx.listener(|main, _: &PaneUp, window, cx| {
+                    main.walk(Direction::Up, window, cx);
+                }))
+                .on_action(cx.listener(|main, _: &PaneDown, window, cx| {
+                    main.walk(Direction::Down, window, cx);
+                }))
+            })
             // Offered, in the menu bar too, only while there is synchronized
             // input to leave or join.
             .when(self.synchronizing(), |root| {
@@ -2064,33 +2092,11 @@ impl Render for MainWindow {
                     main.toggle_pane(window, cx);
                 }))
             })
-            .on_action(cx.listener(|main, _: &BalancePanes, _, cx| {
-                main.balance_panes(cx);
-            }))
-            .on_action(cx.listener(|main, _: &PaneToTab, window, cx| {
-                main.pane_to_tab(window, cx);
-            }))
-            .on_action(cx.listener(|main, _: &ClosePane, window, cx| {
-                main.close_focused_pane(window, cx);
-            }))
-            .on_action(cx.listener(|main, _: &SplitColumns, window, cx| {
-                main.split(Axis::Columns, window, cx);
-            }))
-            .on_action(cx.listener(|main, _: &SplitRows, window, cx| {
-                main.split(Axis::Rows, window, cx);
-            }))
-            .on_action(cx.listener(|main, _: &PaneLeft, window, cx| {
-                main.walk(Direction::Left, window, cx);
-            }))
-            .on_action(cx.listener(|main, _: &PaneRight, window, cx| {
-                main.walk(Direction::Right, window, cx);
-            }))
-            .on_action(cx.listener(|main, _: &PaneUp, window, cx| {
-                main.walk(Direction::Up, window, cx);
-            }))
-            .on_action(cx.listener(|main, _: &PaneDown, window, cx| {
-                main.walk(Direction::Down, window, cx);
-            }))
+            .when(on_terminal, |root| {
+                root.on_action(cx.listener(|main, _: &ClosePane, window, cx| {
+                    main.close_focused_pane(window, cx);
+                }))
+            })
             .on_action(cx.listener(|main, _: &ChooseTheme, window, cx| {
                 main.choose_theme(window, cx);
             }))
@@ -2108,11 +2114,13 @@ impl Render for MainWindow {
                     main.summarize_focused(cx);
                 }))
             })
-            .on_action(cx.listener(|main, _: &Reconnect, window, cx| {
-                if let Some(view) = main.active_view() {
-                    main.reconnect(&view, window, cx);
-                }
-            }))
+            .when(on_terminal, |root| {
+                root.on_action(cx.listener(|main, _: &Reconnect, window, cx| {
+                    if let Some(view) = main.active_view() {
+                        main.reconnect(&view, window, cx);
+                    }
+                }))
+            })
             .when(diagnosable, |content| {
                 content.on_action(cx.listener(|main, _: &Diagnose, window, cx| {
                     main.diagnose_focused(window, cx);

@@ -377,7 +377,7 @@ enum Kind {
     SyncArrived,
     SyncConflicts,
     SyncReport,
-    Settings,
+    SettingsPage(crate::settings_page::Category),
     Highlights,
     HighlightForm,
     Kerberos,
@@ -955,7 +955,7 @@ impl Dialog {
         let form = matches!(
             self.kind,
             Kind::Form
-                | Kind::Settings
+                | Kind::SettingsPage(_)
                 | Kind::DirectorySettings
                 | Kind::HighlightForm
                 | Kind::ThemeForm

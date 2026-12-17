@@ -123,7 +123,8 @@ impl MainWindow {
             shortcuts,
             self.tunnels.active(),
             self.tunnels.asking(),
-            self.front_panes(),
+            // The home page shows no terminal, whichever tab is behind it.
+            if self.at_home { 0 } else { self.front_panes() },
         );
         let pill = bar::ticket(
             &cx.global::<Tickets>().status,

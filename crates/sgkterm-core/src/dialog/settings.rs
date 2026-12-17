@@ -14,8 +14,21 @@ use crate::{
     i18n::{Language, Text},
     patterns::{self, Colour, Pattern},
     settings::{Settings, TicketDelegation},
+    settings_page::Category,
     ssh::printable,
 };
+
+/// A box of the page, ticked or not.
+fn toggle(label: String, on: bool) -> Toggle {
+    Toggle {
+        indent: 0,
+        heading: None,
+        detail: None,
+        hint: None,
+        label,
+        on,
+    }
+}
 
 /// The languages offered, after that of the system.
 const LANGUAGES: [(Language, &str); 3] = [
@@ -40,134 +53,158 @@ fn colour_text(colour: Colour) -> Text {
 }
 
 impl Dialog {
-    /// The settings, as `settings` has them.
-    pub fn settings_window(language: Language, settings: &Settings) -> Self {
+    /// The page of the settings of `category`, as `settings` has them. Pages that
+    /// hold no field (the appearance and the keyboard have their own lists) are
+    /// empty forms.
+    pub fn settings_page(language: Language, category: Category, settings: &Settings) -> Self {
         let label = |text| language.text(text).to_owned();
-        let mut dialog = Self::new(Kind::Settings, language.text(Text::SettingsTitle))
-            .field(label(Text::HistoryField), false)
-            .field(label(Text::NotifyField), false)
-            .field(label(Text::AuthorityField), false)
-            .field(label(Text::LockField), false)
-            .field(label(Text::AgentField), false)
-            .buttons(
-                language,
-                &[
-                    (Text::Save, Role::Accept),
-                    (Text::HighlightedWords, Role::Highlights),
-                    (Text::Cancel, Role::Cancel),
-                ],
-            );
-        dialog.write_field(0, &settings.history_lines.to_string());
-        let after = settings.notify_after.map(|seconds| seconds.to_string());
-        dialog.write_field(1, after.as_deref().unwrap_or_default());
-        dialog.fields[1].hint = Some(label(Text::NotifyHint));
-        let authority = settings.kerberos_ca_file.as_ref();
-        let authority = authority.map(|file| file.display().to_string());
-        dialog.write_field(2, authority.as_deref().unwrap_or_default());
-        dialog.fields[2].picks_file = true;
-        let lock = settings.lock_after.map(|minutes| minutes.to_string());
-        dialog.write_field(3, lock.as_deref().unwrap_or_default());
-        dialog.fields[3].hint = Some(label(Text::LockHint));
-        dialog.write_field(4, settings.ssh_agent.as_deref().unwrap_or_default());
-        dialog.fields[4].hint = Some(label(Text::AgentHint));
-
-        let mut languages = vec![label(Text::SystemLanguage)];
-        languages.extend(LANGUAGES.map(|(_, name)| name.to_owned()));
-        let chosen = LANGUAGES
-            .iter()
-            .position(|(known, _)| Some(*known) == settings.language)
-            .map_or(0, |rank| rank + 1);
-        dialog = dialog.choosing(
-            &label(Text::LanguageChoice),
-            Key::Setting,
-            languages,
-            chosen,
-        );
-        let delegations = vec![label(Text::DelegationNever), label(Text::DelegationTrusted)];
-        let chosen = DELEGATIONS
-            .iter()
-            .position(|known| *known == settings.ticket_delegation)
-            .unwrap_or_default();
-        dialog = dialog.choosing(
-            &label(Text::DelegationChoice),
-            Key::Setting,
-            delegations,
-            chosen,
-        );
-        if cfg!(target_os = "macos") {
-            dialog.toggles = vec![Toggle {
-                indent: 0,
-                heading: None,
-                detail: None,
-                hint: None,
-                label: label(Text::OptionMetaToggle),
-                on: settings.option_as_meta,
-            }];
+        let mut dialog = Self::new(Kind::SettingsPage(category), language.text(category.text()));
+        match category {
+            Category::General => {
+                let mut languages = vec![label(Text::SystemLanguage)];
+                languages.extend(LANGUAGES.map(|(_, name)| name.to_owned()));
+                let chosen = LANGUAGES
+                    .iter()
+                    .position(|(known, _)| Some(*known) == settings.language)
+                    .map_or(0, |rank| rank + 1);
+                dialog = dialog.choosing(
+                    &label(Text::LanguageChoice),
+                    Key::Setting,
+                    languages,
+                    chosen,
+                );
+                dialog.body.push(label(Text::LanguageExplanation));
+            }
+            Category::Terminal => {
+                dialog = dialog
+                    .field(label(Text::HistoryField), false)
+                    .field(label(Text::NotifyField), false);
+                dialog.write_field(0, &settings.history_lines.to_string());
+                let after = settings.notify_after.map(|seconds| seconds.to_string());
+                dialog.write_field(1, after.as_deref().unwrap_or_default());
+                dialog.fields[1].hint = Some(label(Text::NotifyHint));
+                dialog
+                    .toggles
+                    .push(toggle(label(Text::ShellMarksToggle), settings.shell_marks));
+                if cfg!(target_os = "macos") {
+                    dialog.toggles.push(toggle(
+                        label(Text::OptionMetaToggle),
+                        settings.option_as_meta,
+                    ));
+                }
+                dialog.body.push(label(Text::HistoryExplanation));
+            }
+            Category::Security => {
+                dialog = dialog.field(label(Text::LockField), false);
+                let lock = settings.lock_after.map(|minutes| minutes.to_string());
+                dialog.write_field(0, lock.as_deref().unwrap_or_default());
+                dialog.fields[0].hint = Some(label(Text::LockHint));
+                let delegations =
+                    vec![label(Text::DelegationNever), label(Text::DelegationTrusted)];
+                let chosen = DELEGATIONS
+                    .iter()
+                    .position(|known| *known == settings.ticket_delegation)
+                    .unwrap_or_default();
+                dialog = dialog.choosing(
+                    &label(Text::DelegationChoice),
+                    Key::Setting,
+                    delegations,
+                    chosen,
+                );
+            }
+            Category::Kerberos => {
+                dialog = dialog.field(label(Text::AuthorityField), false);
+                let authority = settings.kerberos_ca_file.as_ref();
+                let authority = authority.map(|file| file.display().to_string());
+                dialog.write_field(0, authority.as_deref().unwrap_or_default());
+                dialog.fields[0].picks_file = true;
+            }
+            Category::Advanced => {
+                dialog = dialog.field(label(Text::AgentField), false);
+                dialog.write_field(0, settings.ssh_agent.as_deref().unwrap_or_default());
+                dialog.fields[0].hint = Some(label(Text::AgentHint));
+            }
+            Category::Appearance | Category::Keyboard => {}
         }
-        dialog.body.push(label(Text::SettingsExplanation));
+        if !matches!(category, Category::Appearance | Category::Keyboard) {
+            dialog = dialog.buttons(language, &[(Text::Save, Role::Accept)]);
+        }
         dialog.language = Some(language);
         dialog
     }
 
-    /// `base` with what the window of the settings holds. What cannot be
-    /// understood is said in the window, and nothing is given.
+    /// `base` with what the page holds. What cannot be understood is said in the
+    /// page, and nothing is given.
     pub fn settings_form(&mut self, base: &Settings) -> Option<Settings> {
         let language = self.language?;
+        let Kind::SettingsPage(category) = self.kind else {
+            return None;
+        };
         let typed = |rank: usize| {
             self.fields
                 .get(rank)
                 .map_or_else(String::new, |field| field.input.text().trim().to_owned())
         };
-        let (history, after, authority, lock) = (typed(0), typed(1), typed(2), typed(3));
-        let agent = typed(4);
-        if !crate::inventory::is_agent(&agent) {
-            self.error = Some(language.organisation_error(&OrganisationError::BadAgent(agent)));
-            return None;
+        let mut settings = base.clone();
+        match category {
+            Category::General => {
+                let chosen = self.choices.first().map_or(0, |choice| choice.chosen);
+                settings.language = chosen
+                    .checked_sub(1)
+                    .and_then(|rank| LANGUAGES.get(rank))
+                    .map(|(language, _)| *language);
+            }
+            Category::Terminal => {
+                let after = match typed(1).as_str() {
+                    "" => Some(None),
+                    text => text.parse().ok().filter(|&seconds| seconds > 0).map(Some),
+                };
+                let (Ok(history_lines), Some(notify_after)) = (typed(0).parse(), after) else {
+                    self.error = Some(language.text(Text::NotANumber).to_owned());
+                    return None;
+                };
+                settings.history_lines = history_lines;
+                settings.notify_after = notify_after;
+                settings.shell_marks = self.ticked(0);
+                // Elsewhere the page does not ask: what the file says is kept.
+                if cfg!(target_os = "macos") {
+                    settings.option_as_meta = self.ticked(1);
+                }
+            }
+            Category::Security => {
+                // Empty is never.
+                let lock = match typed(0).as_str() {
+                    "" => Some(None),
+                    text => text.parse().ok().filter(|&minutes| minutes > 0).map(Some),
+                };
+                let Some(lock_after) = lock else {
+                    self.error = Some(language.text(Text::NotANumber).to_owned());
+                    return None;
+                };
+                settings.lock_after = lock_after;
+                let chosen = self.choices.first().map_or(0, |choice| choice.chosen);
+                settings.ticket_delegation = DELEGATIONS
+                    .get(chosen)
+                    .copied()
+                    .unwrap_or(TicketDelegation::Never);
+            }
+            Category::Kerberos => {
+                settings.kerberos_ca_file = Some(typed(0))
+                    .filter(|text| !text.is_empty())
+                    .map(PathBuf::from);
+            }
+            Category::Advanced => {
+                let agent = typed(0);
+                if !crate::inventory::is_agent(&agent) {
+                    self.error =
+                        Some(language.organisation_error(&OrganisationError::BadAgent(agent)));
+                    return None;
+                }
+                settings.ssh_agent = Some(agent).filter(|agent| !agent.is_empty());
+            }
+            Category::Appearance | Category::Keyboard => {}
         }
-        let after = match after.as_str() {
-            "" => Some(None),
-            text => text.parse().ok().filter(|&seconds| seconds > 0).map(Some),
-        };
-        // Empty is never.
-        let lock = match lock.as_str() {
-            "" => Some(None),
-            text => text.parse().ok().filter(|&minutes| minutes > 0).map(Some),
-        };
-        let (Ok(history_lines), Some(notify_after), Some(lock_after)) =
-            (history.parse(), after, lock)
-        else {
-            self.error = Some(language.text(Text::NotANumber).to_owned());
-            return None;
-        };
-        let chosen = |rank: usize| self.choices.get(rank).map_or(0, |choice| choice.chosen);
-        Some(Settings {
-            history_lines,
-            language: chosen(0)
-                .checked_sub(1)
-                .and_then(|rank| LANGUAGES.get(rank))
-                .map(|(language, _)| *language),
-            // Elsewhere the window does not ask: what the file says is kept.
-            option_as_meta: if self.toggles.is_empty() {
-                base.option_as_meta
-            } else {
-                self.ticked(0)
-            },
-            ticket_delegation: DELEGATIONS
-                .get(chosen(1))
-                .copied()
-                .unwrap_or(TicketDelegation::Never),
-            kerberos_ca_file: Some(authority)
-                .filter(|text| !text.is_empty())
-                .map(PathBuf::from),
-            notify_after,
-            shell_marks: base.shell_marks,
-            lock_after,
-            highlight: base.highlight.clone(),
-            ssh_agent: Some(agent).filter(|agent| !agent.is_empty()),
-            // The list of fonts says it, not a field.
-            font: base.font.clone(),
-            font_size: base.font_size,
-        })
+        Some(settings)
     }
 
     /// The words highlighted in terminals, the one of rank `current` under the

@@ -27,11 +27,11 @@ use crate::{
 impl MainWindow {
     /// Shows the palette over the terminals, or takes it away.
     pub(super) fn toggle_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        match self.overlay {
-            // A preview would be left behind.
-            Some(Overlay::Themes(_)) => return,
-            Some(Overlay::Palette(_)) => return self.dismiss(window, cx),
-            _ => {}
+        if self.previewing(cx) {
+            return;
+        }
+        if let Some(Overlay::Palette(_)) = self.overlay {
+            return self.dismiss(window, cx);
         }
         let language = cx.global::<Preferences>().language;
         // What cannot be read is said, and the rest listed.
@@ -56,6 +56,8 @@ impl MainWindow {
             vault_open: cx.global::<Secrets>().state() == VaultState::Open,
             ..self
                 .active_view()
+                // The home page shows no terminal, whichever is behind it.
+                .filter(|_| !self.at_home)
                 .map_or_else(TerminalPlace::default, |view| view.read(cx).holds())
         };
         let palette = Palette::new(
@@ -111,8 +113,8 @@ impl MainWindow {
             Target::Tunnel(key) => self.show_tunnels(Some(key.clone()), None, window, cx),
             Target::Theme(name) => {
                 self.choose_theme(window, cx);
-                if let Some(Overlay::Themes(themes)) = &self.overlay {
-                    themes.update(cx, |themes, cx| themes.choose(name, cx));
+                if let Some(Overlay::Settings(settings)) = &self.overlay {
+                    settings.update(cx, |settings, cx| settings.choose_theme(name, cx));
                 }
             }
         }

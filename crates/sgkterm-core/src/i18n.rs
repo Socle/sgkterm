@@ -718,6 +718,8 @@ texts! {
     Lock => ("Lock", "Verrouiller", "Bloquear"),
     /// Closes a list.
     Close => ("Close", "Fermer", "Cerrar"),
+    /// Closes a page after writing what was changed in it.
+    SaveAndClose => ("Save and close", "Enregistrer et fermer", "Guardar y cerrar"),
     /// Closes a list where several options were ticked.
     CloseList => ("Done", "Terminé", "Listo"),
     /// Copies the public key.
@@ -888,6 +890,48 @@ texts! {
     UseReceived => ("Use it here", "L’utiliser ici", "Usarla aquí"),
     /// The window of the settings.
     SettingsTitle => ("Settings", "Réglages", "Ajustes"),
+    /// What the page of the language says.
+    LanguageExplanation => ("The language of what is shown changes at the next start.", "La langue de l’affichage change au prochain démarrage.", "El idioma de la interfaz cambia al reiniciar."),
+    /// What the page of the terminal says.
+    HistoryExplanation => ("History: new terminals.", "Historique : nouveaux terminaux.", "Historial: terminales nuevos."),
+    /// A button that opens a list to choose from.
+    ChooseButton => ("Choose…", "Choisir…", "Elegir…"),
+    /// A button that gives the text its usual size back.
+    UsualSize => ("Usual", "Usuelle", "Usual"),
+    /// What the page of the appearance says of the size of the text.
+    TextSizeScope => (
+        "The size changes the text of the terminals only, not the windows and menus. ⌘+ ⌘- ⌘0 (Ctrl+Shift++ - 0 on Linux) do the same from anywhere.",
+        "La taille ne change que le texte des terminaux, pas les fenêtres ni les menus. ⌘+ ⌘- ⌘0 (Ctrl+Maj++ - 0 sous Linux) font de même, où que vous soyez.",
+        "El tamaño solo cambia el texto de los terminales, no las ventanas ni los menús. ⌘+ ⌘- ⌘0 (Ctrl+Mayús++ - 0 en Linux) hacen lo mismo desde cualquier lugar."
+    ),
+    /// What the page of the security says.
+    SecurityExplanation => (
+        "The vault and the keys open in their own windows.",
+        "Le coffre et les clés s’ouvrent dans leurs propres fenêtres.",
+        "La caja fuerte y las claves se abren en sus propias ventanas."
+    ),
+    /// A category of the settings.
+    CategoryGeneral => ("General", "Général", "General"),
+    /// A category of the settings.
+    CategoryAppearance => ("Appearance", "Apparence", "Apariencia"),
+    /// A category of the settings.
+    CategoryTerminal => ("Terminal", "Terminal", "Terminal"),
+    /// A category of the settings.
+    CategoryKeyboard => ("Keyboard", "Clavier", "Teclado"),
+    /// A category of the settings.
+    CategorySecurity => ("Security", "Sécurité", "Seguridad"),
+    /// A category of the settings.
+    CategoryKerberos => ("Kerberos", "Kerberos", "Kerberos"),
+    /// A category of the settings.
+    CategoryAdvanced => ("Advanced", "Avancé", "Avanzado"),
+    /// The size of the text of the terminals, a setting.
+    TextSizeSetting => ("Text size of the terminals", "Taille du texte des terminaux", "Tamaño del texto de los terminales"),
+    /// Whether SGKterm types the line that makes shells signal their commands.
+    ShellMarksToggle => (
+        "Type, in bash and zsh, the hidden line that signals commands",
+        "Taper, dans bash et zsh, la ligne cachée qui signale les commandes",
+        "Escribir, en bash y zsh, la línea oculta que señala los comandos"
+    ),
     /// The line of the menu that opens it.
     SettingsMenu => ("Settings…", "Réglages…", "Ajustes…"),
     /// What the window of the settings says of itself.
@@ -4482,6 +4526,19 @@ impl Language {
             format!("Inventaire, réglages, espaces de travail, snippets, tunnels, clés enregistrées et coffre sont copiés dans le dossier de cette version. Ceux de {from} restent tels quels, et les changements suivants ne passent pas de l’un à l’autre. L’application redémarre ensuite."),
             format!("El inventario, los ajustes, los espacios de trabajo, los fragmentos, los túneles, las claves registradas y el cofre se copian en la carpeta de esta versión. Los de {from} se quedan como están, y los cambios posteriores no pasan de uno a otro. Después la aplicación se reinicia."),
         )
+    }
+
+    /// How many words are highlighted.
+    pub fn highlighted_count(self, count: usize) -> String {
+        match count {
+            0 => self.choose("None", "Aucun", "Ninguna").to_owned(),
+            1 => self.choose("1 word", "1 mot", "1 palabra").to_owned(),
+            n => self.choose(
+                format!("{n} words"),
+                format!("{n} mots"),
+                format!("{n} palabras"),
+            ),
+        }
     }
 
     /// Says why the files could not be copied.

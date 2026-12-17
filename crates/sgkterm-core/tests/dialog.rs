@@ -1732,9 +1732,10 @@ fn customising_a_shipped_theme_says_it_makes_a_new_one() {
 
 #[test]
 fn a_form_knows_whether_it_was_changed_since_it_was_shown() {
-    use sgkterm_core::settings::Settings;
+    use sgkterm_core::{settings::Settings, settings_page::Category};
 
-    let mut form = Dialog::settings_window(Language::English, &Settings::default());
+    let mut form =
+        Dialog::settings_page(Language::English, Category::Security, &Settings::default());
     let shown = form.state();
     assert_eq!(form.state(), shown);
     // Typing in a field changes it, and typing it back does not.
@@ -1754,10 +1755,14 @@ fn a_form_knows_whether_it_was_changed_since_it_was_shown() {
 
 #[test]
 fn a_dialog_is_closed_from_outside_only_where_it_can_be_cancelled() {
-    use sgkterm_core::{settings::Settings, theme::Theme};
+    use sgkterm_core::{settings::Settings, settings_page::Category, theme::Theme};
 
     // A form with a Cancel button.
-    assert!(Dialog::settings_window(Language::English, &Settings::default()).can_be_dismissed());
+    // A page of the settings is part of a window that has its own way out.
+    assert!(
+        !Dialog::settings_page(Language::English, Category::Terminal, &Settings::default())
+            .can_be_dismissed()
+    );
     assert!(
         Dialog::theme_form(Language::English, "Night", &Theme::dark(), false).can_be_dismissed()
     );

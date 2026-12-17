@@ -55,6 +55,13 @@ fn button(
 /// The button of the files, which says why when it cannot be chosen.
 fn files(language: Language, shortcuts: &Shortcuts, panes: usize) -> Button {
     let button = button(language, shortcuts, Command::ShowFiles, None);
+    if panes == 0 {
+        // No terminal to act on, on the home page: the name says enough.
+        return Button {
+            enabled: false,
+            ..button
+        };
+    }
     if offers_files(panes) {
         return button;
     }
@@ -71,7 +78,7 @@ pub fn home(language: Language, shortcuts: &Shortcuts) -> Button {
 }
 
 /// The buttons after the tabs. `open` tunnels are counted, unless one of them
-/// asks something. The tab in front holds `panes` panes.
+/// asks something. The tab in front holds `panes` panes: none on the home page.
 pub fn buttons(
     language: Language,
     shortcuts: &Shortcuts,
@@ -86,7 +93,11 @@ pub fn buttons(
     };
     [
         button(language, shortcuts, Command::Palette, None),
-        button(language, shortcuts, Command::ShowSnippets, None),
+        Button {
+            // A snippet is typed in a terminal, of which the home page has none.
+            enabled: panes > 0,
+            ..button(language, shortcuts, Command::ShowSnippets, None)
+        },
         button(language, shortcuts, Command::ShowTunnels, tunnels),
         files(language, shortcuts, panes),
     ]

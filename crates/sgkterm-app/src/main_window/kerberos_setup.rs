@@ -266,7 +266,7 @@ impl MainWindow {
         cx.spawn_in(window, async move |main, cx| {
             let found = cx.background_executor().spawn(async move { fetch() }).await;
             let _ = main.update_in(cx, |main, window, cx| {
-                if matches!(&main.overlay, Some(Overlay::Settings(shown)) if *shown == view) {
+                if matches!(&main.overlay, Some(Overlay::Draft(shown)) if *shown == view) {
                     main.keep_certificates(draft, &view, &written, found, window, cx);
                 }
             });
