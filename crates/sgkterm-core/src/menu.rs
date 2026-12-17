@@ -438,32 +438,6 @@ fn acts(command: Command, place: TerminalPlace) -> bool {
     }
 }
 
-/// Whether a line of the menu bar of a Mac is available. Those that act on a
-/// terminal, or on the panes of a tab, wait for one; what depends on the text
-/// selected, on the state of the shell or of the vault is left available, since
-/// the bar is only refilled when the panes change.
-pub fn available_in_menu_bar(command: Command, place: TerminalPlace) -> bool {
-    use Command as C;
-    match command {
-        C::SplitColumns
-        | C::SplitRows
-        | C::ClosePane
-        | C::PaneToTab
-        | C::BalancePanes
-        | C::PaneLeft
-        | C::PaneRight
-        | C::PaneUp
-        | C::PaneDown
-        | C::ToggleSync
-        | C::TogglePane
-        | C::Diagnose => acts(command, place),
-        // Whether it can be done is told when the session ends, which the bar
-        // does not follow; the home page has none to open again.
-        C::Reconnect | C::Summary => place.there,
-        _ => true,
-    }
-}
-
 /// The lines of a section, for the terminal in `place`, each with the keys of its
 /// command.
 pub fn section_lines(

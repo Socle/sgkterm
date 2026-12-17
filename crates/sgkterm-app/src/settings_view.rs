@@ -224,6 +224,8 @@ impl SettingsView {
                     }
                 });
                 self._heard.push(heard);
+                // The button that closes the page says whether it saves.
+                self._heard.push(cx.observe(&form, |_, _, cx| cx.notify()));
                 self.form = Some((form, shown));
             }
         }
@@ -421,6 +423,11 @@ impl Render for SettingsView {
                 .opacity(0.5)
                 .child(language.text(Text::VaultNothingFound))
         });
+        // A form with changes is written on leaving.
+        let edited = self
+            .form
+            .as_ref()
+            .is_some_and(|(form, shown)| form.read(cx).dialog.state() != *shown);
         let sidebar = div()
             .flex()
             .flex_col()
@@ -437,8 +444,12 @@ impl Render for SettingsView {
             .child(
                 ui::button(
                     "close",
-                    language.text(Text::Close),
-                    Look::Plain,
+                    language.text(if edited {
+                        Text::SaveAndClose
+                    } else {
+                        Text::Close
+                    }),
+                    if edited { Look::Main } else { Look::Plain },
                     false,
                     theme,
                 )

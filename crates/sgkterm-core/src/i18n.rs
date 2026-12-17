@@ -718,6 +718,8 @@ texts! {
     Lock => ("Lock", "Verrouiller", "Bloquear"),
     /// Closes a list.
     Close => ("Close", "Fermer", "Cerrar"),
+    /// Closes a page after writing what was changed in it.
+    SaveAndClose => ("Save and close", "Enregistrer et fermer", "Guardar y cerrar"),
     /// Closes a list where several options were ticked.
     CloseList => ("Done", "Terminé", "Listo"),
     /// Copies the public key.

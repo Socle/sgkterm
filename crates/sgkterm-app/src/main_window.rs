@@ -20,7 +20,6 @@ use sgkterm_core::{
     instance,
     kerberos::{self, LoginError, TicketCache},
     key_files,
-    menu::TerminalPlace,
     openings::{GroupOpening, MOST_AT_ONCE, Openings, group_opening},
     origin::Origin,
     recent::{self, Destination},
@@ -343,26 +342,6 @@ impl MainWindow {
                 main.return_to_settings(window, cx);
             });
         }
-    }
-
-    /// Tells the menu bar what the window holds: the lines that act on a terminal
-    /// or its panes wait for one, and the home page has none. Only what the
-    /// panes make is told, which the bar can follow.
-    fn follow_menu_bar(&self, cx: &mut Context<Self>) {
-        let place = self.active_view().filter(|_| !self.at_home).map_or_else(
-            TerminalPlace::default,
-            |view| {
-                let held = view.read(cx).holds();
-                TerminalPlace {
-                    there: true,
-                    shared: held.shared,
-                    remote: held.remote,
-                    synchronized: held.synchronized,
-                    ..TerminalPlace::default()
-                }
-            },
-        );
-        crate::actions::follow_place(place, cx);
     }
 
     /// Shows the settings page again, where it was left, when nothing else is
@@ -1987,7 +1966,6 @@ impl MainWindow {
 
 impl Render for MainWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        self.follow_menu_bar(cx);
         let theme = appearance::interface(window.appearance(), cx);
         // A theme less than opaque makes the window see-through; the home page,
         // which is no terminal, stays opaque.
@@ -2020,6 +1998,7 @@ impl Render for MainWindow {
         }
         // The menus offer a diagnosis only where there is a server.
         let diagnosable = self.focused_server(cx).is_some();
+        let on_terminal = !self.at_home && self.active_view().is_some();
         let content = div()
             .size_full()
             .flex()
@@ -2072,9 +2051,37 @@ impl Render for MainWindow {
             .on_action(cx.listener(|main, _: &ShowWorkspaces, window, cx| {
                 main.show_workspaces(None, window, cx);
             }))
-            .on_action(cx.listener(|main, _: &ToggleSync, window, cx| {
-                main.toggle_sync(window, cx);
-            }))
+            // The commands on the panes of a terminal are offered, in the menu bar
+            // too, only where one is shown: not on the home page.
+            .when(on_terminal, |root| {
+                root.on_action(cx.listener(|main, _: &ToggleSync, window, cx| {
+                    main.toggle_sync(window, cx);
+                }))
+                .on_action(cx.listener(|main, _: &BalancePanes, _, cx| {
+                    main.balance_panes(cx);
+                }))
+                .on_action(cx.listener(|main, _: &PaneToTab, window, cx| {
+                    main.pane_to_tab(window, cx);
+                }))
+                .on_action(cx.listener(|main, _: &SplitColumns, window, cx| {
+                    main.split(Axis::Columns, window, cx);
+                }))
+                .on_action(cx.listener(|main, _: &SplitRows, window, cx| {
+                    main.split(Axis::Rows, window, cx);
+                }))
+                .on_action(cx.listener(|main, _: &PaneLeft, window, cx| {
+                    main.walk(Direction::Left, window, cx);
+                }))
+                .on_action(cx.listener(|main, _: &PaneRight, window, cx| {
+                    main.walk(Direction::Right, window, cx);
+                }))
+                .on_action(cx.listener(|main, _: &PaneUp, window, cx| {
+                    main.walk(Direction::Up, window, cx);
+                }))
+                .on_action(cx.listener(|main, _: &PaneDown, window, cx| {
+                    main.walk(Direction::Down, window, cx);
+                }))
+            })
             // Offered, in the menu bar too, only while there is synchronized
             // input to leave or join.
             .when(self.synchronizing(), |root| {
@@ -2082,33 +2089,11 @@ impl Render for MainWindow {
                     main.toggle_pane(window, cx);
                 }))
             })
-            .on_action(cx.listener(|main, _: &BalancePanes, _, cx| {
-                main.balance_panes(cx);
-            }))
-            .on_action(cx.listener(|main, _: &PaneToTab, window, cx| {
-                main.pane_to_tab(window, cx);
-            }))
-            .on_action(cx.listener(|main, _: &ClosePane, window, cx| {
-                main.close_focused_pane(window, cx);
-            }))
-            .on_action(cx.listener(|main, _: &SplitColumns, window, cx| {
-                main.split(Axis::Columns, window, cx);
-            }))
-            .on_action(cx.listener(|main, _: &SplitRows, window, cx| {
-                main.split(Axis::Rows, window, cx);
-            }))
-            .on_action(cx.listener(|main, _: &PaneLeft, window, cx| {
-                main.walk(Direction::Left, window, cx);
-            }))
-            .on_action(cx.listener(|main, _: &PaneRight, window, cx| {
-                main.walk(Direction::Right, window, cx);
-            }))
-            .on_action(cx.listener(|main, _: &PaneUp, window, cx| {
-                main.walk(Direction::Up, window, cx);
-            }))
-            .on_action(cx.listener(|main, _: &PaneDown, window, cx| {
-                main.walk(Direction::Down, window, cx);
-            }))
+            .when(on_terminal, |root| {
+                root.on_action(cx.listener(|main, _: &ClosePane, window, cx| {
+                    main.close_focused_pane(window, cx);
+                }))
+            })
             .on_action(cx.listener(|main, _: &ChooseTheme, window, cx| {
                 main.choose_theme(window, cx);
             }))
@@ -2126,11 +2111,13 @@ impl Render for MainWindow {
                     main.summarize_focused(cx);
                 }))
             })
-            .on_action(cx.listener(|main, _: &Reconnect, window, cx| {
-                if let Some(view) = main.active_view() {
-                    main.reconnect(&view, window, cx);
-                }
-            }))
+            .when(on_terminal, |root| {
+                root.on_action(cx.listener(|main, _: &Reconnect, window, cx| {
+                    if let Some(view) = main.active_view() {
+                        main.reconnect(&view, window, cx);
+                    }
+                }))
+            })
             .when(diagnosable, |content| {
                 content.on_action(cx.listener(|main, _: &Diagnose, window, cx| {
                     main.diagnose_focused(window, cx);
