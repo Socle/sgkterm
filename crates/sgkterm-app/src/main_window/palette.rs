@@ -56,6 +56,8 @@ impl MainWindow {
             vault_open: cx.global::<Secrets>().state() == VaultState::Open,
             ..self
                 .active_view()
+                // The home page shows no terminal, whichever is behind it.
+                .filter(|_| !self.at_home)
                 .map_or_else(TerminalPlace::default, |view| view.read(cx).holds())
         };
         let palette = Palette::new(

@@ -20,6 +20,7 @@ use sgkterm_core::{
     instance,
     kerberos::{self, LoginError, TicketCache},
     key_files,
+    menu::TerminalPlace,
     openings::{GroupOpening, MOST_AT_ONCE, Openings, group_opening},
     origin::Origin,
     recent::{self, Destination},
@@ -342,6 +343,26 @@ impl MainWindow {
                 main.return_to_settings(window, cx);
             });
         }
+    }
+
+    /// Tells the menu bar what the window holds: the lines that act on a terminal
+    /// or its panes wait for one, and the home page has none. Only what the
+    /// panes make is told, which the bar can follow.
+    fn follow_menu_bar(&self, cx: &mut Context<Self>) {
+        let place = self.active_view().filter(|_| !self.at_home).map_or_else(
+            TerminalPlace::default,
+            |view| {
+                let held = view.read(cx).holds();
+                TerminalPlace {
+                    there: true,
+                    shared: held.shared,
+                    remote: held.remote,
+                    synchronized: held.synchronized,
+                    ..TerminalPlace::default()
+                }
+            },
+        );
+        crate::actions::follow_place(place, cx);
     }
 
     /// Shows the settings page again, where it was left, when nothing else is
@@ -1966,6 +1987,7 @@ impl MainWindow {
 
 impl Render for MainWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.follow_menu_bar(cx);
         let theme = appearance::interface(window.appearance(), cx);
         // A theme less than opaque makes the window see-through; the home page,
         // which is no terminal, stays opaque.

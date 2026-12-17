@@ -10,7 +10,7 @@ use gpui::{Action, App, Global, KeyBinding, Menu, MenuItem, SystemMenuType, acti
 use sgkterm_core::{
     i18n::{Language, Text},
     journal::Event,
-    menu::{Command, SECTIONS},
+    menu::{Command, SECTIONS, TerminalPlace, available_in_menu_bar},
     shortcuts::{Shortcuts, System},
     text_edit::clipboard_keys,
 };
@@ -237,6 +237,25 @@ fn apply(cx: &mut App) {
     refill_menus(cx);
 }
 
+/// What the terminal in front holds, which decides the lines of the menu bar
+/// that wait for one.
+#[derive(Default)]
+pub struct MenuPlace(pub TerminalPlace);
+
+impl Global for MenuPlace {}
+
+/// Tells the menu bar what the window holds now, and fills it anew if that is
+/// not what it was filled for.
+pub fn follow_place(place: TerminalPlace, cx: &mut App) {
+    if cx
+        .try_global::<MenuPlace>()
+        .is_none_or(|held| held.0 != place)
+    {
+        cx.set_global(MenuPlace(place));
+        refill_menus(cx);
+    }
+}
+
 /// Fills the menu bar anew, with what is now ticked.
 pub fn refill_menus(cx: &mut App) {
     set_menus(cx.global::<Preferences>().language, cx);
@@ -258,12 +277,15 @@ pub fn change(shortcuts: Shortcuts, cx: &mut App) -> Result<(), String> {
 /// Fills the menu bar.
 fn set_menus(language: Language, cx: &mut App) {
     let updates = updater::state(cx);
+    let place = cx
+        .try_global::<MenuPlace>()
+        .map_or_else(TerminalPlace::default, |held| held.0);
     let item = |command: Command| MenuItem::Action {
         name: language.text(command.label()).into(),
         action: of(command),
         os_action: None,
         checked: command == Command::AutomaticUpdates && updates == Some(true),
-        disabled: false,
+        disabled: !available_in_menu_bar(command, place),
     };
     use Command as C;
     // The menu of the application, as macOS lays it out.

@@ -313,12 +313,7 @@ impl SettingsView {
                 window.focus(&self.focus, cx);
             }
             "escape" if !self.query.is_empty() => self.query.clear(),
-            "escape" => {
-                if self.leave(cx) {
-                    self.drop_previews(cx);
-                    cx.emit(SettingsEvent::Closed);
-                }
-            }
+            "escape" => self.close(cx),
             "up" | "down" if own => {
                 let shown = self.categories(cx);
                 let at = shown.iter().position(|c| *c == self.category);
@@ -353,6 +348,15 @@ impl SettingsView {
         }
         cx.stop_propagation();
         cx.notify();
+    }
+
+    /// Leaves the page, saving the form in view; it stays when that form says
+    /// what cannot be understood.
+    fn close(&mut self, cx: &mut Context<Self>) {
+        if self.leave(cx) {
+            self.drop_previews(cx);
+            cx.emit(SettingsEvent::Closed);
+        }
     }
 
     /// Takes the page to the first category that has what is searched.
@@ -428,7 +432,18 @@ impl Render for SettingsView {
             .border_color(border)
             .child(search)
             .children(list)
-            .children(nothing);
+            .children(nothing)
+            .child(div().flex_1())
+            .child(
+                ui::button(
+                    "close",
+                    language.text(Text::Close),
+                    Look::Plain,
+                    false,
+                    theme,
+                )
+                .on_click(cx.listener(|view, _, _, cx| view.close(cx))),
+            );
 
         let found = !shown.is_empty();
         let heading = div()
@@ -485,10 +500,7 @@ impl Render for SettingsView {
                 MouseButton::Left,
                 cx.listener(|view, _, _, cx| {
                     cx.stop_propagation();
-                    if view.leave(cx) {
-                        view.drop_previews(cx);
-                        cx.emit(SettingsEvent::Closed);
-                    }
+                    view.close(cx);
                 }),
             )
             .on_scroll(|_, _, cx| cx.stop_propagation())
