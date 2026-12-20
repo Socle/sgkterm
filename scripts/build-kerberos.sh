@@ -10,7 +10,7 @@
 set -eu
 
 # renovate: datasource=github-tags depName=krb5/krb5 extractVersion=^krb5-(?<version>\d+\.\d+(\.\d+)?)-final$
-KRB5_VERSION=1.22.4
+KRB5_VERSION=1.22.5
 KRB5_SHA256=f5e132ab96875c4baeadaa14073ee90c10af30da69c1be931a19410fd47cd06d
 # renovate: datasource=github-releases depName=openssl/openssl extractVersion=^openssl-(?<version>.+)$
 OPENSSL_VERSION=3.5.10
