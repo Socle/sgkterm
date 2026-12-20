@@ -1,6 +1,6 @@
 # A directory holding entries shaped as those of FreeIPA, authenticated by the
 # test realm. Light enough to run everywhere; FreeIPA itself is in freeipa/.
-FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+FROM debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979
 
 # Installing slapd would otherwise configure and start a directory of its own.
 RUN apt-get update \
