@@ -13,14 +13,13 @@ license = "MPL-2.0"
 repository = "https://github.com/Socle/sgkterm"
 publish = false
 
-# GPUI comes from the Zed repository, frozen on a stable release.
+# GPUI is published on crates.io, apart from Zed since its version 1.33.
 [workspace.dependencies]
-gpui = { git = "https://github.com/zed-industries/zed", tag = "v1.32.0" }
-gpui_platform = { git = "https://github.com/zed-industries/zed", tag = "v1.32.0", features = ["font-kit", "wayland", "x11"] }
+gpui = "0.3.0"
+gpui_platform = { version = "0.3.0", features = ["font-kit", "wayland", "x11"] }
 
 # Fixes that Zed patches in, which a dependency on GPUI does not inherit.
 [patch.crates-io]
-async-task = { git = "https://github.com/smol-rs/async-task", rev = "41fd3359c75e221bd8b187a8ee361aa309c1714c" }
 khronos-egl = { git = "https://github.com/zed-industries/khronos-egl", rev = "42214b36347b108fd9630ca6254b96dde59e04fe" }
 # Without its correction, a long reply of a directory loses messages.
 ldap3 = { path = "vendor/ldap3" }

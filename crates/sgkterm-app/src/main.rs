@@ -48,8 +48,8 @@ use std::{env, fs, os::unix::process::CommandExt, process::Command};
 
 use dialog_view::{DialogEvent, DialogView};
 use gpui::{
-    App, Bounds, Focusable, TitlebarOptions, WindowBounds, WindowOptions, point, prelude::*, px,
-    size,
+    App, Bounds, Focusable, TaskExt, TitlebarOptions, WindowBounds, WindowOptions, point,
+    prelude::*, px, size,
 };
 use main_window::MainWindow;
 pub use preferences::Preferences;
@@ -111,7 +111,7 @@ fn already_open() {
             }),
             ..WindowOptions::default()
         };
-        cx.open_window(options, |window, cx| {
+        cx.open_window(options, move |window, cx| {
             let dialog = Dialog::already_open(language, preferences::EDITION);
             let view = cx.new(|cx| DialogView::new(dialog, cx));
             cx.subscribe(&view, |_, _: &DialogEvent, cx| cx.quit())
@@ -119,7 +119,7 @@ fn already_open() {
             window.focus(&view.read(cx).focus_handle(cx), cx);
             view
         })
-        .expect("cannot open the window");
+        .detach_and_log_err(cx);
         cx.activate(true);
     });
 }
@@ -243,7 +243,7 @@ fn main() {
             app_id: Some(preferences::EDITION.identifier().into()),
             ..WindowOptions::default()
         };
-        cx.open_window(options, |window, cx| {
+        cx.open_window(options, move |window, cx| {
             cx.new(|cx| {
                 placement::remember(window, cx);
                 let mut main = MainWindow::new(window, cx);
@@ -253,7 +253,7 @@ fn main() {
                 main
             })
         })
-        .expect("cannot open the main window");
+        .detach_and_log_err(cx);
         cx.activate(true);
     });
 }

@@ -149,7 +149,7 @@
       "groupName": "Rust toolchain"
     },
     {
-      "description": "GPUI follows the stable tags of the Zed repository; both crates move together",
+      "description": "GPUI is published on crates.io, apart from Zed; both crates move together",
       "matchDepNames": [
         "gpui",
         "gpui_platform"
