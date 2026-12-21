@@ -124,6 +124,17 @@
       "groupName": "Embedded Kerberos sources"
     },
     {
+      "description": "What is shipped inside the application is a fix for its users, which release-please counts: chore commits are left out of the notes and start no release",
+      "matchDepNames": [
+        "krb5/krb5",
+        "openssl/openssl",
+        "sparkle-project/Sparkle",
+        "gpui",
+        "gpui_platform"
+      ],
+      "semanticCommitType": "fix"
+    },
+    {
       "description": "The update engine apart: it is signed into the application and tried by itself",
       "matchDepNames": [
         "sparkle-project/Sparkle"
