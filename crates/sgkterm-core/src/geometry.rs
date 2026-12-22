@@ -53,6 +53,21 @@ impl CellGrid {
         }
     }
 
+    /// Lines a selection dragged to `y`, above or below the cells, scrolls at
+    /// each tick: positive into the history, more the further out, 0 inside.
+    pub fn drag_scroll(&self, y: f32) -> i32 {
+        const FASTEST: f32 = 4.0;
+        let height = f32::from(self.rows) * self.cell_height;
+        let further = |out: f32| 1 + (out / self.cell_height).min(FASTEST) as i32;
+        if y < 0.0 {
+            further(-y)
+        } else if y >= height {
+            -further(y - height)
+        } else {
+            0
+        }
+    }
+
     /// The cell under a position; a position outside gives the nearest cell.
     pub fn cell_at(&self, x: f32, y: f32) -> CellPoint {
         let width = f32::from(self.columns) * self.cell_width;
