@@ -43,6 +43,8 @@ pub struct Frame {
     font_size: f32,
     line_height: f32,
     images: HashMap<u32, Arc<RenderImage>>,
+    /// The thumb of the history and how it is drawn.
+    thumb: Option<(Bounds<Pixels>, gpui::Hsla)>,
 }
 
 struct Painter<'a> {
@@ -146,11 +148,22 @@ impl Element for TerminalElement {
             f32::from(cell_width),
             line_height,
         );
-        let (screen, composing, images, dropped) = self.view.update(cx, |view, cx| {
+        let (screen, composing, images, dropped, thumb) = self.view.update(cx, |view, cx| {
             view.place(Placement { bounds, grid }, cx);
             let screen = view.terminal.screen();
             let (images, dropped) = view.images_for(&screen);
-            (screen, view.composing.clone(), images, dropped)
+            let sought = view.bar_is_sought();
+            let thumb = view.scrollbar(f32::from(bounds.size.height)).map(|bar| {
+                let (width, shade) = if sought { (10.0, 0.55) } else { (6.0, 0.25) };
+                let area = Bounds::new(
+                    point(bounds.right() - px(width), bounds.origin.y + px(bar.top)),
+                    size(px(width), px(bar.height)),
+                );
+                let mut colour = appearance::colour(view.terminal.foreground());
+                colour.a = shade;
+                (area, colour)
+            });
+            (screen, view.composing.clone(), images, dropped, thumb)
         });
         for image in dropped {
             // An image the display no longer has is nothing to draw.
@@ -164,6 +177,7 @@ impl Element for TerminalElement {
             font_size,
             line_height,
             images,
+            thumb,
         }
     }
 
@@ -185,6 +199,16 @@ impl Element for TerminalElement {
                 if phase == DispatchPhase::Bubble && event.pressed_button == Some(MouseButton::Left)
                 {
                     view.update(cx, |view, cx| view.drag_selection(event.position, cx));
+                }
+            });
+        }
+        // So is the thumb of the history followed.
+        if self.view.read(cx).holds_bar() {
+            let view = self.view.clone();
+            window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
+                if phase == DispatchPhase::Bubble && event.pressed_button == Some(MouseButton::Left)
+                {
+                    view.update(cx, |view, cx| view.drag_bar(event.position, cx));
                 }
             });
         }
@@ -256,6 +280,10 @@ impl Element for TerminalElement {
                 let text = SharedString::from(run.text.clone());
                 painter.write(at, text, style, !run.single, window, cx);
             }
+        }
+
+        if let Some((area, colour)) = frame.thumb {
+            window.paint_quad(fill(area, colour).corner_radii(px(3.0)));
         }
 
         let Some(cursor) = frame.screen.cursor else {

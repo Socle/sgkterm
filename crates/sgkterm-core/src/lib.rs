@@ -50,6 +50,7 @@ pub mod patterns;
 pub mod placement;
 pub mod recent;
 pub mod recording;
+pub mod scrollbar;
 pub mod search;
 pub mod session;
 pub mod settings;

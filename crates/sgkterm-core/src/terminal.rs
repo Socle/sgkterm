@@ -517,6 +517,14 @@ impl Terminal {
         self.term.scroll_display(Scroll::Delta(lines));
     }
 
+    /// Puts the view `lines` above the live screen, as far as the history goes.
+    pub fn scroll_back_to(&mut self, lines: usize) {
+        let lines = lines.min(self.history());
+        let delta = i64::try_from(lines).unwrap_or(i64::MAX)
+            - i64::try_from(self.scrolled_back()).unwrap_or(i64::MAX);
+        self.scroll(i32::try_from(delta).unwrap_or_default());
+    }
+
     /// Returns to the live screen.
     pub fn scroll_to_bottom(&mut self) {
         self.term.scroll_display(Scroll::Bottom);
@@ -628,6 +636,16 @@ impl Terminal {
     /// The colour behind the cells, as [`screen`](Self::screen) gives it.
     pub fn background(&self) -> Rgb {
         self.colour_at(NamedColor::Background as usize)
+    }
+
+    /// Lines of history there are, above the live screen.
+    pub fn history(&self) -> usize {
+        self.term.grid().history_size()
+    }
+
+    /// The colour of the text without one of its own.
+    pub fn foreground(&self) -> Rgb {
+        self.colour_at(NamedColor::Foreground as usize)
     }
 
     /// Lines of history between the view and the live screen.

@@ -4,6 +4,8 @@
 
 //! A terminal on screen, with its session.
 
+mod scrollbar;
+
 use std::{
     fs::File,
     ops::Range,
@@ -166,6 +168,10 @@ pub struct TerminalView {
     /// The search under way.
     find: Option<Entity<FindView>>,
     /// Where the pointer was last seen over the terminal.
+    /// How far down the thumb of the history the pointer holds it.
+    bar_grip: Option<f32>,
+    /// Whether the bar was last drawn stronger.
+    bar_lit: bool,
     pointer: Option<Point<Pixels>>,
     /// Whether the user typed or pasted anything in this terminal.
     typed: bool,
@@ -312,6 +318,8 @@ impl TerminalView {
             composing: String::new(),
             menu: None,
             find: None,
+            bar_grip: None,
+            bar_lit: false,
             pointer: None,
             typed: false,
             placement: None,
@@ -1658,6 +1666,9 @@ impl TerminalView {
                 return;
             }
         }
+        if event.button == MouseButton::Left && self.seize_bar(event.position, cx) {
+            return;
+        }
         let Some(point) = self.cell_at(event.position) else {
             return;
         };
@@ -1731,6 +1742,18 @@ impl TerminalView {
     fn mouse_move(&mut self, event: &MouseMoveEvent, _: &mut Window, cx: &mut Context<Self>) {
         self.pointer = Some(event.position);
         self.look_for_link(event.modifiers, cx);
+        // The button may have been released outside the window.
+        if event.pressed_button.is_none() && self.bar_grip.take().is_some() {
+            cx.notify();
+        }
+        if self.holds_bar() {
+            return self.drag_bar(event.position, cx);
+        }
+        // Drawn stronger under the pointer.
+        if self.bar_is_sought() != self.bar_lit {
+            self.bar_lit = !self.bar_lit;
+            cx.notify();
+        }
         let Some(point) = self.cell_at(event.position) else {
             return;
         };
@@ -1801,6 +1824,10 @@ impl TerminalView {
     }
 
     fn mouse_up(&mut self, event: &MouseUpEvent, _: &mut Window, cx: &mut Context<Self>) {
+        if event.button == MouseButton::Left && self.bar_grip.take().is_some() {
+            cx.notify();
+            return;
+        }
         let held = self.pressed.take();
         if held == Some(Button::Left)
             && !self.program_has_mouse(event.modifiers.shift)
