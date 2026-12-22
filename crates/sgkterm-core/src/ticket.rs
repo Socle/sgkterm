@@ -60,6 +60,8 @@ pub struct Held {
     pub cache: String,
     /// Who it is for.
     pub principal: String,
+    /// Since when it is accepted.
+    pub starts: SystemTime,
     /// When it stops being accepted.
     pub ends: SystemTime,
     /// Until when it can be renewed.
@@ -90,6 +92,7 @@ impl TicketStatus {
         let held = Held {
             cache: cache.name.clone(),
             principal: cache.principal.clone(),
+            starts: ticket.starts,
             ends: ticket.ends,
             renewable_until: ticket.renewable_until,
         };
@@ -108,6 +111,8 @@ pub enum Due {
     Renew {
         /// The cache.
         cache: String,
+        /// Well ahead of its end: a failure is tried again, and not said.
+        early: bool,
     },
     /// Obtain a new ticket with the password the vault keeps.
     Obtain {
@@ -152,21 +157,27 @@ impl Keeper {
             TicketStatus::Valid(held) => {
                 self.announced = false;
                 self.asked_to_unlock = false;
-                let near = held
+                let left = held.ends.duration_since(now).unwrap_or_default();
+                let near = left <= AHEAD;
+                // Renewed at half of its life, a ticket has the most to live
+                // when the computer goes to sleep.
+                let halfway = held
                     .ends
-                    .duration_since(now)
-                    .is_ok_and(|left| left <= AHEAD);
-                if !near {
-                    return None;
-                }
-                if held.renewable_until.is_some_and(|until| until > held.ends) {
+                    .duration_since(held.starts)
+                    .is_ok_and(|life| left <= life / 2);
+                let renewable = held.renewable_until.is_some_and(|until| until > held.ends);
+                if renewable && (near || halfway) {
                     if paused {
                         return None;
                     }
                     self.attempted = Some(now);
                     return Some(Due::Renew {
                         cache: held.cache.clone(),
+                        early: !near,
                     });
+                }
+                if !near {
+                    return None;
                 }
                 true
             }

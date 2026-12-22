@@ -102,6 +102,7 @@ fn a_cache_says_who_it_is_for_and_until_when() {
             name: cache.name(),
             principal: format!("alice@{REALM}"),
             ticket: Some(Ticket {
+                starts: at(1_000),
                 ends: at(5_000),
                 renewable_until: Some(at(7_000)),
             }),
@@ -122,6 +123,7 @@ fn the_ticket_lasting_longest_counts() {
     assert_eq!(
         cache.read().first().unwrap().ticket,
         Some(Ticket {
+            starts: at(1_000),
             ends: at(6_000),
             renewable_until: None,
         })
@@ -138,6 +140,7 @@ fn times_beyond_2038_stay_in_the_future() {
 #[test]
 fn a_ticket_is_valid_until_its_end() {
     let ticket = Ticket {
+        starts: at(1_000),
         ends: at(5_000),
         renewable_until: None,
     };

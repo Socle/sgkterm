@@ -1207,6 +1207,7 @@ fn the_ticket_dialog_starts_from_what_is_known() {
     let held = Held {
         cache: "FILE:/tmp/ticket".to_owned(),
         principal: "alice@SGKTERM.TEST".to_owned(),
+        starts: SystemTime::UNIX_EPOCH,
         ends: SystemTime::UNIX_EPOCH + Duration::from_secs(3600),
         renewable_until: Some(SystemTime::UNIX_EPOCH + Duration::from_secs(7200)),
     };

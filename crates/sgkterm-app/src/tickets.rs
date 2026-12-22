@@ -172,12 +172,14 @@ fn seen(caches: &[TicketCache], cx: &mut App) {
         Some(Due::Expired) => told(Text::TicketEnded, cx),
         Some(Due::Unlock) if state == VaultState::Locked => told(Text::TicketNeedsVault, cx),
         Some(Due::Unlock) => {}
-        Some(Due::Renew { cache }) => attempt(move || kerberos::renew(&cache), cx),
+        Some(Due::Renew { cache, early }) => {
+            attempt(move || kerberos::renew(&cache), early, cx);
+        }
         Some(Due::Obtain { principal }) => {
             if let Some(password) = kept {
                 let cache = cx.global::<Tickets>().preferences.cache.clone();
                 let request = request(principal, password, None, cache, cx);
-                attempt(move || kerberos::obtain(&request), cx);
+                attempt(move || kerberos::obtain(&request), false, cx);
             }
         }
     }
@@ -190,12 +192,18 @@ fn seen(caches: &[TicketCache], cx: &mut App) {
     servers::look(cx);
 }
 
-/// Runs an attempt nobody watches, and says when it fails.
-fn attempt(act: impl FnOnce() -> Result<TicketCache, LoginError> + Send + 'static, cx: &mut App) {
+/// Runs an attempt nobody watches, and says when it fails, unless it was made
+/// `early`: the ticket still holds, and the network may just not be back.
+fn attempt(
+    act: impl FnOnce() -> Result<TicketCache, LoginError> + Send + 'static,
+    early: bool,
+    cx: &mut App,
+) {
     cx.spawn(async move |cx| {
         let result = cx.background_executor().spawn(async move { act() }).await;
         cx.update(|cx| match result {
             Ok(cache) => obtained(&cache, cx),
+            Err(_) if early => {}
             Err(error) => {
                 let message = cx.global::<Preferences>().language.login_error(&error);
                 let tickets = cx.global_mut::<Tickets>();

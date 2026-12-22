@@ -130,6 +130,8 @@ fn designate(name: Option<&CStr>) -> Result<(), Error> {
 /// The ticket giving access to a realm.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Ticket {
+    /// Since when it is accepted: its last renewal, if it had one.
+    pub starts: SystemTime,
     /// When it stops being accepted.
     pub ends: SystemTime,
     /// Until when it can be renewed without proving who the user is again.
@@ -434,6 +436,13 @@ impl Handle<'_> {
                 continue;
             }
             let ticket = Ticket {
+                // A ticket that does not say starts when the user proved who
+                // they are.
+                starts: time(if times.starttime == 0 {
+                    times.authtime
+                } else {
+                    times.starttime
+                }),
                 ends: time(times.endtime),
                 renewable_until: Some(times.renew_till).filter(|&until| until != 0).map(time),
             };

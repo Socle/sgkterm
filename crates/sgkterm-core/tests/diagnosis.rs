@@ -236,6 +236,7 @@ fn the_ticket_held_comes_first_and_is_hidden_in_the_report() {
     let held = Held {
         cache: "FILE:/tmp/nothing".to_owned(),
         principal: "carol/admin@LAB".to_owned(),
+        starts: std::time::SystemTime::UNIX_EPOCH,
         ends: now + Duration::from_secs(3_600),
         renewable_until: None,
     };

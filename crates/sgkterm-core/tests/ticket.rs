@@ -29,6 +29,7 @@ fn cache(name: &str, ends: Option<SystemTime>, renewable: Option<SystemTime>) ->
         name: name.to_owned(),
         principal: "alice@SGKTERM.TEST".to_owned(),
         ticket: ends.map(|ends| Ticket {
+            starts: ends - 10 * HOUR,
             ends,
             renewable_until: renewable,
         }),
@@ -39,6 +40,7 @@ fn held(ends: SystemTime, renewable_until: Option<SystemTime>) -> Held {
     Held {
         cache: "FILE:/tmp/ticket".to_owned(),
         principal: "alice@SGKTERM.TEST".to_owned(),
+        starts: ends - 10 * HOUR,
         ends,
         renewable_until,
     }
@@ -111,9 +113,10 @@ fn a_ticket_near_its_end_is_renewed() {
         keeper.tick(&status, &managed(), VaultState::Absent, false, at)
     };
     // Plenty of time left.
-    assert_eq!(tick(&mut keeper, now() + 2 * HOUR, renewable, now()), None);
+    assert_eq!(tick(&mut keeper, now() + 6 * HOUR, renewable, now()), None);
     let renew = Some(Due::Renew {
         cache: "FILE:/tmp/ticket".to_owned(),
+        early: false,
     });
     let ends = now() + 30 * MINUTE;
     assert_eq!(tick(&mut keeper, ends, renewable, now()), renew);
@@ -127,6 +130,26 @@ fn a_ticket_near_its_end_is_renewed() {
     let mut keeper = Keeper::default();
     assert_eq!(tick(&mut keeper, ends, Some(ends), now()), None);
     assert_eq!(tick(&mut keeper, ends, None, now()), None);
+}
+
+#[test]
+fn a_ticket_past_half_of_its_life_is_renewed_ahead_of_its_end() {
+    let renew = Some(Due::Renew {
+        cache: "FILE:/tmp/ticket".to_owned(),
+        early: true,
+    });
+    // A ticket of ten hours, looked at with `left` still to go.
+    let tick = |left: Duration, until: Option<SystemTime>| {
+        let status = TicketStatus::Valid(held(now() + left, until));
+        Keeper::default().tick(&status, &managed(), VaultState::Absent, false, now())
+    };
+    let renewable = Some(now() + 24 * HOUR);
+    assert_eq!(tick(5 * HOUR + MINUTE, renewable), None);
+    assert_eq!(tick(5 * HOUR, renewable), renew);
+    // Long after half, as when the computer wakes.
+    assert_eq!(tick(2 * HOUR, renewable), renew);
+    // One that cannot be renewed is left alone until its end is near.
+    assert_eq!(tick(2 * HOUR, None), None);
 }
 
 #[test]
