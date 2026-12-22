@@ -231,4 +231,20 @@ fn a_terminal_finds_the_output_of_a_command_of_zsh() {
         }
         assert_eq!(terminal.last_output().as_deref(), Some(wanted));
     }
+    // One command at a time, the one after an unended output too.
+    session.write(b"true\r".to_vec());
+    let end = Instant::now() + Duration::from_secs(10);
+    while terminal.last_output().is_some() && Instant::now() < end {
+        match session.events().try_recv() {
+            Ok(SessionEvent::Output(bytes)) => drop(terminal.advance(&bytes)),
+            _ => std::thread::sleep(Duration::from_millis(20)),
+        }
+    }
+    for command in ["true", "printf three", "printf 'one\\ntwo\\n'"] {
+        assert!(terminal.jump_to_command(true));
+        let screen = terminal.screen();
+        let (row, _) = screen.chosen.expect("a command pointed out");
+        let pointed = screen.rows[row].text();
+        assert!(pointed.ends_with(command), "{pointed:?} is not {command}");
+    }
 }

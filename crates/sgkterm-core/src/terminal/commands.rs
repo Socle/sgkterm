@@ -49,9 +49,17 @@ impl Terminal {
         if line < self.term.topmost_line() {
             return;
         }
+        if mark == Mark::Started {
+            self.chosen = None;
+        }
         let character = match mark {
             Mark::Started => {
-                while line > self.term.topmost_line() && self.wraps(line - 1) {
+                // A line filled with blanks after an output without a last
+                // line break runs on to the next: the end marked there stops.
+                while line > self.term.topmost_line()
+                    && self.wraps(line - 1)
+                    && !self.bears(line - 1, ENDED)
+                {
                     line -= 1;
                 }
                 STARTED
@@ -70,36 +78,81 @@ impl Terminal {
             .is_some_and(|marks| marks.contains(&mark))
     }
 
-    /// Puts at the top of the view the command before what it shows, or after
-    /// it when not `older`; past the last one, the live screen is shown. Says
-    /// whether the view moved.
+    /// The lines of the commands from `bottom` up, the newest first.
+    fn commands_above(&self, bottom: Line) -> impl Iterator<Item = Line> {
+        (self.term.topmost_line().0..=bottom.0)
+            .rev()
+            .map(Line)
+            .filter(|&line| self.bears(line, STARTED))
+    }
+
+    /// The line of the command pointed out. It is counted from the newest: a
+    /// resize and a full history do not change that number.
+    fn chosen_line(&self) -> Option<Line> {
+        self.commands_above(self.term.bottommost_line())
+            .nth(self.chosen?)
+    }
+
+    /// The rows of the view holding the command pointed out: the first, and
+    /// how many.
+    pub(super) fn chosen_rows(&self) -> Option<(usize, usize)> {
+        let first = self.chosen_line()?;
+        let mut last = first;
+        while last < self.term.bottommost_line() && self.wraps(last) {
+            last += 1;
+        }
+        let shown = i32::try_from(self.term.grid().display_offset()).ok()?;
+        let rows = i32::from(self.size.rows);
+        let (top, bottom) = ((first.0 + shown).max(0), (last.0 + shown).min(rows - 1));
+        (top <= bottom).then(|| (top as usize, (bottom - top + 1) as usize))
+    }
+
+    /// Points out the command before the one pointed out, or after it when not
+    /// `older`, and brings it to the top of the view as far as the history
+    /// allows; past the newest, the live screen is shown. Says whether
+    /// anything changed.
     pub fn jump_to_command(&mut self, older: bool) -> bool {
-        let shown = self.term.grid().display_offset();
-        let top = Line(-i32::try_from(shown).unwrap_or(i32::MAX));
         if !self.marked {
             return false;
         }
-        let marked = |line: &Line| self.bears(*line, STARTED);
-        let found = if older {
-            (self.term.topmost_line().0..top.0)
-                .rev()
-                .map(Line)
-                .find(marked)
-        } else {
-            (top.0 + 1..=self.term.bottommost_line().0)
-                .map(Line)
-                .find(marked)
+        let shown = self.term.grid().display_offset();
+        let bottom = self.term.bottommost_line();
+        // The line at the top of a view the user moved into the history.
+        let top = Line(-i32::try_from(shown).unwrap_or(i32::MAX));
+        let chosen = match (self.chosen, older) {
+            (Some(rank), true) if self.commands_above(bottom).nth(rank + 1).is_some() => {
+                Some(rank + 1)
+            }
+            (Some(_), true) => return false,
+            (Some(rank), false) => rank.checked_sub(1),
+            // From the live screen, the newest; from further back, what is
+            // beside the view.
+            (None, true) => {
+                let found = self.commands_above(bottom);
+                let rank = found
+                    .enumerate()
+                    .find(|&(_, line)| shown == 0 || line < top)
+                    .map(|(rank, _)| rank);
+                match rank {
+                    Some(rank) => Some(rank),
+                    None => return false,
+                }
+            }
+            (None, false) if shown == 0 => return false,
+            (None, false) => self
+                .commands_above(bottom)
+                .take_while(|&line| line > top)
+                .count()
+                .checked_sub(1),
         };
-        // A command still on the live screen cannot be brought to the top.
-        let target = match found {
-            Some(line) => usize::try_from(-line.0).unwrap_or_default(),
-            None if older => return false,
-            None => 0,
-        };
+        self.chosen = chosen;
+        let target = self
+            .chosen_line()
+            .map_or(0, |line| usize::try_from(-line.0).unwrap_or_default());
         let delta =
             i32::try_from(target).unwrap_or(i32::MAX) - i32::try_from(shown).unwrap_or(i32::MAX);
         self.term.scroll_display(Scroll::Delta(delta));
-        self.term.grid().display_offset() != shown
+        true
     }
 
     /// The first and last lines of what the last command wrote, when it wrote.

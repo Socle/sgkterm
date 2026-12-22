@@ -286,6 +286,21 @@ impl Element for TerminalElement {
             window.paint_quad(fill(area, colour).corner_radii(px(3.0)));
         }
 
+        // Over the text, faint: the command the user went to.
+        if let Some((row, rows)) = frame.screen.chosen {
+            let top = bounds.origin.y + px(frame.line_height * row as f32);
+            let height = px(frame.line_height * rows as f32);
+            let mut colour = appearance::colour(self.view.read(cx).terminal.foreground());
+            let band = Bounds::new(point(bounds.origin.x, top), size(bounds.size.width, height));
+            colour.a = 0.12;
+            window.paint_quad(fill(band, colour));
+            colour.a = 0.8;
+            window.paint_quad(fill(
+                Bounds::new(band.origin - point(px(4.0), px(0.0)), size(px(3.0), height)),
+                colour,
+            ));
+        }
+
         let Some(cursor) = frame.screen.cursor else {
             return;
         };

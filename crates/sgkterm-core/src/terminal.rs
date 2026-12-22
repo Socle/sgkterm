@@ -252,6 +252,8 @@ pub struct Screen {
     pub background: Rgb,
     /// Lines of history between the view and the live screen.
     pub scrolled_back: usize,
+    /// The rows of the command the user went to: the first, and how many.
+    pub chosen: Option<(usize, usize)>,
 }
 
 #[derive(Clone, Default)]
@@ -286,6 +288,8 @@ pub struct Terminal {
     marks: Marks,
     /// Whether a mark was ever left on a line: without, none is looked for.
     marked: bool,
+    /// The command the user went to, counted from the newest.
+    chosen: Option<usize>,
     /// The words coloured in the output.
     patterns: Vec<Pattern>,
     /// Cuts the pictures out of the output.
@@ -324,6 +328,7 @@ impl Terminal {
             whereabouts: Whereabouts::default(),
             marks: Marks::default(),
             marked: false,
+            chosen: None,
             patterns: Vec::new(),
             splitter: Splitter::default(),
             pictures: Pictures::default(),
@@ -514,6 +519,7 @@ impl Terminal {
 
     /// Moves the view up into the history, or down when `lines` is negative.
     pub fn scroll(&mut self, lines: i32) {
+        self.chosen = None;
         self.term.scroll_display(Scroll::Delta(lines));
     }
 
@@ -527,6 +533,7 @@ impl Terminal {
 
     /// Returns to the live screen.
     pub fn scroll_to_bottom(&mut self) {
+        self.chosen = None;
         self.term.scroll_display(Scroll::Bottom);
     }
 
@@ -710,6 +717,7 @@ impl Terminal {
             cursor,
             background,
             scrolled_back: offset,
+            chosen: self.chosen_rows(),
         }
     }
 

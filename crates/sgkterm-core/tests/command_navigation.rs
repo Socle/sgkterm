@@ -119,3 +119,64 @@ fn a_command_gone_from_a_full_history_is_not_gone_to() {
     assert_eq!(top(&terminal), "$ new");
     assert!(!terminal.jump_to_command(true));
 }
+
+/// The text of the command pointed out, if any.
+fn pointed(terminal: &Terminal) -> Option<String> {
+    let screen = terminal.screen();
+    screen.chosen.map(|(row, _)| screen.rows[row].text())
+}
+
+#[test]
+fn commands_in_view_are_gone_through_one_by_one() {
+    let mut terminal = terminal(12);
+    run(&mut terminal, "long", &"x\r\n".repeat(30));
+    for command in ["one", "two", "three"] {
+        run(&mut terminal, command, "out\r\n");
+    }
+    terminal.advance(b"$ ");
+    for command in ["$ three", "$ two", "$ one", "$ long"] {
+        assert!(terminal.jump_to_command(true));
+        assert_eq!(pointed(&terminal).as_deref(), Some(command));
+    }
+    assert!(!terminal.jump_to_command(true));
+    for command in ["$ one", "$ two", "$ three"] {
+        assert!(terminal.jump_to_command(false));
+        assert_eq!(pointed(&terminal).as_deref(), Some(command));
+    }
+    // Past the newest, the live screen and nothing pointed out.
+    assert!(terminal.jump_to_command(false));
+    assert_eq!(pointed(&terminal), None);
+    assert!(!terminal.jump_to_command(false));
+}
+
+#[test]
+fn typing_or_scrolling_forgets_the_command_pointed_out() {
+    let mut terminal = terminal(12);
+    for command in ["one", "two"] {
+        run(&mut terminal, command, "out\r\n");
+    }
+    terminal.advance(b"$ ");
+    assert!(terminal.jump_to_command(true));
+    assert!(terminal.jump_to_command(true));
+    terminal.scroll_to_bottom();
+    assert_eq!(pointed(&terminal), None);
+    assert!(terminal.jump_to_command(true));
+    assert_eq!(pointed(&terminal).as_deref(), Some("$ two"));
+    // So does a command being run.
+    terminal.advance(b"three\r\n\x1b]133;C\x07");
+    assert_eq!(pointed(&terminal), None);
+}
+
+/// What zsh writes after an output without a last line break: its mark, then
+/// blanks up to the next row, where the prompt is drawn.
+#[test]
+fn a_command_after_an_unended_output_is_its_own_line() {
+    let mut terminal = terminal(12);
+    terminal.advance(b"$ one\r\n\x1b]133;C\x07three\x1b]133;D;0\x07%");
+    terminal.advance(" ".repeat(39 - "three".len()).as_bytes());
+    terminal.advance(b" \r \r");
+    run(&mut terminal, "two", "b\r\n");
+    terminal.advance(b"$ ");
+    assert!(terminal.jump_to_command(true));
+    assert_eq!(pointed(&terminal).as_deref(), Some("$ two"));
+}

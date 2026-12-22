@@ -236,7 +236,8 @@ right to notify: if you miss the question, allow it in *System Settings* →
 *Notifications* → *SGKterm*.
 
 In local bash and zsh terminals, and on servers once their delay is set, you can
-also go from one command to the one before or after in the history, and copy
+also go from one command to the one before or after, the one reached being
+highlighted, and copy
 what the last command wrote, from the shortcuts above or the *Edit* menu.
 SGKterm prepares the shell by itself, without showing anything and without
 changing a file. The bash that comes with macOS is too old for this: use zsh.
