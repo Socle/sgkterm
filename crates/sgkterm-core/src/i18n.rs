@@ -926,11 +926,11 @@ texts! {
     CategoryAdvanced => ("Advanced", "Avancé", "Avanzado"),
     /// The size of the text of the terminals, a setting.
     TextSizeSetting => ("Text size of the terminals", "Taille du texte des terminaux", "Tamaño del texto de los terminales"),
-    /// Whether SGKterm types the line that makes shells signal their commands.
+    /// Whether SGKterm makes shells signal their commands.
     ShellMarksToggle => (
-        "Type, in bash and zsh, the hidden line that signals commands",
-        "Taper, dans bash et zsh, la ligne cachée qui signale les commandes",
-        "Escribir, en bash y zsh, la línea oculta que señala los comandos"
+        "Have bash and zsh signal their commands",
+        "Faire signaler leurs commandes par bash et zsh",
+        "Hacer que bash y zsh señalen sus comandos"
     ),
     /// The line of the menu that opens it.
     SettingsMenu => ("Settings…", "Réglages…", "Ajustes…"),
