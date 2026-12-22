@@ -27,6 +27,7 @@ fn chosen() -> Settings {
         ticket_delegation: TicketDelegation::TrustedServers,
         kerberos_ca_file: Some("/etc/test/ca.pem".into()),
         notify_after: Some(10),
+        notify_after_ssh: Some(20),
         shell_marks: false,
         lock_after: Some(30),
         highlight: vec![word("error", Colour::Red), word("ok", Colour::Green)],
@@ -60,9 +61,10 @@ fn the_window_shows_the_settings_and_gives_them_back() {
 fn an_empty_wait_tells_of_nothing_and_words_are_refused() {
     let mut dialog = Dialog::settings_page(Language::French, Category::Terminal, &chosen());
     write(&mut dialog, 1, " ");
-    let read = dialog.settings_form(&chosen()).expect("an empty wait");
-    assert_eq!(read.notify_after, None);
-    for (rank, text) in [(0, "many"), (1, "0"), (1, "soon")] {
+    write(&mut dialog, 2, " ");
+    let read = dialog.settings_form(&chosen()).expect("empty waits");
+    assert_eq!((read.notify_after, read.notify_after_ssh), (None, None));
+    for (rank, text) in [(0, "many"), (1, "0"), (1, "soon"), (2, "0"), (2, "soon")] {
         let mut dialog = Dialog::settings_page(Language::French, Category::Terminal, &chosen());
         write(&mut dialog, rank, text);
         assert_eq!(dialog.settings_form(&chosen()), None, "{text}");
@@ -141,7 +143,7 @@ fn a_page_offers_to_save_only_what_was_changed() {
     let save = page.buttons[0].clone();
     assert!(!page.unwritten());
     assert!(!page.offers(&save));
-    write(&mut page, 1, "30");
+    write(&mut page, 1, "45");
     assert!(page.unwritten());
     assert!(page.offers(&save));
     // Saved, there is nothing left to save.
@@ -149,6 +151,6 @@ fn a_page_offers_to_save_only_what_was_changed() {
     assert!(!page.offers(&save));
     // Put back by hand, it is unchanged again.
     write(&mut page, 1, "40");
-    write(&mut page, 1, "30");
+    write(&mut page, 1, "45");
     assert!(!page.offers(&save));
 }

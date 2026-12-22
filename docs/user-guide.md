@@ -217,26 +217,26 @@ The window writes the file `settings.toml`, which you may also edit by hand:
 ```toml
 language = "en"        # "en", "fr" or "es"
 history_lines = 3000   # lines kept in each terminal
-notify_after = 30      # tell me when a command over 30 s ends
+notify_after = 30      # tell me when a local command over 30 s ends; 0 never
+# notify_after_ssh = 30  # the same on servers, off by default
 
 [[highlight]]          # colour a word in the output
 text = "ERROR"
 colour = "red"
 ```
 
-The system notification comes only when SGKterm is behind another application;
-in front, the tab says it. macOS asks for the right to notify when you set the
-delay: if you miss the question, allow it in *System Settings* →
+SGKterm tells you when a command of a local terminal longer than 30 seconds
+ends. For servers, write a number of seconds in *Settings…* → *Terminal* →
+*SSH*: it is off until you do. The system notification comes only when SGKterm
+is behind another application; in front, the tab says it. macOS asks for the
+right to notify: if you miss the question, allow it in *System Settings* →
 *Notifications* → *SGKterm*.
 
-To be told when a long command ends, write a number of seconds in the settings.
-SGKterm then prepares each new bash or zsh terminal by itself, without showing
-anything and without changing a file. The bash that comes with macOS is too old
-for this: use zsh.
-
-The same setting lets you go from one command to the one before or after in the
-history, and copy what the last command wrote, from the shortcuts above or the
-*Edit* menu.
+In local bash and zsh terminals, and on servers once their delay is set, you can
+also go from one command to the one before or after in the history, and copy
+what the last command wrote, from the shortcuts above or the *Edit* menu.
+SGKterm prepares the shell by itself, without showing anything and without
+changing a file. The bash that comes with macOS is too old for this: use zsh.
 
 While a command runs, its tab shows a turning sign and the name of the session
 (not with `tmux`). A tab you are not looking at shows `●` for new lines, `✓` or `✗` for a long

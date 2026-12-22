@@ -144,7 +144,7 @@ impl MainWindow {
         // The language of what is shown stays until the next start.
         let preferences = cx.global_mut::<Preferences>();
         // Turned on just now: the system asks its question while the user looks.
-        let notify = settings.notify_after.is_some() && preferences.settings.notify_after.is_none();
+        let notify = settings.notifies() && !preferences.settings.notifies();
         preferences.settings = settings.clone();
         preferences.problem = None;
         if notify {

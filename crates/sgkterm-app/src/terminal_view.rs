@@ -406,7 +406,10 @@ impl TerminalView {
     /// Opens the connection kept, if there is one.
     pub fn start(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(mut request) = self.pending.take() {
-            request.signal_commands = cx.global::<Preferences>().settings.signals_commands();
+            request.signal_commands = cx
+                .global::<Preferences>()
+                .settings
+                .signals_server_commands();
             self.started = Instant::now();
             let session = connect(*request, self.terminal.size());
             self.reading = Some(Self::read(&session, window, cx));
@@ -1036,7 +1039,9 @@ impl TerminalView {
     fn tell_of_commands(&mut self, cx: &mut Context<Self>) {
         let marks = self.terminal.take_marks();
         let preferences = cx.global::<Preferences>();
-        let (after, language) = (preferences.settings.notify_after, preferences.language);
+        let server = matches!(self.origin, Origin::Remote { .. });
+        let after = preferences.settings.notify_after(server);
+        let language = preferences.language;
         let ran = self.commands.running();
         // A command is followed to show it running, even when no end is told.
         let long = after.map_or(Duration::MAX, Duration::from_secs);

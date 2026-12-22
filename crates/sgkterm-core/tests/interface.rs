@@ -235,7 +235,7 @@ fn missing_settings_give_the_defaults() {
     assert_eq!(settings.language, None);
     assert!(!settings.option_as_meta);
     // Nothing tells of a command's end unless asked.
-    assert_eq!(settings.notify_after, None);
+    assert_eq!(settings.notify_after, Some(30));
 }
 
 #[test]
@@ -243,7 +243,7 @@ fn the_wait_before_telling_a_command_ended_is_in_seconds_and_never_nothing() {
     let after = |text: &str| Settings::parse(text).unwrap().notify_after;
     assert_eq!(after("notify_after = 30\n"), Some(30));
     // Zero would tell of every command.
-    assert_eq!(after("notify_after = 0\n"), Some(1));
+    assert_eq!(after("notify_after = 0\n"), None);
     assert_eq!(after("notify_after = 99999999\n"), Some(86_400));
     assert!(Settings::parse("notify_after = -3\n").is_err());
 }

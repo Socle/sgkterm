@@ -938,10 +938,14 @@ texts! {
     SettingsExplanation => ("Language: next start. History: new terminals.", "Langue : au prochain démarrage. Historique : nouveaux terminaux.", "Idioma: al reiniciar. Historial: terminales nuevos."),
     /// The lines kept above a terminal.
     HistoryField => ("History lines", "Lignes d’historique", "Líneas de historial"),
-    /// The wait before a command is told of.
-    NotifyField => ("Notify when a command ends after (seconds)", "Prévenir à la fin d’une commande de plus de (secondes)", "Avisar al terminar un comando de más de (segundos)"),
+    /// The wait before a command of a local terminal is told of.
+    NotifyField => ("Local: notify when a command ends after (seconds)", "Local : prévenir à la fin d’une commande de plus de (secondes)", "Local: avisar al terminar un comando de más de (segundos)"),
     /// What that field needs.
-    NotifyHint => ("Empty: never. Else a hidden line is typed in bash and zsh, servers too, and removed from bash history: check your rules allow it.", "Vide : jamais. Sinon, ligne non affichée dans bash et zsh, serveurs compris, retirée de l’historique bash : vos règles le permettent-elles ?", "Vacío: nunca. Si no, línea oculta en bash y zsh, servidores incluidos, borrada del historial de bash: ¿lo permiten sus normas?"),
+    NotifyHint => ("Empty: never notify.", "Vide : ne jamais prévenir.", "Vacío: no avisar nunca."),
+    /// The wait before a command of a server is told of.
+    NotifySshField => ("SSH: notify when a command ends after (seconds)", "SSH : prévenir à la fin d’une commande de plus de (secondes)", "SSH: avisar al terminar un comando de más de (segundos)"),
+    /// What that field needs, and what filling it in does.
+    NotifySshHint => ("Empty: nothing typed on servers. Else a hidden line is typed in their bash and zsh, removed from bash history: check your rules allow it.", "Vide : rien n’est tapé sur les serveurs. Sinon, ligne non affichée dans leurs bash et zsh, retirée de l’historique bash : vos règles le permettent-elles ?", "Vacío: nada se escribe en los servidores. Si no, línea oculta en su bash y zsh, borrada del historial de bash: ¿lo permiten sus normas?"),
     /// Said when the system does not let the application notify.
     NotificationsRefused => ("SGKterm is not allowed to notify. Allow it in System Settings, Notifications, SGKterm.", "SGKterm n’a pas le droit de notifier. Autorisez-le dans Réglages Système, Notifications, SGKterm.", "SGKterm no puede enviar notificaciones. Permítalo en Ajustes del Sistema, Notificaciones, SGKterm."),
     /// The time without activity after which the vault locks.

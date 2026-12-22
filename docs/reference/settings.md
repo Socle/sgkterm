@@ -34,8 +34,9 @@ option_as_meta = false   # macOS: Option sends Meta. Elsewhere Alt always does
 ticket_delegation = "never"  # or "trusted-servers"
 # ssh_agent = "~/.ssh/agent.sock"  # agent used before SSH_AUTH_SOCK; a path, ~/ path or "none"
 # kerberos_ca_file = "/path/ca.crt"  # authority of the realm, for one-time codes
-# notify_after = 30      # seconds: tell when a longer command ends, off by default
-# shell_marks = false    # with notify_after: type nothing, your shell already signals
+notify_after = 30        # seconds: tell when a longer local command ends; 0 never
+# notify_after_ssh = 30  # the same on servers; absent by default
+# shell_marks = false    # your shells already signal their commands: change nothing
 lock_after = 15          # minutes without activity before the vault locks; 0 never
 # font = "Menlo"       # family of the font of the terminals; JetBrains Mono NL by default
 # font_size = 14       # size of the text of the terminals only, in points: 8 to 40; 14 by default
@@ -52,9 +53,12 @@ agent is `SSH_AUTH_SOCK`, which an application opened from the Dock or the Finde
 takes from the system, not from your terminal: an agent of a password manager is
 not seen. The *SSH agent (socket)* field of the settings window writes it.
 
-`notify_after` needs a shell that marks its commands (`OSC 133`). When set,
-SGKterm types one line saying so in each new bash or zsh terminal, local or
-remote, changing no file and showing nothing of it.
+Telling when a command ends, going from one command to another and copying the
+last output need a shell that marks its commands (`OSC 133`). SGKterm makes
+local bash and zsh terminals do so, changing no file and showing nothing of it:
+it types one hidden line in bash, and nothing in zsh. On servers it does this
+only when `notify_after_ssh` is set, by typing that line, which bash then takes
+out of its history.
 
 `lock_after` is the time without activity in SGKterm after which the vault
 locks by itself (15 minutes by default, one day at most). `0`, or an empty field
