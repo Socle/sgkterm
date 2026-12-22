@@ -111,6 +111,9 @@ templates for FreeIPA and Active Directory (replace the example names).
 | Full screen | ⌃⌘F | F11 |
 | Close the window | — | Alt+F4 |
 
+- **Go through the history:** with the wheel, or with the bar on the right edge,
+  there as soon as lines have left the screen. Drag it, or click above or below
+  to go there.
 - **Type in several panes at once:** ⇧⌘I / Ctrl+Shift+I. Careful: passwords are
   repeated too.
 - **Save a layout:** *Workspaces* (⇧⌘O / Ctrl+Shift+Alt+O).

@@ -32,7 +32,9 @@ impl TerminalView {
     /// The bar under `position`, and how far down it that is.
     fn on_bar(&self, position: Point<Pixels>) -> Option<(Scrollbar, f32)> {
         let bounds = self.placement?.bounds;
-        if !bounds.contains(&position) || position.x < bounds.right() - px(REACH) {
+        // The margin beyond the cells counts: the edge is where one aims.
+        let beside = position.y >= bounds.top() && position.y <= bounds.bottom();
+        if !beside || position.x < bounds.right() - px(REACH) {
             return None;
         }
         let bar = self.scrollbar(f32::from(bounds.size.height))?;
