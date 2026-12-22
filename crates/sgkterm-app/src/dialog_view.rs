@@ -2226,7 +2226,7 @@ impl Render for DialogView {
                     Look::Plain
                 };
                 let label = SharedString::from(button.label.clone());
-                if button.disabled {
+                if !self.dialog.offers(button) {
                     // Shown, so that what it would do is known, but inert.
                     return ui::button(("button", rank), label, Look::Plain, false, theme)
                         .opacity(0.4);
