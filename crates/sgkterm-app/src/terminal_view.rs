@@ -208,6 +208,9 @@ pub struct TerminalView {
     settling: Option<Task<()>>,
     /// Scrolls while a selection is held beyond the screen.
     dragging: Option<Task<()>>,
+    /// Where the pointer of a selection was last: kept when it leaves the
+    /// terminal, which forgets the pointer itself.
+    dragged_to: Option<Point<Pixels>>,
     /// The pictures on the screen, ready for the display.
     images: std::collections::HashMap<u32, Arc<gpui::RenderImage>>,
 }
@@ -331,6 +334,7 @@ impl TerminalView {
             resizing: Resizing::default(),
             settling: None,
             dragging: None,
+            dragged_to: None,
             images: std::collections::HashMap::new(),
         }
     }
@@ -1745,7 +1749,7 @@ impl TerminalView {
     /// Follows the pointer of a selection, over the screen or beyond it, where
     /// the history scrolls for as long as it stays.
     pub(crate) fn drag_selection(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
-        self.pointer = Some(position);
+        self.dragged_to = Some(position);
         let Some(point) = self.cell_at(position) else {
             return;
         };
@@ -1766,7 +1770,7 @@ impl TerminalView {
 
     /// Lines the pointer of a selection asks to scroll by.
     fn drag_lines(&self) -> i32 {
-        let (Some(placement), Some(position)) = (self.placement, self.pointer) else {
+        let (Some(placement), Some(position)) = (self.placement, self.dragged_to) else {
             return 0;
         };
         let mut grid = placement.grid;
@@ -1777,7 +1781,7 @@ impl TerminalView {
     /// One tick of that scroll; false once there is nothing more to scroll for.
     fn scroll_dragged(&mut self, cx: &mut Context<Self>) -> bool {
         let lines = self.drag_lines();
-        let point = self.pointer.and_then(|position| self.cell_at(position));
+        let point = self.dragged_to.and_then(|position| self.cell_at(position));
         let (true, Some(point)) = (lines != 0 && self.is_selecting(), point) else {
             self.dragging = None;
             return false;
