@@ -91,6 +91,9 @@ pub enum FileAction {
     Fetch,
     /// Send files of this disk into the folder shown.
     Send,
+    /// Send a folder of this disk, where files and folders cannot be chosen
+    /// in one window.
+    SendFolder,
     /// Remember the chosen file or folder, to put a copy in a folder.
     Copy,
     /// Put a copy of what was remembered in the folder shown.
@@ -103,6 +106,25 @@ pub enum FileAction {
     Remove,
     /// Read the folder anew.
     Refresh,
+}
+
+/// The menu for a system whose window takes files or folders, never both: the
+/// sending of a folder has its own entry, after that of files.
+#[must_use]
+pub fn folders_apart(mut menu: Vec<FileEntry>, language: Language) -> Vec<FileEntry> {
+    if let Some(send) = menu
+        .iter()
+        .position(|entry| entry.action == FileAction::Send)
+    {
+        menu.insert(
+            send + 1,
+            FileEntry {
+                action: FileAction::SendFolder,
+                label: language.text(Text::FilesSendFolder).to_owned(),
+            },
+        );
+    }
+    menu
 }
 
 /// An entry of the menu of a right click.

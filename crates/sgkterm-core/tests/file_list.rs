@@ -808,3 +808,26 @@ fn what_the_selection_may_do_is_asked_of_it() {
     assert_eq!(list.rename_target(), None);
     assert_eq!(list.selection_count(), 2);
 }
+
+#[test]
+fn where_the_window_of_the_system_takes_files_or_folders_each_is_sent_apart() {
+    use sgkterm_core::file_list::folders_apart;
+
+    let list = at_home();
+    let menu = folders_apart(
+        list.menu(false, false, Language::English),
+        Language::English,
+    );
+    let actions: Vec<_> = menu.iter().map(|entry| entry.action).collect();
+    assert_eq!(
+        actions,
+        [
+            FileAction::Send,
+            FileAction::SendFolder,
+            FileAction::NewFolder,
+            FileAction::Refresh
+        ]
+    );
+    assert_eq!(menu[1].label, "Send a folder…");
+    assert!(folders_apart(Vec::new(), Language::English).is_empty());
+}

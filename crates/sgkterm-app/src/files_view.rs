@@ -17,7 +17,9 @@ use gpui::{
 };
 use sgkterm_core::{
     dialog::NameFor,
-    file_list::{AccountLine, FileAction, FileList, Standing, Step, TerminalButton, standing},
+    file_list::{
+        AccountLine, FileAction, FileList, Standing, Step, TerminalButton, folders_apart, standing,
+    },
     i18n::{Language, Text},
     sftp::Kind,
     theme::Theme,
@@ -283,17 +285,19 @@ impl FilesView {
         );
     }
 
-    /// Asks for files and folders, then sends them into the folder shown.
-    fn send(&mut self, cx: &mut Context<Self>) {
+    /// Asks for files and folders, then sends them into the folder shown. Where
+    /// one window cannot take both, as under Linux, `folders` says which.
+    fn send(&mut self, folders: bool, cx: &mut Context<Self>) {
         let Some(target) = self.terminal() else {
             return;
         };
         if !target.read(cx).can_receive_files() {
             return;
         }
+        let mixed = cx.can_select_mixed_files_and_dirs();
         let chosen = cx.prompt_for_paths(PathPromptOptions {
-            files: true,
-            directories: true,
+            files: mixed || !folders,
+            directories: mixed || folders,
             multiple: true,
             prompt: None,
         });
@@ -348,7 +352,8 @@ impl FilesView {
             FileAction::Open => self.go(Step::Open, cx),
             FileAction::Edit => self.edit_chosen(cx),
             FileAction::Fetch => self.fetch(cx),
-            FileAction::Send => self.send(cx),
+            FileAction::Send => self.send(false, cx),
+            FileAction::SendFolder => self.send(true, cx),
             FileAction::Copy => self.with_terminal(|view, cx| view.copy_chosen(cx), cx),
             FileAction::Paste => self.with_terminal(|view, cx| view.paste_here(cx), cx),
             FileAction::Remove => self.remove_chosen(cx),
@@ -651,6 +656,13 @@ impl FilesView {
                 button("files-send", Text::FilesSend, true)
                     .on_click(cx.listener(|view, _, _, cx| view.perform(FileAction::Send, cx))),
             )
+            .when(!cx.can_select_mixed_files_and_dirs(), |bar| {
+                bar.child(
+                    button("files-send-folder", Text::FilesSendFolder, true).on_click(
+                        cx.listener(|view, _, _, cx| view.perform(FileAction::SendFolder, cx)),
+                    ),
+                )
+            })
             .into_any_element()
     }
 
@@ -665,7 +677,10 @@ impl FilesView {
         let language = cx.global::<Preferences>().language;
         let target = self.terminal()?;
         let can_paste = target.read(cx).can_paste();
-        let entries = target.read(cx).files()?.menu(on_file, can_paste, language);
+        let mut entries = target.read(cx).files()?.menu(on_file, can_paste, language);
+        if !cx.can_select_mixed_files_and_dirs() {
+            entries = folders_apart(entries, language);
+        }
         let hover = appearance::colour(theme.selection);
         let entries = entries.into_iter().enumerate().map(|(rank, entry)| {
             let action = entry.action;

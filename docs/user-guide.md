@@ -122,7 +122,8 @@ templates for FreeIPA and Active Directory (replace the example names).
 Press ⇧⌘F / Ctrl+Alt+Shift+F to see the files of the current server.
 
 - Drop files on the panel to send them.
-- Right click to fetch, send, rename, copy, delete or make a folder.
+- Right click to fetch, send, rename, copy, delete or make a folder. On Linux,
+  files and folders are sent apart: *Send…* and *Send a folder…*.
 - *Edit* opens a file in your editor and sends it back when you save.
 - **Deleting on a server is final.**
 
