@@ -103,7 +103,8 @@ templates for FreeIPA and Active Directory (replace the example names).
 | Search the output | ⌘F | Ctrl+Shift+F |
 | Previous command | ⌘↑ | Ctrl+Shift+PageUp |
 | Next command | ⌘↓ | Ctrl+Shift+PageDown |
-| Copy the last output | ⇧⌘C | Ctrl+Alt+Shift+C |
+| Copy the command | ⌥⌘C | Ctrl+Alt+Shift+X |
+| Copy its output | ⇧⌘C | Ctrl+Alt+Shift+C |
 | Larger terminal text | ⌘+ | Ctrl+Shift++ |
 | Smaller terminal text | ⌘- | Ctrl+Shift+- |
 | Usual terminal text size | ⌘0 | Ctrl+Shift+0 |
@@ -238,7 +239,7 @@ right to notify: if you miss the question, allow it in *System Settings* →
 In local bash and zsh terminals, and on servers once their delay is set, you can
 also go from one command to the one before or after, the one reached being
 highlighted, and copy
-what the last command wrote, from the shortcuts above or the *Edit* menu.
+that command or what it wrote, those of the last one when none is highlighted, from the shortcuts above or the *Edit* menu.
 SGKterm prepares the shell by itself, without showing anything and without
 changing a file. The bash that comes with macOS is too old for this: use zsh.
 

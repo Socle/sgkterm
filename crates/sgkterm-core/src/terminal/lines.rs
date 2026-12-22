@@ -64,7 +64,7 @@ impl Terminal {
                 let marks = cell.zerowidth().unwrap_or_default();
                 let marks = marks
                     .iter()
-                    .filter(|&&mark| !super::commands::is_mark(mark));
+                    .take_while(|&&mark| !super::commands::is_mark(mark));
                 for character in std::iter::once(&character).chain(marks) {
                     written.text.push(*character);
                     written.cells.push(Point::new(written.last, Column(column)));

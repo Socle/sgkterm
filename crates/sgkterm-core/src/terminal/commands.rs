@@ -13,35 +13,70 @@ use alacritty_terminal::{
     term::TermMode,
 };
 
-use super::{Mark, Terminal, pictures};
+use super::{Mark, Terminal, marks::Signal, pictures};
 
-/// Left on the line of a command: private use, in the last plane.
+// Private use, in the last plane: what is left on the lines, after the
+// characters that show.
+/// On the first line of a command.
 const STARTED: char = '\u{10ff00}';
-/// Left on the last line of its output.
+/// On the last line of its output.
 const ENDED: char = '\u{10ff01}';
+/// On the last line of the command.
+const BODY: char = '\u{10ff02}';
+/// On the last cell of a prompt.
+const PROMPT: char = '\u{10ff03}';
+/// Around the command the shell said it ran.
+const TEXT: char = '\u{10ff04}';
+const TEXT_END: char = '\u{10ff05}';
+/// How far up a command is looked for its prompt.
+const TALLEST: i32 = 200;
 
-/// Whether a character is one of those left on the lines.
+/// Whether a character is one of those left on the lines: nothing after the
+/// first of them in a cell shows.
 pub(super) fn is_mark(character: char) -> bool {
-    matches!(character, STARTED | ENDED)
+    (STARTED..=TEXT_END).contains(&character)
 }
 
 /// `text` without what was left on its lines, nor the cells of the pictures.
 pub(super) fn without_marks(text: &str) -> String {
     let mut clean = pictures::without_placeholders(text);
-    clean.retain(|character| !is_mark(character));
+    let mut said = false;
+    clean.retain(|character| {
+        said = (said || character == TEXT) && character != TEXT_END;
+        !said && !is_mark(character)
+    });
     clean
 }
 
 impl Terminal {
-    /// Leaves on its line what the shell just said of a command.
-    pub(super) fn pin_command(&mut self, mark: Mark) {
+    /// Keeps what the shell just said of a command.
+    pub(super) fn pin(&mut self, signal: Signal) {
         // A full-screen program has no history to go through.
         if self.term.mode().contains(TermMode::ALT_SCREEN) {
             return;
         }
+        match signal {
+            Signal::Command(command) => self.saying = Some(command),
+            Signal::Prompt => self.pin_prompt(),
+            Signal::Mark(mark) => self.pin_mark(mark),
+        }
+    }
+
+    /// Marks the cell before the cursor, the last of the prompt: the one under
+    /// the cursor is yet to be written, which would wipe what it bears.
+    fn pin_prompt(&mut self) {
+        let cursor = self.term.grid().cursor.point;
+        if cursor.column.0 > 0 {
+            let cell = &mut self.term.grid_mut()[cursor.line][cursor.column - 1];
+            cell.push_zerowidth(PROMPT);
+        }
+    }
+
+    fn pin_mark(&mut self, mark: Mark) {
+        let said = self.saying.take();
         let cursor = self.term.grid().cursor.point;
         // Said after a line break, it is about the line just left.
-        let mut line = if cursor.column.0 > 0 {
+        let line = if cursor.column.0 > 0 {
             cursor.line
         } else {
             cursor.line - 1
@@ -49,27 +84,87 @@ impl Terminal {
         if line < self.term.topmost_line() {
             return;
         }
-        if mark == Mark::Started {
-            self.chosen = None;
-        }
-        let character = match mark {
-            Mark::Started => {
-                // A line filled with blanks after an output without a last
-                // line break runs on to the next: the end marked there stops.
-                while line > self.term.topmost_line()
-                    && self.wraps(line - 1)
-                    && !self.bears(line - 1, ENDED)
-                {
-                    line -= 1;
-                }
-                STARTED
-            }
-            Mark::Ended(_) => ENDED,
-        };
-        if !self.bears(line, character) {
-            self.term.grid_mut()[line][Column(0)].push_zerowidth(character);
-        }
         self.marked = true;
+        if let Mark::Ended(_) = mark {
+            self.leave(line, ENDED);
+            return;
+        }
+        self.chosen = None;
+        let last = self.line_start(line);
+        // A command of several lines begins at its prompt, or as many lines up
+        // as the shell said it has.
+        let first = self.prompt_above(last).map_or_else(
+            || {
+                let breaks = said.as_ref().map_or(0, |said| said.matches('\n').count());
+                (0..breaks).fold(last, |line, _| {
+                    if line > self.term.topmost_line() {
+                        self.line_start(line - 1)
+                    } else {
+                        line
+                    }
+                })
+            },
+            |prompt| self.line_start(prompt),
+        );
+        self.leave(first, STARTED);
+        self.leave(last, BODY);
+        if let Some(said) = said
+            && !self.bears(first, TEXT)
+        {
+            let cell = &mut self.term.grid_mut()[first][Column(0)];
+            cell.push_zerowidth(TEXT);
+            for character in said.chars().filter(|&c| !is_mark(c)) {
+                cell.push_zerowidth(character);
+            }
+            cell.push_zerowidth(TEXT_END);
+        }
+    }
+
+    fn leave(&mut self, line: Line, mark: char) {
+        if !self.bears(line, mark) {
+            self.term.grid_mut()[line][Column(0)].push_zerowidth(mark);
+        }
+    }
+
+    /// The first row of the written line `line` is on. A line filled with
+    /// blanks after an output without a last line break runs on to the next:
+    /// the end marked there stops.
+    fn line_start(&self, mut line: Line) -> Line {
+        while line > self.term.topmost_line()
+            && self.wraps(line - 1)
+            && !self.bears(line - 1, ENDED)
+        {
+            line -= 1;
+        }
+        line
+    }
+
+    /// The row of the prompt of the command ending on `line`, when marked.
+    fn prompt_above(&self, mut line: Line) -> Option<Line> {
+        let top = self.term.topmost_line().max(line - TALLEST);
+        while line < self.term.bottommost_line() && self.wraps(line) {
+            line += 1;
+        }
+        while line >= top {
+            if self.prompt_column(line).is_some() {
+                return Some(line);
+            }
+            if self.bears(line, ENDED) || self.bears(line, STARTED) {
+                return None;
+            }
+            line -= 1;
+        }
+        None
+    }
+
+    /// The column of the last cell of a prompt on a row.
+    fn prompt_column(&self, line: Line) -> Option<usize> {
+        let row = &self.term.grid()[line];
+        (0..self.term.columns()).rev().find(|&column| {
+            row[Column(column)]
+                .zerowidth()
+                .is_some_and(|marks| marks.contains(&PROMPT))
+        })
     }
 
     fn bears(&self, line: Line, mark: char) -> bool {
@@ -155,44 +250,108 @@ impl Terminal {
         true
     }
 
-    /// The first and last lines of what the last command wrote, when it wrote.
-    fn output_lines(&self) -> Option<(Line, Line)> {
+    /// The line of the command acted on: the one pointed out, else the newest.
+    fn acted_on(&self) -> Option<Line> {
         // Asked at each drawing of a menu: a shell that says nothing costs none.
         if !self.marked {
             return None;
         }
-        let (top, bottom) = (self.term.topmost_line(), self.term.bottommost_line());
-        let started = (top.0..=bottom.0)
-            .rev()
+        self.chosen_line()
+            .or_else(|| self.commands_above(self.term.bottommost_line()).next())
+    }
+
+    /// Where the next command after the one starting on `line` starts.
+    fn next_command(&self, line: Line) -> Option<Line> {
+        (line.0 + 1..=self.term.bottommost_line().0)
             .map(Line)
-            .find(|&line| self.bears(line, STARTED))?;
-        let mut first = started;
-        while first < bottom && self.wraps(first) {
-            first += 1;
+            .find(|&line| self.bears(line, STARTED))
+    }
+
+    /// The last row of the command starting on `line`.
+    fn command_end(&self, line: Line) -> Line {
+        let below = self
+            .next_command(line)
+            .unwrap_or(self.term.bottommost_line() + 1);
+        let mut last = (line.0..below.0)
+            .map(Line)
+            .find(|&line| self.bears(line, BODY))
+            .unwrap_or(line);
+        while last < self.term.bottommost_line() && self.wraps(last) {
+            last += 1;
         }
-        let ended = (started.0..=bottom.0)
+        last
+    }
+
+    fn output_lines(&self) -> Option<(Line, Line)> {
+        let started = self.acted_on()?;
+        let next = self.next_command(started);
+        let below = next.unwrap_or(self.term.bottommost_line() + 1);
+        let ended = (started.0..below.0)
             .map(Line)
             .find(|&line| self.bears(line, ENDED));
         // Running, it is at most where the cursor is.
-        let last = ended.unwrap_or(self.term.grid().cursor.point.line);
-        first += 1;
+        let last = ended
+            .unwrap_or_else(|| next.map_or(self.term.grid().cursor.point.line, |next| next - 1));
+        let first = self.command_end(started) + 1;
         (first <= last).then_some((first, last))
     }
 
-    /// Whether the last command left something to copy.
+    /// Whether there is an output to copy.
     pub fn has_output(&self) -> bool {
         self.output_lines().is_some()
     }
 
-    /// What the last command wrote, or wrote so far while it runs.
+    /// What the command pointed out wrote, else the last one, so far while it
+    /// runs.
     pub fn last_output(&self) -> Option<String> {
         let (first, last) = self.output_lines()?;
+        self.text_between(Point::new(first, Column(0)), last)
+    }
+
+    /// The command pointed out, else the last one, when the shell delimits it.
+    pub fn command(&self) -> Option<String> {
+        let first = self.acted_on()?;
+        let last = self.command_end(first);
+        let said = self.said_on(first);
+        if let Some(said) = said.filter(|said| self.shows(first, last, said)) {
+            return Some(said);
+        }
+        let (prompt, column) = (first.0..=last.0)
+            .map(Line)
+            .find_map(|line| Some((line, self.prompt_column(line)?)))?;
+        self.text_between(Point::new(prompt, Column(column + 1)), last)
+    }
+
+    fn text_between(&self, start: Point, last: Line) -> Option<String> {
         let end = Point::new(last, self.term.last_column());
-        let text = self
-            .term
-            .bounds_to_string(Point::new(first, Column(0)), end);
-        let text = without_marks(&text);
+        let text = without_marks(&self.term.bounds_to_string(start, end));
         let text = text.trim_end_matches(['\n', ' ']);
         (!text.is_empty()).then(|| text.to_owned())
+    }
+
+    /// The command the shell said, kept on `line`.
+    fn said_on(&self, line: Line) -> Option<String> {
+        let marks = self.term.grid()[line][Column(0)].zerowidth()?;
+        let start = marks.iter().position(|&mark| mark == TEXT)? + 1;
+        let said: String = marks[start..]
+            .iter()
+            .take_while(|&&mark| mark != TEXT_END)
+            .collect();
+        (!said.trim().is_empty()).then(|| said.trim_end().to_owned())
+    }
+
+    /// Whether what was said is what the lines show. A server may say anything:
+    /// what is pasted must be what was read.
+    fn shows(&self, first: Line, last: Line, said: &str) -> bool {
+        let start = Point::new(first, Column(0));
+        let end = Point::new(last, self.term.last_column());
+        let shown = without_marks(&self.term.bounds_to_string(start, end));
+        let squeezed =
+            |text: &str| -> String { text.chars().filter(|c| !c.is_whitespace()).collect() };
+        let mut shown = shown.lines();
+        said.lines().all(|line| {
+            let line = squeezed(line);
+            shown.any(|row| squeezed(row).contains(&line))
+        })
     }
 }

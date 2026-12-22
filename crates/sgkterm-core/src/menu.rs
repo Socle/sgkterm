@@ -86,8 +86,10 @@ pub enum Command {
     PreviousCommand,
     /// Go to the command below.
     NextCommand,
-    /// Copy what the last command wrote.
+    /// Copy what a command wrote.
     CopyOutput,
+    /// Copy a command.
+    CopyCommand,
     /// Show the vault.
     ShowVault,
     /// Lock the vault.
@@ -138,7 +140,7 @@ pub enum Command {
 
 impl Command {
     /// Every command, in the order they are listed to the user.
-    pub const ALL: [Self; 61] = [
+    pub const ALL: [Self; 62] = [
         Self::NewTab,
         Self::QuickConnect,
         Self::CloseTab,
@@ -175,6 +177,7 @@ impl Command {
         Self::PreviousCommand,
         Self::NextCommand,
         Self::CopyOutput,
+        Self::CopyCommand,
         Self::ShowVault,
         Self::LockVault,
         Self::ChangeMasterPassword,
@@ -243,6 +246,7 @@ impl Command {
             Self::PreviousCommand => "previous-command",
             Self::NextCommand => "next-command",
             Self::CopyOutput => "copy-output",
+            Self::CopyCommand => "copy-command",
             Self::ShowVault => "show-vault",
             Self::LockVault => "lock-vault",
             Self::ChangeMasterPassword => "change-master-password",
@@ -310,6 +314,7 @@ impl Command {
             Self::PreviousCommand => Text::PreviousCommand,
             Self::NextCommand => Text::NextCommand,
             Self::CopyOutput => Text::CopyOutput,
+            Self::CopyCommand => Text::CopyCommand,
             Self::ShowVault => Text::ShowVault,
             Self::LockVault => Text::LockVault,
             Self::ChangeMasterPassword => Text::ChangeMasterPassword,
@@ -359,7 +364,12 @@ pub const SECTIONS: [(Text, Groups); 7] = {
             &[
                 &[C::Cut, C::Copy, C::Paste],
                 &[C::Find, C::FindOlder, C::FindNewer],
-                &[C::PreviousCommand, C::NextCommand, C::CopyOutput],
+                &[
+                    C::PreviousCommand,
+                    C::NextCommand,
+                    C::CopyCommand,
+                    C::CopyOutput,
+                ],
             ],
         ),
         (
@@ -441,6 +451,7 @@ fn acts(command: Command, place: TerminalPlace) -> bool {
         C::LockVault => place.vault_open,
         C::Copy => place.selection,
         C::CopyOutput => place.output,
+        C::CopyCommand => place.command,
         C::PaneToTab | C::BalancePanes | C::PaneLeft | C::PaneRight | C::PaneUp | C::PaneDown => {
             place.shared
         }
@@ -557,6 +568,8 @@ pub struct TerminalPlace {
     pub selection: bool,
     /// Whether the last command wrote something that can be copied.
     pub output: bool,
+    /// Whether there is a command that can be copied.
+    pub command: bool,
     /// Whether its tab holds other panes.
     pub shared: bool,
     /// Whether its session is that of a server.
@@ -595,6 +608,7 @@ pub fn terminal_menu(language: Language, place: TerminalPlace) -> Vec<Entry> {
     let mut entries = vec![
         item(Command::Copy, Text::Copy, place.selection),
         item(Command::Paste, Text::Paste, true),
+        item(Command::CopyCommand, Text::CopyCommand, place.command),
         item(Command::CopyOutput, Text::CopyOutput, place.output),
         item(Command::Find, Text::Find, true),
         item(Command::Reconnect, Text::Reconnect, place.ended),

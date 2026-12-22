@@ -248,6 +248,7 @@ fn defaults(command: Command, system: System) -> &'static [&'static str] {
         C::PreviousCommand => (&["cmd-up"], &["ctrl-shift-pageup"]),
         C::NextCommand => (&["cmd-down"], &["ctrl-shift-pagedown"]),
         C::CopyOutput => (&["shift-cmd-c"], &["ctrl-alt-shift-c"]),
+        C::CopyCommand => (&["alt-cmd-c"], &["ctrl-alt-shift-x"]),
         // Command-plus is written with the key that types the plus, or without
         // Shift on a keyboard that has it apart.
         C::TextLarger => (&["cmd-+", "cmd-="], &["ctrl-shift-+", "ctrl-shift-="]),

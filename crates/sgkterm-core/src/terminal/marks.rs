@@ -16,6 +16,10 @@ const ESCAPE: u8 = 0x1b;
 const OPENING: &[u8] = b"]133;";
 /// The longest sequence kept, in bytes after the sign.
 const LONGEST: usize = 64;
+/// The same for the sequence carrying the command run.
+const LONGEST_COMMAND: usize = 8192;
+/// What that sequence begins with.
+const COMMAND: &[u8] = b"]133;E;";
 /// The marks kept while nobody takes them.
 const MOST: usize = 64;
 
@@ -28,6 +32,16 @@ pub enum Mark {
     Ended(Option<i32>),
 }
 
+/// What is read of the output about the commands.
+pub(super) enum Signal {
+    /// A moment of a command.
+    Mark(Mark),
+    /// The prompt ends here: what follows is typed.
+    Prompt,
+    /// The command about to run, as the shell says it.
+    Command(String),
+}
+
 /// Reads the marks as the output goes by.
 #[derive(Default)]
 pub(super) struct Marks {
@@ -37,9 +51,10 @@ pub(super) struct Marks {
 }
 
 impl Marks {
-    /// Reads what the program wrote, up to the end of the first mark in it.
+    /// Reads what the program wrote, up to the end of the first signal in
+    /// it.
     /// Says how many bytes were read, and the mark.
-    pub(super) fn read(&mut self, bytes: &[u8]) -> (usize, Option<Mark>) {
+    pub(super) fn read(&mut self, bytes: &[u8]) -> (usize, Option<Signal>) {
         let mut rest = bytes;
         while !rest.is_empty() {
             if self.partial.is_none() {
@@ -61,7 +76,7 @@ impl Marks {
     }
 
     /// Reads a byte of a sequence under way.
-    fn take(&mut self, byte: u8) -> Option<Mark> {
+    fn take(&mut self, byte: u8) -> Option<Signal> {
         let partial = self.partial.as_mut()?;
         match byte {
             // The end of a sequence; the sign of the other way may begin the
@@ -69,19 +84,26 @@ impl Marks {
             0x07 | ESCAPE => {
                 let done = std::mem::take(partial);
                 self.partial = (byte == ESCAPE).then(Vec::new);
+                if done == b"]133;B" {
+                    return Some(Signal::Prompt);
+                }
+                if let Some(command) = done.strip_prefix(COMMAND) {
+                    return Some(Signal::Command(unescaped(command)));
+                }
                 let mark = mark_of(&done)?;
                 if self.found.len() == MOST {
                     self.found.remove(0);
                 }
                 self.found.push(mark);
-                return Some(mark);
+                return Some(Signal::Mark(mark));
             }
             // Cancelled.
             0x18 | 0x1a => self.partial = None,
             // The backslash ending a sequence, after its sign.
             b'\\' if partial.is_empty() => self.partial = None,
             byte if partial.is_empty() && byte != OPENING[0] => self.partial = None,
-            _ if partial.len() >= LONGEST => self.partial = None,
+            _ if partial.len() >= LONGEST && !partial.starts_with(COMMAND) => self.partial = None,
+            _ if partial.len() >= LONGEST_COMMAND => self.partial = None,
             byte => partial.push(byte),
         }
         None
@@ -91,6 +113,26 @@ impl Marks {
     pub(super) fn take_all(&mut self) -> Vec<Mark> {
         std::mem::take(&mut self.found)
     }
+}
+
+/// The command as typed: its line breaks and backslashes are written `\n` and
+/// `\\`, and no other control character is kept.
+fn unescaped(command: &[u8]) -> String {
+    let text = String::from_utf8_lossy(command);
+    let mut said = String::with_capacity(text.len());
+    let mut characters = text.chars();
+    while let Some(character) = characters.next() {
+        match character {
+            '\\' => match characters.next() {
+                Some('n') => said.push('\n'),
+                Some(other) => said.push(other),
+                None => {}
+            },
+            character if character.is_control() => said.push(' '),
+            character => said.push(character),
+        }
+    }
+    said
 }
 
 /// The mark a sequence says, without its sign nor its end.

@@ -180,3 +180,79 @@ fn a_command_after_an_unended_output_is_its_own_line() {
     assert!(terminal.jump_to_command(true));
     assert_eq!(pointed(&terminal).as_deref(), Some("$ two"));
 }
+
+#[test]
+fn the_command_and_output_pointed_out_are_the_ones_given() {
+    let mut terminal = terminal(12);
+    for command in ["one", "two"] {
+        terminal.advance(format!("$ {command}\r\n\x1b]133;E;{command}\x07").as_bytes());
+        terminal.advance(format!("\x1b]133;C\x07of {command}\r\n\x1b]133;D;0\x07").as_bytes());
+    }
+    terminal.advance(b"$ ");
+    assert_eq!(terminal.command().as_deref(), Some("two"));
+    assert!(terminal.jump_to_command(true));
+    assert!(terminal.jump_to_command(true));
+    assert_eq!(terminal.command().as_deref(), Some("one"));
+    assert_eq!(terminal.last_output().as_deref(), Some("of one"));
+}
+
+/// zsh says what it runs: its right prompt and its continuation prompts are
+/// not of the command.
+#[test]
+fn a_command_said_by_the_shell_is_given_as_typed() {
+    let mut terminal = terminal(12);
+    terminal.advance(b"> for i in 1; do     [main]\r\nfor> echo a\\b; done\r\n");
+    terminal.advance(b"\x1b]133;E;for i in 1; do\\necho a\\\\b; done\x07\x1b]133;C\x07a\r\n");
+    terminal.advance(b"\x1b]133;D;0\x07$ ");
+    assert_eq!(
+        terminal.command().as_deref(),
+        Some("for i in 1; do\necho a\\b; done")
+    );
+    assert_eq!(terminal.last_output().as_deref(), Some("a"));
+    // It is neither shown, copied nor searched.
+    assert_eq!(terminal.screen().rows[1].text(), "for> echo a\\b; done");
+    terminal.start_selection(CellPoint::left(0, 0), SelectionKind::Characters);
+    terminal.extend_selection(CellPoint {
+        column: 39,
+        row: 2,
+        right_half: true,
+    });
+    let copied = terminal.selected_text().unwrap();
+    assert_eq!(
+        copied.trim_end(),
+        "> for i in 1; do     [main]\nfor> echo a\\b; done\na"
+    );
+    // The command is reached at its first line.
+    assert!(terminal.jump_to_command(true));
+    assert_eq!(
+        pointed(&terminal).as_deref(),
+        Some("> for i in 1; do     [main]")
+    );
+}
+
+/// bash says where its prompt ends.
+#[test]
+fn a_command_is_read_from_the_end_of_the_prompt() {
+    let mut terminal = terminal(12);
+    terminal.advance(b"me@host:~$ \x1b]133;B\x07ls -l /tmp\r\n\x1b]133;C\x07x\r\n");
+    terminal.advance(b"\x1b]133;D;0\x07me@host:~$ \x1b]133;B\x07");
+    assert_eq!(terminal.command().as_deref(), Some("ls -l /tmp"));
+    assert_eq!(terminal.last_output().as_deref(), Some("x"));
+}
+
+#[test]
+fn a_command_nobody_delimits_is_not_guessed() {
+    let mut terminal = terminal(12);
+    run(&mut terminal, "one", "a\r\n");
+    assert_eq!(terminal.command(), None);
+}
+
+/// Too long to be kept, it still marks the command.
+#[test]
+fn an_endless_command_keeps_the_marks() {
+    let mut terminal = terminal(12);
+    let long = "x".repeat(100_000);
+    terminal.advance(format!("$ x\r\n\x1b]133;E;{long}\x07\x1b]133;C\x07o\r\n").as_bytes());
+    assert_eq!(terminal.command(), None);
+    assert_eq!(terminal.last_output().as_deref(), Some("o"));
+}

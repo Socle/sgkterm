@@ -2557,8 +2557,10 @@ texts! {
     PreviousCommand => ("Previous command", "Commande précédente", "Comando anterior"),
     /// Goes to the command below.
     NextCommand => ("Next command", "Commande suivante", "Comando siguiente"),
-    /// Copies what the last command wrote.
-    CopyOutput => ("Copy the last output", "Copier la dernière sortie", "Copiar la última salida"),
+    /// Copies what a command wrote.
+    CopyOutput => ("Copy the output", "Copier la sortie", "Copiar la salida"),
+    /// Copies a command.
+    CopyCommand => ("Copy the command", "Copier la commande", "Copiar el comando"),
     /// A search found nothing.
     NoResult => ("No result", "Aucun résultat", "Sin resultados"),
     /// A link that is shown but never opened.

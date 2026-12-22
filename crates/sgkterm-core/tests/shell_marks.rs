@@ -246,5 +246,45 @@ fn a_terminal_finds_the_output_of_a_command_of_zsh() {
         let (row, _) = screen.chosen.expect("a command pointed out");
         let pointed = screen.rows[row].text();
         assert!(pointed.ends_with(command), "{pointed:?} is not {command}");
+        assert_eq!(terminal.command().as_deref(), Some(command));
     }
+}
+
+/// The bash of Linux, with the line typed: a terminal reads back what was run.
+#[test]
+fn a_terminal_finds_the_command_run_in_bash() {
+    if !cfg!(target_os = "linux") {
+        return;
+    }
+    let shell = LocalShell::command("/usr/bin/bash", ["--norc", "--noprofile", "-i"])
+        .signalling_commands(std::env::temp_dir());
+    let session = spawn_local(&shell, TerminalSize::new(80, 24)).expect("the shell starts");
+    let mut terminal = Terminal::new(TerminalSize::new(80, 24), 100, Theme::dark());
+    let command = "echo 'a  b' | tr a c";
+    session.write(format!("{command}\r").into_bytes());
+    let end = Instant::now() + Duration::from_secs(10);
+    while (terminal.command().is_none() || terminal.last_output().is_none()) && Instant::now() < end
+    {
+        match session.events().try_recv() {
+            Ok(SessionEvent::Output(bytes)) => drop(terminal.advance(&bytes)),
+            _ => std::thread::sleep(Duration::from_millis(20)),
+        }
+    }
+    assert_eq!(terminal.command().as_deref(), Some(command));
+    assert_eq!(terminal.last_output().as_deref(), Some("c  b"));
+}
+
+/// The way of servers: zsh is given the line, and says what it then runs.
+#[test]
+fn the_line_makes_zsh_say_what_it_runs() {
+    let zsh = "/bin/zsh";
+    if !Path::new(zsh).exists() {
+        return;
+    }
+    let line = shell_marks::LINE;
+    let heard = run(zsh, &["-f", "-i"], &[], &format!("{line}\necho 'a\\b'\n"));
+    assert!(
+        heard.contains("\x1b]133;E;echo 'a\\\\b'\x07\x1b]133;C\x07"),
+        "{heard:?}"
+    );
 }

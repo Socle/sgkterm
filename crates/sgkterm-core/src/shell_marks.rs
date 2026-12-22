@@ -31,12 +31,15 @@ const END: &[u8] = b"\x1b]133;sgk\x07";
 pub const LINE: &str = concat!(
     " if [ -n \"$ZSH_VERSION\" ]; then eval '",
     "autoload -Uz add-zsh-hook; ",
-    "_sgk_c() { printf \"\\033]133;C\\007\" }; ",
+    "_sgk_c() { local c=${1//\\\\/\\\\\\\\}; c=\"${(j:\\\\n:)${(@f)c}}\"; ",
+    "printf \"\\033]133;E;%s\\007\\033]133;C\\007\" \"${c//[[:cntrl:]]/ }\" }; ",
     "_sgk_d() { printf \"\\033]133;D;%s\\007\" $? }; ",
     "add-zsh-hook preexec _sgk_c; add-zsh-hook precmd _sgk_d",
     "'; elif [ -n \"$BASH_VERSION\" ]; then command -v _sgk_d >/dev/null || eval '",
     "_sgk_d() { local s=$?; printf \"\\033]133;D;%s\\007\" $s; return $s; }; ",
-    "PROMPT_COMMAND=\"_sgk_d;$PROMPT_COMMAND\"; ",
+    "_sgk_b() { case $PS1 in *\"133;B\"*) ;; ",
+    "*) PS1=\"$PS1\\\\[\\\\033]133;B\\\\007\\\\]\";; esac; }; ",
+    "_sgk_p=$PROMPT_COMMAND; PROMPT_COMMAND=\"_sgk_d; eval \\\"\\$_sgk_p\\\"; _sgk_b\"; ",
     "PS0=\"\\033]133;C\\007$PS0\"",
     // Bash keeps the line it runs in its history: it takes it out, unless it
     // was told to leave it out already.
@@ -61,7 +64,11 @@ fi
 [[ -f ${ZDOTDIR:-$HOME}/.zshenv ]] && source ${ZDOTDIR:-$HOME}/.zshenv
 if [[ -o interactive ]]; then
     autoload -Uz add-zsh-hook
-    _sgk_c() { printf "\033]133;C\007" }
+    _sgk_c() {
+        local c=${1//\\/\\\\}
+        c="${(j:\\n:)${(@f)c}}"
+        printf "\033]133;E;%s\007\033]133;C\007" "${c//[[:cntrl:]]/ }"
+    }
     _sgk_d() { printf "\033]133;D;%s\007" $? }
     add-zsh-hook preexec _sgk_c
     add-zsh-hook precmd _sgk_d

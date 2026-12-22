@@ -288,6 +288,8 @@ pub struct Terminal {
     marks: Marks,
     /// Whether a mark was ever left on a line: without, none is looked for.
     marked: bool,
+    /// The command the shell said it is about to run.
+    saying: Option<String>,
     /// The command the user went to, counted from the newest.
     chosen: Option<usize>,
     /// The words coloured in the output.
@@ -328,6 +330,7 @@ impl Terminal {
             whereabouts: Whereabouts::default(),
             marks: Marks::default(),
             marked: false,
+            saying: None,
             chosen: None,
             patterns: Vec::new(),
             splitter: Splitter::default(),
@@ -345,7 +348,7 @@ impl Terminal {
         // is on once what precedes it is drawn.
         let mut rest = bytes;
         while !rest.is_empty() {
-            let (read, mark) = self.marks.read(rest);
+            let (read, signal) = self.marks.read(rest);
             let (now, later) = rest.split_at(read);
             for chunk in self.splitter.split(now) {
                 match chunk {
@@ -353,8 +356,8 @@ impl Terminal {
                     Chunk::File(sequence) => self.show_picture(&sequence),
                 }
             }
-            if let Some(mark) = mark {
-                self.pin_command(mark);
+            if let Some(signal) = signal {
+                self.pin(signal);
             }
             rest = later;
         }
@@ -791,7 +794,7 @@ impl Terminal {
                 cell.zerowidth().unwrap_or_default()
             };
             // What a command left on its line shows nothing.
-            let shown = || marks.iter().copied().filter(|&m| !commands::is_mark(m));
+            let shown = || marks.iter().copied().take_while(|&m| !commands::is_mark(m));
             let alone =
                 cell.flags.contains(Flags::WIDE_CHAR) || (!hidden && shown().next().is_some());
             let next = TextRun {
