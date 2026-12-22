@@ -1287,6 +1287,8 @@ texts! {
     ),
     /// Sends files into the folder shown.
     FilesSend => ("Send…", "Envoyer…", "Enviar…"),
+    /// Sends a folder, where files and folders are chosen apart.
+    FilesSendFolder => ("Send a folder…", "Envoyer un dossier…", "Enviar una carpeta…"),
     /// Remembers the chosen file or folder, to copy it into a folder.
     FilesCopy => ("Copy", "Copier", "Copiar"),
     /// Copies what was remembered into the folder shown.

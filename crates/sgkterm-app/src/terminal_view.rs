@@ -108,6 +108,9 @@ pub struct Placement {
     pub grid: CellGrid,
 }
 
+/// Between two scrolls of a selection held beyond the screen.
+const DRAG_TICK: std::time::Duration = std::time::Duration::from_millis(50);
+
 /// A terminal view.
 pub struct TerminalView {
     pub terminal: Terminal,
@@ -203,6 +206,11 @@ pub struct TerminalView {
     /// Which size to take as the window is resized, and what waits to take it.
     resizing: Resizing,
     settling: Option<Task<()>>,
+    /// Scrolls while a selection is held beyond the screen.
+    dragging: Option<Task<()>>,
+    /// Where the pointer of a selection was last: kept when it leaves the
+    /// terminal, which forgets the pointer itself.
+    dragged_to: Option<Point<Pixels>>,
     /// The pictures on the screen, ready for the display.
     images: std::collections::HashMap<u32, Arc<gpui::RenderImage>>,
 }
@@ -325,6 +333,8 @@ impl TerminalView {
             copied: Vec::new(),
             resizing: Resizing::default(),
             settling: None,
+            dragging: None,
+            dragged_to: None,
             images: std::collections::HashMap::new(),
         }
     }
@@ -1731,6 +1741,57 @@ impl TerminalView {
         }
     }
 
+    /// Whether the pointer is drawing a selection.
+    pub(crate) fn is_selecting(&self) -> bool {
+        self.pressed == Some(Button::Left) && self.terminal.mode().mouse == MouseTracking::Off
+    }
+
+    /// Follows the pointer of a selection, over the screen or beyond it, where
+    /// the history scrolls for as long as it stays.
+    pub(crate) fn drag_selection(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
+        self.dragged_to = Some(position);
+        let Some(point) = self.cell_at(position) else {
+            return;
+        };
+        self.terminal.extend_selection(point);
+        cx.notify();
+        if self.dragging.is_none() && self.drag_lines() != 0 {
+            self.dragging = Some(cx.spawn(async move |view, cx| {
+                loop {
+                    cx.background_executor().timer(DRAG_TICK).await;
+                    let goes_on = view.update(cx, |view, cx| view.scroll_dragged(cx));
+                    if !matches!(goes_on, Ok(true)) {
+                        break;
+                    }
+                }
+            }));
+        }
+    }
+
+    /// Lines the pointer of a selection asks to scroll by.
+    fn drag_lines(&self) -> i32 {
+        let (Some(placement), Some(position)) = (self.placement, self.dragged_to) else {
+            return 0;
+        };
+        let mut grid = placement.grid;
+        grid.rows = grid.rows.min(self.terminal.size().rows);
+        grid.drag_scroll(f32::from(position.y - placement.bounds.origin.y))
+    }
+
+    /// One tick of that scroll; false once there is nothing more to scroll for.
+    fn scroll_dragged(&mut self, cx: &mut Context<Self>) -> bool {
+        let lines = self.drag_lines();
+        let point = self.dragged_to.and_then(|position| self.cell_at(position));
+        let (true, Some(point)) = (lines != 0 && self.is_selecting(), point) else {
+            self.dragging = None;
+            return false;
+        };
+        self.terminal.scroll(lines);
+        self.terminal.extend_selection(point);
+        cx.notify();
+        true
+    }
+
     fn mouse_up(&mut self, event: &MouseUpEvent, _: &mut Window, cx: &mut Context<Self>) {
         let held = self.pressed.take();
         if held == Some(Button::Left)
@@ -1770,6 +1831,10 @@ impl TerminalView {
             self.send(bytes);
         } else {
             self.terminal.scroll(lines);
+            // A selection held while the wheel turns follows what comes in sight.
+            if self.is_selecting() {
+                self.terminal.extend_selection(point);
+            }
             cx.notify();
         }
     }
@@ -2141,6 +2206,8 @@ impl Render for TerminalView {
             .on_mouse_up(MouseButton::Left, cx.listener(Self::mouse_up))
             .on_mouse_up(MouseButton::Middle, cx.listener(Self::mouse_up))
             .on_mouse_up(MouseButton::Right, cx.listener(Self::mouse_up))
+            // A selection is often released beyond the terminal.
+            .on_mouse_up_out(MouseButton::Left, cx.listener(Self::mouse_up))
             .on_scroll(cx.listener(Self::scroll_wheel))
             .children(self.summary_line(window, cx))
             .child(

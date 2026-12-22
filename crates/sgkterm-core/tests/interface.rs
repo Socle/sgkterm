@@ -358,3 +358,24 @@ fn small_wheel_movements_add_up_to_lines() {
     assert_eq!(wheel.lines(-10.0, 18.0), 0);
     assert_eq!(wheel.lines(-30.0, 18.0), -2);
 }
+
+#[test]
+fn a_selection_dragged_beyond_the_screen_scrolls_it_faster_the_further_out() {
+    let grid = sgkterm_core::geometry::CellGrid {
+        cell_width: 10.0,
+        cell_height: 20.0,
+        columns: 80,
+        rows: 10,
+    };
+    // Inside, nothing moves.
+    assert_eq!(grid.drag_scroll(0.0), 0);
+    assert_eq!(grid.drag_scroll(199.0), 0);
+    // Above goes into the history, below back to the live screen.
+    assert_eq!(grid.drag_scroll(-1.0), 1);
+    assert_eq!(grid.drag_scroll(-45.0), 3);
+    assert_eq!(grid.drag_scroll(200.0), -1);
+    assert_eq!(grid.drag_scroll(245.0), -3);
+    // However far, it stays readable.
+    assert_eq!(grid.drag_scroll(-10_000.0), 5);
+    assert_eq!(grid.drag_scroll(10_000.0), -5);
+}

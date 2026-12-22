@@ -7,10 +7,10 @@
 use std::{collections::HashMap, sync::Arc};
 
 use gpui::{
-    App, Bounds, Element, ElementId, ElementInputHandler, Entity, Font, FontStyle, FontWeight,
-    GlobalElementId, InspectorElementId, LayoutId, Pixels, Point, RenderImage, SharedString,
-    StrikethroughStyle, Style, TextAlign, TextRun, UnderlineStyle, Window, fill, font, outline,
-    point, px, relative, size,
+    App, Bounds, DispatchPhase, Element, ElementId, ElementInputHandler, Entity, Font, FontStyle,
+    FontWeight, GlobalElementId, InspectorElementId, LayoutId, MouseButton, MouseMoveEvent, Pixels,
+    Point, RenderImage, SharedString, StrikethroughStyle, Style, TextAlign, TextRun,
+    UnderlineStyle, Window, fill, font, outline, point, px, relative, size,
 };
 use sgkterm_core::{
     geometry::CellGrid,
@@ -177,6 +177,17 @@ impl Element for TerminalElement {
         window: &mut Window,
         cx: &mut App,
     ) {
+        // A selection goes on beyond the terminal, where only the window hears
+        // the pointer.
+        if self.view.read(cx).is_selecting() {
+            let view = self.view.clone();
+            window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
+                if phase == DispatchPhase::Bubble && event.pressed_button == Some(MouseButton::Left)
+                {
+                    view.update(cx, |view, cx| view.drag_selection(event.position, cx));
+                }
+            });
+        }
         let focus = self.view.read(cx).focus.clone();
         window.handle_input(
             &focus,
