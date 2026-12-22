@@ -35,7 +35,7 @@ use sgkterm_core::{
     summary::Summary,
     transfers::{Arrived, News, TransferError},
 };
-use tokio::{net::TcpListener, runtime::Runtime};
+use tokio::{net::TcpListener, runtime::Runtime, sync::Semaphore};
 
 /// What the server asks of its clients.
 #[derive(Clone, Default)]
@@ -70,6 +70,24 @@ pub struct Rules {
     pub files: Option<FileService>,
     /// The files [`FileService::Holds`] gives and takes.
     pub held: HeldFiles,
+    /// Reading `/box/gated` waits until this is closed.
+    pub gate: Gate,
+}
+
+/// Holds a transfer for as long as a test needs, instead of a guessed delay.
+#[derive(Clone)]
+pub struct Gate(Arc<Semaphore>);
+
+impl Default for Gate {
+    fn default() -> Self {
+        Self(Arc::new(Semaphore::new(0)))
+    }
+}
+
+impl Gate {
+    pub fn open(&self) {
+        self.0.close();
+    }
 }
 
 /// The files of a server in memory, by path. Their folder is `/box`.
@@ -369,6 +387,7 @@ impl Handler for Connection {
                 let held = Holding {
                     files: Arc::clone(&self.rules.held),
                     listed: false,
+                    gate: self.rules.gate.clone(),
                 };
                 russh_sftp::server::run(stream.into_stream(), held).await;
             }
@@ -695,6 +714,7 @@ struct Holding {
     files: HeldFiles,
     /// Whether the folder just opened was read.
     listed: bool,
+    gate: Gate,
 }
 
 /// How long one reading of `/box/slow` takes.
@@ -789,6 +809,10 @@ impl russh_sftp::server::Handler for Holding {
         offset: u64,
         len: u32,
     ) -> Result<Data, StatusCode> {
+        if handle.as_bytes() == b"/box/gated" {
+            // It only ever ends by the gate being closed.
+            let _ = self.gate.0.acquire().await;
+        }
         if handle.as_bytes() == b"/box/slow" {
             tokio::time::sleep(SLOWNESS).await;
         }
