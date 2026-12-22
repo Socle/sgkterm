@@ -2303,11 +2303,13 @@ fn a_session_fetches_and_sends_files_on_a_channel_of_their_own() {
 
 #[test]
 fn a_session_tells_how_far_a_transfer_is_and_lists_meanwhile() {
-    let server = Server::start(holding(&[("/box/slow", 10)]));
+    let rules = holding(&[("/box/gated", 10)]);
+    let gate = rules.gate.clone();
+    let server = Server::start(rules);
     let home = Home::new();
     let mut client = connected(&home, &server, false, Duration::from_secs(5));
 
-    ask(&client, 7, fetching("/box/slow", &home));
+    ask(&client, 7, fetching("/box/gated", &home));
     client.session.list_folder(b"/box".to_vec());
     let (_, listed) = client.folder();
     assert!(listed.is_ok(), "{listed:?}");
@@ -2325,12 +2327,16 @@ fn a_session_tells_how_far_a_transfer_is_and_lists_meanwhile() {
         "listed after the transfer"
     );
 
-    assert!(client.transfer(7).is_ok());
+    // Held, the transfer lasts long enough to say where it stands.
     let advanced = SessionEvent::Transfer {
         id: 7,
         news: News::Advanced { done: 0, total: 10 },
     };
-    assert!(client.events.contains(&advanced), "{:?}", client.events);
+    while !client.events.contains(&advanced) {
+        client.next();
+    }
+    gate.open();
+    assert!(client.transfer(7).is_ok());
 }
 
 #[test]

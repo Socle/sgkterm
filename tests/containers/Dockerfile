@@ -8,10 +8,13 @@ RUN apt-get update \
         microsocks sudo tinyproxy tmux \
     && rm -rf /var/lib/apt/lists/* /etc/ssh/ssh_host_*
 
-# Volumes mounted on these directories inherit their ownership.
+# Volumes mounted on these directories inherit their ownership. The tmux server
+# outlives its last session: the tests share it, and one starting a session while
+# it was leaving got "server exited unexpectedly".
 RUN useradd --create-home --uid 1000 --shell /bin/sh alice \
     && usermod --password '*' alice \
     && echo 'alice ALL=(ALL) PASSWD: ALL' >/etc/sudoers.d/alice \
+    && echo 'set -s exit-empty off' >/etc/tmux.conf \
     && mkdir -p /keytabs /shared /var/lib/sgkterm-kdc /var/lib/sgkterm-ssh \
     && chown alice /keytabs /shared /var/lib/sgkterm-kdc /var/lib/sgkterm-ssh \
     && ln -sf /var/lib/sgkterm-ssh/krb5.keytab /etc/krb5.keytab
