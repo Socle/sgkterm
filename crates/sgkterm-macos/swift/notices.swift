@@ -47,8 +47,7 @@ public func noticesStart(_ told: Told) -> Bool {
     return true
 }
 
-/// Shows a notification, asking the first time for the right to. A user who
-/// refused it is shown nothing.
+/// Shows a notification, asking the first time for the right to.
 @_cdecl("sgkterm_notice")
 public func notice(_ title: UnsafePointer<CChar>, _ body: UnsafePointer<CChar>, _ tag: UInt64) {
     guard let delegate = notices else { return }
@@ -62,13 +61,23 @@ public func notice(_ title: UnsafePointer<CChar>, _ body: UnsafePointer<CChar>, 
     let told = delegate.told
     let center = UNUserNotificationCenter.current()
     center.requestAuthorization(options: [.alert]) { granted, error in
-        if error != nil {
+        if error != nil || !granted {
             told(tag, impossible)
-        } else if granted {
+        } else {
             UNUserNotificationCenter.current().add(request) { error in
                 if error != nil { told(tag, impossible) }
             }
         }
+    }
+}
+
+/// Asks for the right to notify, and says when it is not given.
+@_cdecl("sgkterm_notices_ask")
+public func noticesAsk() {
+    guard let delegate = notices else { return }
+    let told = delegate.told
+    UNUserNotificationCenter.current().requestAuthorization(options: [.alert]) { granted, error in
+        if error != nil || !granted { told(0, impossible) }
     }
 }
 

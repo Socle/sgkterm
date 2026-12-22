@@ -483,6 +483,9 @@ pub struct Dialog {
     pub table: Option<Table>,
     /// The tags, between the fields and the choices.
     pub tags: Option<TagInput>,
+    /// How a form that stays open looked when last written, to offer to save
+    /// only what differs from it.
+    saved: Option<String>,
     /// What a form says it will do, as it is filled.
     pub preview: Option<String>,
     /// A text of several lines, after the tags.
@@ -565,6 +568,7 @@ impl Dialog {
             snippet: None,
             edited_tunnel: None,
             outcome: forms::Outcome::default(),
+            saved: None,
             language: None,
             toggles: Vec::new(),
             buttons: Vec::new(),
@@ -915,6 +919,26 @@ impl Dialog {
     /// Whether a field of this form is the opacity of a theme.
     pub fn is_opacity_field(&self, rank: usize) -> bool {
         self.kind == Kind::ThemeForm && rank == OPACITY_FIELD
+    }
+
+    /// Takes what a form holds for written.
+    pub fn kept(&mut self) {
+        self.saved = Some(self.state());
+    }
+
+    /// Whether a form that stays open holds something not written yet.
+    pub fn unwritten(&self) -> bool {
+        self.saved
+            .as_ref()
+            .is_some_and(|saved| *saved != self.state())
+    }
+
+    /// Whether a button can be chosen: not one shown inert, nor the saving of a
+    /// form that stays open and has nothing to write.
+    pub fn offers(&self, button: &Button) -> bool {
+        let nothing_to_save =
+            button.role == Role::Accept && self.saved.is_some() && !self.unwritten();
+        !button.disabled && !nothing_to_save
     }
 
     /// What the user could have changed: the fields, the boxes, the choices, the

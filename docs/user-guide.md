@@ -221,6 +221,11 @@ text = "ERROR"
 colour = "red"
 ```
 
+The system notification comes only when SGKterm is behind another application;
+in front, the tab says it. macOS asks for the right to notify when you set the
+delay: if you miss the question, allow it in *System Settings* →
+*Notifications* → *SGKterm*.
+
 To be told when a long command ends, write a number of seconds in the settings.
 SGKterm then prepares each new bash or zsh terminal by itself, without showing
 anything and without changing a file. The bash that comes with macOS is too old

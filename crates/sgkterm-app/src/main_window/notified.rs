@@ -13,6 +13,7 @@ use std::{
 use gpui::{Context, Window};
 
 use super::MainWindow;
+use crate::Preferences;
 
 const NONE: u64 = u64::MAX;
 const LOOK: Duration = Duration::from_millis(200);
@@ -21,9 +22,19 @@ static CHOSEN: AtomicU64 = AtomicU64::new(NONE);
 
 pub(super) fn watch(window: &mut Window, cx: &mut Context<MainWindow>) {
     sgkterm_macos::notice::start(|tag| CHOSEN.store(tag, Ordering::SeqCst));
+    if cx.global::<Preferences>().settings.notify_after.is_some() {
+        sgkterm_macos::notice::ask_permission();
+    }
     cx.spawn_in(window, async move |main, cx| {
+        let mut said = false;
         loop {
             cx.background_executor().timer(LOOK).await;
+            // Said once in the terminal in use: each command would repeat it.
+            if sgkterm_macos::notice::take_refused() && !said {
+                said = main
+                    .update(cx, |main, cx| main.say_notifications_refused(cx))
+                    .unwrap_or_default();
+            }
             let tag = CHOSEN.swap(NONE, Ordering::SeqCst);
             if tag != NONE
                 && main

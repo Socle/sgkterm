@@ -143,8 +143,13 @@ impl MainWindow {
         }
         // The language of what is shown stays until the next start.
         let preferences = cx.global_mut::<Preferences>();
+        // Turned on just now: the system asks its question while the user looks.
+        let notify = settings.notify_after.is_some() && preferences.settings.notify_after.is_none();
         preferences.settings = settings.clone();
         preferences.problem = None;
+        if notify {
+            sgkterm_macos::notice::ask_permission();
+        }
         // The font and its size apply at once.
         appearance::Fonts::reload(cx);
         // The page, when it is open, shows what is kept.

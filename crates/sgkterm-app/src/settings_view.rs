@@ -76,7 +76,7 @@ pub struct SettingsView {
     /// What is searched.
     query: String,
     /// The form of the category, when it has one, and how it looked when shown.
-    form: Option<(Entity<DialogView>, String)>,
+    form: Option<Entity<DialogView>>,
     appearance: Appearance,
     shortcuts: Option<Entity<ShortcutsView>>,
     focus: FocusHandle,
@@ -155,10 +155,10 @@ impl SettingsView {
     /// Leaves what the category in view holds, saving its form when it was
     /// changed; says whether it may be left.
     fn leave(&mut self, cx: &mut Context<Self>) -> bool {
-        let Some((form, shown)) = &self.form else {
+        let Some(form) = &self.form else {
             return true;
         };
-        if form.read(cx).dialog.state() == *shown {
+        if !form.read(cx).dialog.unwritten() {
             return true;
         }
         self.save(cx)
@@ -166,7 +166,7 @@ impl SettingsView {
 
     /// Writes the form in view; what cannot be understood is said in it.
     fn save(&mut self, cx: &mut Context<Self>) -> bool {
-        let Some((form, shown)) = &mut self.form else {
+        let Some(form) = &self.form else {
             return true;
         };
         let base = self.settings.clone();
@@ -177,7 +177,7 @@ impl SettingsView {
         let Some(settings) = read else {
             return false;
         };
-        *shown = form.read(cx).dialog.state();
+        form.update(cx, |form, _| form.dialog.kept());
         if settings != self.settings {
             self.settings = settings.clone();
             cx.emit(SettingsEvent::Saved(settings));
@@ -211,7 +211,6 @@ impl SettingsView {
             Category::Appearance => {}
             _ => {
                 let dialog = Dialog::settings_page(language, category, &self.settings);
-                let shown = dialog.state();
                 let form = cx.new(|cx| {
                     let mut view = DialogView::new(dialog, cx);
                     view.embed();
@@ -226,7 +225,7 @@ impl SettingsView {
                 self._heard.push(heard);
                 // The button that closes the page says whether it saves.
                 self._heard.push(cx.observe(&form, |_, _, cx| cx.notify()));
-                self.form = Some((form, shown));
+                self.form = Some(form);
             }
         }
         cx.notify();
@@ -377,7 +376,7 @@ impl SettingsView {
             (_, _, Appearance::Themes(view)) => view.focus_handle(cx),
             (_, _, Appearance::Fonts(view)) => view.focus_handle(cx),
             (_, Some(view), _) => view.focus_handle(cx),
-            (Some((view, _)), _, _) => view.focus_handle(cx),
+            (Some(view), _, _) => view.focus_handle(cx),
             _ => return,
         };
         window.focus(&target, cx);
@@ -427,7 +426,7 @@ impl Render for SettingsView {
         let edited = self
             .form
             .as_ref()
-            .is_some_and(|(form, shown)| form.read(cx).dialog.state() != *shown);
+            .is_some_and(|form| form.read(cx).dialog.unwritten());
         let sidebar = div()
             .flex()
             .flex_col()
@@ -563,7 +562,7 @@ impl SettingsView {
                     .children(
                         self.form
                             .as_ref()
-                            .map(|(form, _)| div().flex_1().min_h_0().child(form.clone())),
+                            .map(|form| div().flex_1().min_h_0().child(form.clone())),
                     )
                     .children(explanation.map(|said| div().flex_none().opacity(0.7).child(said)))
                     .child(div().flex().flex_wrap().gap_2().children(buttons))

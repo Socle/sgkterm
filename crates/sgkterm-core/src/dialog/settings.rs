@@ -130,6 +130,9 @@ impl Dialog {
             dialog = dialog.buttons(language, &[(Text::Save, Role::Accept)]);
         }
         dialog.language = Some(language);
+        if !matches!(category, Category::Appearance | Category::Keyboard) {
+            dialog.kept();
+        }
         dialog
     }
 

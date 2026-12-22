@@ -133,3 +133,22 @@ fn the_window_keeps_the_font_the_list_of_fonts_chose() {
         assert_eq!(read.font.as_deref(), Some("Menlo"), "{category:?}");
     }
 }
+
+#[test]
+fn a_page_offers_to_save_only_what_was_changed() {
+    let mut page =
+        Dialog::settings_page(Language::English, Category::Terminal, &Settings::default());
+    let save = page.buttons[0].clone();
+    assert!(!page.unwritten());
+    assert!(!page.offers(&save));
+    write(&mut page, 1, "30");
+    assert!(page.unwritten());
+    assert!(page.offers(&save));
+    // Saved, there is nothing left to save.
+    page.kept();
+    assert!(!page.offers(&save));
+    // Put back by hand, it is unchanged again.
+    write(&mut page, 1, "40");
+    write(&mut page, 1, "30");
+    assert!(!page.offers(&save));
+}
