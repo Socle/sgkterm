@@ -28,6 +28,7 @@ fn ticket(left: i64) -> Held {
     Held {
         cache: "FILE:/tmp/ticket".to_owned(),
         principal: "alice@SGKTERM.TEST".to_owned(),
+        starts: SystemTime::UNIX_EPOCH,
         ends: if left < 0 { now() - away } else { now() + away },
         renewable_until: None,
     }

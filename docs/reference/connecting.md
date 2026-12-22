@@ -89,7 +89,9 @@ ticket with your password and, if the account needs one, a one-time code.
 
 - For a one-time code, a computer not configured with the authority of the realm
   needs `kerberos_ca_file`.
-- *Renew this ticket* renews it before its end, and tells you when it ends.
+- *Renew this ticket* renews it from half of its life, so that it has time left
+  when the computer goes to sleep, and tells you when it ends. A ticket that
+  reaches its end during a sleep can no longer be renewed.
 - With the password kept in the vault, and no code, the next ticket is obtained
   by itself once the vault is open.
 - A refused sign-in is never retried by itself, so that the account is not locked.

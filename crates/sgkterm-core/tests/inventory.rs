@@ -271,6 +271,7 @@ fn ticket(principal: &str, ends: SystemTime) -> TicketStatus {
     TicketStatus::Valid(Held {
         cache: "FILE:/tmp/ticket".to_owned(),
         principal: principal.to_owned(),
+        starts: SystemTime::UNIX_EPOCH,
         ends,
         renewable_until: None,
     })
