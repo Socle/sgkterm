@@ -9,7 +9,7 @@
 #
 # The script holds one command a line: wait SECONDS, shot NAME, key CHORD,
 # type TEXT, click X Y, dblclick X Y, rightclick X Y, middleclick X Y,
-# drag X Y X Y. The home folder, copied, is that of the application: only ever
+# drag X Y X Y, press X Y, release X Y, wheelup X Y NOTCHES, wheeldown X Y NOTCHES. The home folder, copied, is that of the application: only ever
 # give it invented files.
 set -eu
 
@@ -44,6 +44,10 @@ if [ "${1:-}" = --play ]; then
         dblclick) move "$first" "$second" && xdotool click --repeat 2 --delay 80 1 ;;
         rightclick) move "$first" "$second" && xdotool click 3 ;;
         middleclick) move "$first" "$second" && xdotool click 2 ;;
+        press) move "$first" "$second" && xdotool mousedown 1 ;;
+        release) move "$first" "$second" && xdotool mouseup 1 ;;
+        wheelup) move "$first" "$second" && xdotool click --repeat "$third" --delay 60 4 ;;
+        wheeldown) move "$first" "$second" && xdotool click --repeat "$third" --delay 60 5 ;;
         drag)
             move "$first" "$second" && xdotool mousedown 1
             move "$third" "$fourth" && xdotool mouseup 1
