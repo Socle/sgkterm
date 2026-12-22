@@ -942,6 +942,8 @@ texts! {
     NotifyField => ("Notify when a command ends after (seconds)", "Prévenir à la fin d’une commande de plus de (secondes)", "Avisar al terminar un comando de más de (segundos)"),
     /// What that field needs.
     NotifyHint => ("Empty: never. Else a hidden line is typed in bash and zsh, servers too, and removed from bash history: check your rules allow it.", "Vide : jamais. Sinon, ligne non affichée dans bash et zsh, serveurs compris, retirée de l’historique bash : vos règles le permettent-elles ?", "Vacío: nunca. Si no, línea oculta en bash y zsh, servidores incluidos, borrada del historial de bash: ¿lo permiten sus normas?"),
+    /// Said when the system does not let the application notify.
+    NotificationsRefused => ("SGKterm is not allowed to notify. Allow it in System Settings, Notifications, SGKterm.", "SGKterm n’a pas le droit de notifier. Autorisez-le dans Réglages Système, Notifications, SGKterm.", "SGKterm no puede enviar notificaciones. Permítalo en Ajustes del Sistema, Notificaciones, SGKterm."),
     /// The time without activity after which the vault locks.
     LockField => ("Lock the vault after (minutes)", "Verrouiller le coffre après (minutes)", "Bloquear la caja fuerte tras (minutos)"),
     /// What that field needs.

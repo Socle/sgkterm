@@ -7,11 +7,10 @@
 //! linked: where the tool is missing nothing is shown.
 
 use std::{
-    collections::HashMap,
     ffi::OsString,
     process::{Command, Stdio},
     sync::{
-        Mutex, OnceLock, PoisonError,
+        OnceLock,
         atomic::{AtomicBool, Ordering},
     },
     thread,
@@ -19,10 +18,15 @@ use std::{
 
 use crate::system;
 
+/// The icon and the desktop file the Linux packages install: the first gives
+/// the logo, the second lets the desktop file the notification under SGKterm.
+const ICON: &str = "--icon=com.sgkterm.desktop";
+const DESKTOP: &str = "--hint=string:desktop-entry:com.sgkterm.desktop";
+
 /// Whether the system shows notifications under the name of the application.
 static OWN: AtomicBool = AtomicBool::new(false);
-/// What was asked of it, to show otherwise should it not take it.
-static ASKED: Mutex<Option<HashMap<u64, (String, String)>>> = Mutex::new(None);
+/// Whether it would not show one, and the user was not told yet.
+static REFUSED: AtomicBool = AtomicBool::new(false);
 static CHOSEN: OnceLock<Box<dyn Fn(u64) + Send + Sync>> = OnceLock::new();
 
 extern "C" fn told(tag: u64, what: i32) {
@@ -32,12 +36,9 @@ extern "C" fn told(tag: u64, what: i32) {
         }
         return;
     }
-    // From now on the tool of the system is used.
-    OWN.store(false, Ordering::SeqCst);
-    let asked = ASKED.lock().unwrap_or_else(PoisonError::into_inner);
-    if let Some((title, body)) = asked.as_ref().and_then(|asked| asked.get(&tag)) {
-        show(title, body);
-    }
+    // The tool of the system would show it under another name and logo, and a
+    // click would open another program: the user is told instead.
+    REFUSED.store(true, Ordering::SeqCst);
 }
 
 /// Prepares notifications under the name of the application, where the system
@@ -48,10 +49,23 @@ pub fn start(chosen: impl Fn(u64) + Send + Sync + 'static) {
     }
 }
 
+/// Asks the right to notify ahead of the first notification, while the user is
+/// looking: unseen, the question of the system goes away unanswered.
+pub fn ask_permission() {
+    if OWN.load(Ordering::SeqCst) {
+        system::notices_ask();
+    }
+}
+
+/// Whether the system refused a notification since this was last asked.
+pub fn take_refused() -> bool {
+    REFUSED.swap(false, Ordering::SeqCst)
+}
+
 /// Shows a notification about what `tag` designates, whose click is told to
-/// the one given to [`start`]. On macOS, where the system does not take it as
-/// the application's, the tool of the system shows it and a click leads nowhere;
-/// so does a Linux tool too old to hear of clicks.
+/// the one given to [`start`]. A macOS program outside a bundle has no name to
+/// show it under: the tool of the system does, and a click leads nowhere; so
+/// does a Linux tool too old to hear of clicks.
 pub fn show_about(tag: u64, title: &str, body: &str) {
     if cfg!(target_os = "linux") {
         show_and_wait(tag, title, body);
@@ -61,11 +75,6 @@ pub fn show_about(tag: u64, title: &str, body: &str) {
         show(title, body);
         return;
     }
-    ASKED
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .get_or_insert_default()
-        .insert(tag, (title.to_owned(), body.to_owned()));
     system::notice(title, body, tag);
 }
 
@@ -74,6 +83,8 @@ pub fn show_about(tag: u64, title: &str, body: &str) {
 pub fn waiting_command(title: &str, body: &str) -> Vec<OsString> {
     [
         "--app-name=SGKterm",
+        ICON,
+        DESKTOP,
         "--wait",
         "--action=default=SGKterm",
         "--",
@@ -139,7 +150,7 @@ pub fn command(title: &str, body: &str) -> (&'static str, Vec<OsString>) {
         ];
         ("osascript", args.into_iter().map(OsString::from).collect())
     } else {
-        let args = ["--app-name=SGKterm", "--", title, body];
+        let args = ["--app-name=SGKterm", ICON, DESKTOP, "--", title, body];
         (
             "notify-send",
             args.into_iter().map(OsString::from).collect(),
@@ -169,6 +180,13 @@ pub fn show(title: &str, body: &str) {
 #[cfg(test)]
 mod tests {
     use super::{command, waiting_command};
+
+    #[test]
+    fn a_linux_notification_bears_the_icon_and_the_name_of_the_application() {
+        let args = waiting_command("web", "Finished");
+        assert!(args.contains(&"--icon=com.sgkterm.desktop".into()));
+        assert!(args.contains(&"--hint=string:desktop-entry:com.sgkterm.desktop".into()));
+    }
 
     #[test]
     fn waiting_for_a_click_keeps_the_texts_apart_too() {

@@ -736,6 +736,19 @@ impl MainWindow {
 
     /// Brings the application forward on the pane a notification was about,
     /// if it is still there.
+    /// Says, in the terminal in use, that the system refuses notifications.
+    /// False when there is none to say it in.
+    pub(super) fn say_notifications_refused(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(view) = self.active_view() else {
+            return false;
+        };
+        let language = cx.global::<Preferences>().language;
+        view.update(cx, |view, cx| {
+            view.note(language.text(Text::NotificationsRefused), cx);
+        });
+        true
+    }
+
     pub(super) fn show_notified(&mut self, tag: u64, window: &mut Window, cx: &mut Context<Self>) {
         cx.activate(true);
         window.activate_window();

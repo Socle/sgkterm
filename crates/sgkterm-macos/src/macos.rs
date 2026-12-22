@@ -46,6 +46,7 @@ unsafe extern "C" {
     safe fn sgkterm_on_sleep(callback: extern "C" fn());
     safe fn sgkterm_notices_start(told: extern "C" fn(u64, i32)) -> bool;
     fn sgkterm_notice(title: *const c_char, body: *const c_char, tag: u64);
+    safe fn sgkterm_notices_ask();
     safe fn sgkterm_attention();
     safe fn sgkterm_updates_start(waits: extern "C" fn()) -> bool;
     safe fn sgkterm_updates_check();
@@ -171,6 +172,10 @@ pub fn quarantine(file: &File) -> io::Result<()> {
 
 pub(crate) fn notices_start(told: extern "C" fn(u64, i32)) -> bool {
     sgkterm_notices_start(told)
+}
+
+pub(crate) fn notices_ask() {
+    sgkterm_notices_ask();
 }
 
 pub(crate) fn notice(title: &str, body: &str, tag: u64) {
