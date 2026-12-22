@@ -6,6 +6,7 @@
 //!
 //! The emulation is that of `alacritty_terminal`.
 
+mod commands;
 mod folder;
 mod lines;
 mod marks;
@@ -283,6 +284,8 @@ pub struct Terminal {
     whereabouts: Whereabouts,
     /// What the shell signals of its commands.
     marks: Marks,
+    /// Whether a mark was ever left on a line: without, none is looked for.
+    marked: bool,
     /// The words coloured in the output.
     patterns: Vec<Pattern>,
     /// Cuts the pictures out of the output.
@@ -320,6 +323,7 @@ impl Terminal {
             pinned: (0, 0),
             whereabouts: Whereabouts::default(),
             marks: Marks::default(),
+            marked: false,
             patterns: Vec::new(),
             splitter: Splitter::default(),
             pictures: Pictures::default(),
@@ -332,12 +336,22 @@ impl Terminal {
         // The program writes: what is a line is its to say again.
         self.pinned = (0, 0);
         self.whereabouts.read(bytes);
-        self.marks.read(bytes);
-        for chunk in self.splitter.split(bytes) {
-            match chunk {
-                Chunk::Plain(bytes) => self.parser.advance(&mut self.term, &bytes),
-                Chunk::File(sequence) => self.show_picture(&sequence),
+        // Cut after each mark of a command, which is about the line the cursor
+        // is on once what precedes it is drawn.
+        let mut rest = bytes;
+        while !rest.is_empty() {
+            let (read, mark) = self.marks.read(rest);
+            let (now, later) = rest.split_at(read);
+            for chunk in self.splitter.split(now) {
+                match chunk {
+                    Chunk::Plain(bytes) => self.parser.advance(&mut self.term, &bytes),
+                    Chunk::File(sequence) => self.show_picture(&sequence),
+                }
             }
+            if let Some(mark) = mark {
+                self.pin_command(mark);
+            }
+            rest = later;
         }
         self.drain_events()
     }
@@ -574,7 +588,7 @@ impl Terminal {
     pub fn selected_text(&self) -> Option<String> {
         self.term
             .selection_to_string()
-            .map(|text| pictures::without_placeholders(&text))
+            .map(|text| commands::without_marks(&text))
             .filter(|text| !text.is_empty())
     }
 
@@ -750,7 +764,10 @@ impl Terminal {
             } else {
                 cell.zerowidth().unwrap_or_default()
             };
-            let alone = cell.flags.contains(Flags::WIDE_CHAR) || (!marks.is_empty() && !hidden);
+            // What a command left on its line shows nothing.
+            let shown = || marks.iter().copied().filter(|&m| !commands::is_mark(m));
+            let alone =
+                cell.flags.contains(Flags::WIDE_CHAR) || (!hidden && shown().next().is_some());
             let next = TextRun {
                 column,
                 text: String::new(),
@@ -777,7 +794,7 @@ impl Terminal {
             if let Some(run) = row.runs.last_mut() {
                 run.text.push(character);
                 if !hidden {
-                    run.text.extend(marks);
+                    run.text.extend(shown());
                 }
             }
             open = !alone;

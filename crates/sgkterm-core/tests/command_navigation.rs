@@ -1,0 +1,121 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! Going from one command to another in the history, and taking its output.
+
+use sgkterm_core::{
+    terminal::{CellPoint, SelectionKind, Terminal, TerminalSize},
+    theme::Theme,
+};
+
+fn terminal(rows: u16) -> Terminal {
+    Terminal::new(TerminalSize::new(40, rows), 100, Theme::dark())
+}
+
+/// What a shell that signals its commands writes around one.
+fn run(terminal: &mut Terminal, command: &str, output: &str) {
+    terminal.advance(format!("$ {command}\r\n\x1b]133;C\x07{output}\x1b]133;D;0\x07").as_bytes());
+}
+
+fn top(terminal: &Terminal) -> String {
+    terminal.screen().rows[0].text()
+}
+
+#[test]
+fn the_view_goes_from_a_command_to_the_one_before_and_back() {
+    let mut terminal = terminal(5);
+    run(&mut terminal, "one", "a\r\nb\r\nc\r\nd\r\ne\r\nf\r\n");
+    run(&mut terminal, "two", "g\r\nh\r\ni\r\nj\r\nk\r\nl\r\n");
+    terminal.advance(b"$ ");
+
+    assert!(terminal.jump_to_command(true));
+    assert_eq!(top(&terminal), "$ two");
+    assert!(terminal.jump_to_command(true));
+    assert_eq!(top(&terminal), "$ one");
+    // Nothing older: the view stays.
+    assert!(!terminal.jump_to_command(true));
+    assert_eq!(top(&terminal), "$ one");
+    assert!(terminal.jump_to_command(false));
+    assert_eq!(top(&terminal), "$ two");
+    // Past the last one, the live screen.
+    assert!(terminal.jump_to_command(false));
+    assert_eq!(terminal.screen().rows.last().unwrap().text(), "$");
+}
+
+#[test]
+fn the_output_of_the_last_command_is_given_whole_and_alone() {
+    let mut terminal = terminal(5);
+    run(&mut terminal, "one", "first\r\n");
+    run(&mut terminal, "two", "a\r\nb\r\nc\r\nd\r\ne\r\nf\r\n");
+    terminal.advance(b"$ ");
+    assert_eq!(terminal.last_output().as_deref(), Some("a\nb\nc\nd\ne\nf"));
+}
+
+#[test]
+fn an_output_without_a_last_line_break_or_without_anything() {
+    let mut terminal = terminal(5);
+    run(&mut terminal, "printf x", "x");
+    assert_eq!(terminal.last_output().as_deref(), Some("x"));
+    terminal.advance(b"\r\n");
+    run(&mut terminal, "true", "");
+    terminal.advance(b"$ ");
+    assert_eq!(terminal.last_output(), None);
+}
+
+#[test]
+fn a_command_still_running_gives_what_it_wrote_so_far() {
+    let mut terminal = terminal(5);
+    terminal.advance(b"$ tail\r\n\x1b]133;C\x07first\r\nsecond\r\n");
+    assert_eq!(terminal.last_output().as_deref(), Some("first\nsecond"));
+}
+
+#[test]
+fn a_shell_that_signals_nothing_has_no_command_to_go_to() {
+    let mut terminal = terminal(5);
+    terminal.advance(b"$ one\r\na\r\n$ ");
+    assert!(!terminal.jump_to_command(true));
+    assert_eq!(terminal.last_output(), None);
+}
+
+#[test]
+fn the_marks_left_on_the_lines_are_neither_copied_nor_searched() {
+    let mut terminal = terminal(5);
+    run(&mut terminal, "one", "a\r\n");
+    terminal.start_selection(CellPoint::left(0, 0), SelectionKind::Characters);
+    terminal.extend_selection(CellPoint {
+        column: 39,
+        row: 1,
+        right_half: true,
+    });
+    assert_eq!(terminal.selected_text().unwrap().trim_end(), "$ one\na");
+    assert_eq!(terminal.screen().rows[0].text(), "$ one");
+}
+
+#[test]
+fn the_marks_follow_a_resize() {
+    let mut terminal = terminal(5);
+    run(
+        &mut terminal,
+        "one",
+        "a line longer than the narrow screen\r\n",
+    );
+    run(&mut terminal, "two", "b\r\nc\r\nd\r\ne\r\nf\r\ng\r\n");
+    terminal.advance(b"$ ");
+    terminal.resize(TerminalSize::new(12, 5));
+    assert!(terminal.jump_to_command(true));
+    assert_eq!(top(&terminal), "$ two");
+    assert!(terminal.jump_to_command(true));
+    assert_eq!(top(&terminal), "$ one");
+}
+
+#[test]
+fn a_command_gone_from_a_full_history_is_not_gone_to() {
+    let mut terminal = Terminal::new(TerminalSize::new(40, 5), 8, Theme::dark());
+    run(&mut terminal, "old", "x\r\n");
+    run(&mut terminal, "new", &"y\r\n".repeat(10));
+    terminal.advance(b"$ ");
+    assert!(terminal.jump_to_command(true));
+    assert_eq!(top(&terminal), "$ new");
+    assert!(!terminal.jump_to_command(true));
+}

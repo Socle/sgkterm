@@ -31,7 +31,7 @@ struct Written {
 
 impl Terminal {
     /// Whether a row goes on in the next one.
-    fn wraps(&self, line: Line) -> bool {
+    pub(super) fn wraps(&self, line: Line) -> bool {
         let last = self.term.last_column();
         self.term.grid()[line][last].flags.contains(Flags::WRAPLINE)
     }
@@ -62,6 +62,9 @@ impl Terminal {
                 }
                 let character = if cell.c == '\t' { ' ' } else { cell.c };
                 let marks = cell.zerowidth().unwrap_or_default();
+                let marks = marks
+                    .iter()
+                    .filter(|&&mark| !super::commands::is_mark(mark));
                 for character in std::iter::once(&character).chain(marks) {
                     written.text.push(*character);
                     written.cells.push(Point::new(written.last, Column(column)));

@@ -101,6 +101,9 @@ templates for FreeIPA and Active Directory (replace the example names).
 | Split top and bottom | ⇧⌘D | Ctrl+Shift+E |
 | Close a pane | ⌘W | Ctrl+Shift+W |
 | Search the output | ⌘F | Ctrl+Shift+F |
+| Previous command | ⌘↑ | Ctrl+Shift+PageUp |
+| Next command | ⌘↓ | Ctrl+Shift+PageDown |
+| Copy the last output | ⇧⌘C | Ctrl+Alt+Shift+C |
 | Larger terminal text | ⌘+ | Ctrl+Shift++ |
 | Smaller terminal text | ⌘- | Ctrl+Shift+- |
 | Usual terminal text size | ⌘0 | Ctrl+Shift+0 |
@@ -230,6 +233,10 @@ To be told when a long command ends, write a number of seconds in the settings.
 SGKterm then prepares each new bash or zsh terminal by itself, without showing
 anything and without changing a file. The bash that comes with macOS is too old
 for this: use zsh.
+
+The same setting lets you go from one command to the one before or after in the
+history, and copy what the last command wrote, from the shortcuts above or the
+*Edit* menu.
 
 While a command runs, its tab shows a turning sign and the name of the session
 (not with `tmux`). A tab you are not looking at shows `●` for new lines, `✓` or `✗` for a long

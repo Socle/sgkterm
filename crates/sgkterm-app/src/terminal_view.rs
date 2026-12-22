@@ -50,7 +50,9 @@ use sgkterm_core::{
 
 use crate::{
     Preferences,
-    actions::{self, Copy, Find, FindNewer, FindOlder, Paste},
+    actions::{
+        self, Copy, CopyOutput, Find, FindNewer, FindOlder, NextCommand, Paste, PreviousCommand,
+    },
     appearance,
     chooser_view::ChooserView,
     dialog_view::{DialogEvent, DialogView},
@@ -427,6 +429,7 @@ impl TerminalView {
             there: true,
             vault_open: false,
             selection: self.terminal.selected_text().is_some(),
+            output: self.terminal.has_output(),
             shared: self.shared && !self.is_empty_pane(),
             remote: matches!(self.origin, Origin::Remote { .. }),
             ready: self.is_ready(),
@@ -1975,6 +1978,24 @@ impl TerminalView {
         self.search(Step::Newer, cx);
     }
 
+    fn previous_command(&mut self, _: &PreviousCommand, _: &mut Window, cx: &mut Context<Self>) {
+        if self.terminal.jump_to_command(true) {
+            cx.notify();
+        }
+    }
+
+    fn next_command(&mut self, _: &NextCommand, _: &mut Window, cx: &mut Context<Self>) {
+        if self.terminal.jump_to_command(false) {
+            cx.notify();
+        }
+    }
+
+    fn copy_output(&mut self, _: &CopyOutput, _: &mut Window, cx: &mut Context<Self>) {
+        if let Some(text) = self.terminal.last_output() {
+            cx.write_to_clipboard(ClipboardItem::new_string(text));
+        }
+    }
+
     /// Where the link under the pointer really leads.
     fn link_label(
         &self,
@@ -2196,6 +2217,9 @@ impl Render for TerminalView {
             .on_action(cx.listener(Self::open_find))
             .on_action(cx.listener(Self::find_older))
             .on_action(cx.listener(Self::find_newer))
+            .on_action(cx.listener(Self::previous_command))
+            .on_action(cx.listener(Self::next_command))
+            .on_action(cx.listener(Self::copy_output))
             .on_key_down(cx.listener(Self::key_down))
             .on_modifiers_changed(cx.listener(Self::modifiers_changed))
             .on_hover(cx.listener(Self::pointer_over))

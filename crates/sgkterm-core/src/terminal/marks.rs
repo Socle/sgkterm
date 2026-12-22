@@ -37,8 +37,9 @@ pub(super) struct Marks {
 }
 
 impl Marks {
-    /// Reads what the program wrote.
-    pub(super) fn read(&mut self, bytes: &[u8]) {
+    /// Reads what the program wrote, up to the end of the first mark in it.
+    /// Says how many bytes were read, and the mark.
+    pub(super) fn read(&mut self, bytes: &[u8]) -> (usize, Option<Mark>) {
         let mut rest = bytes;
         while !rest.is_empty() {
             if self.partial.is_none() {
@@ -50,28 +51,30 @@ impl Marks {
                 }
                 continue;
             }
-            self.take(rest[0]);
+            let mark = self.take(rest[0]);
             rest = &rest[1..];
+            if mark.is_some() {
+                return (bytes.len() - rest.len(), mark);
+            }
         }
+        (bytes.len(), None)
     }
 
     /// Reads a byte of a sequence under way.
-    fn take(&mut self, byte: u8) {
-        let Some(partial) = &mut self.partial else {
-            return;
-        };
+    fn take(&mut self, byte: u8) -> Option<Mark> {
+        let partial = self.partial.as_mut()?;
         match byte {
             // The end of a sequence; the sign of the other way may begin the
             // next one.
             0x07 | ESCAPE => {
                 let done = std::mem::take(partial);
                 self.partial = (byte == ESCAPE).then(Vec::new);
-                if let Some(mark) = mark_of(&done) {
-                    if self.found.len() == MOST {
-                        self.found.remove(0);
-                    }
-                    self.found.push(mark);
+                let mark = mark_of(&done)?;
+                if self.found.len() == MOST {
+                    self.found.remove(0);
                 }
+                self.found.push(mark);
+                return Some(mark);
             }
             // Cancelled.
             0x18 | 0x1a => self.partial = None,
@@ -81,6 +84,7 @@ impl Marks {
             _ if partial.len() >= LONGEST => self.partial = None,
             byte => partial.push(byte),
         }
+        None
     }
 
     /// What was read since the last time, oldest first.

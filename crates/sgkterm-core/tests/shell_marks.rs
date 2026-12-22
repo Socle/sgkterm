@@ -15,7 +15,8 @@ use std::{
 use sgkterm_core::{
     session::{LocalShell, SessionEvent, spawn_local},
     shell_marks::{self, Due, Opening},
-    terminal::TerminalSize,
+    terminal::{Terminal, TerminalSize},
+    theme::Theme,
 };
 
 /// What the shell writes until `wanted` appears, or for ten seconds.
@@ -187,4 +188,47 @@ fn a_silent_shell_is_typed_into_and_a_line_that_never_ends_is_shown() {
     );
     assert!(opening.done());
     assert_eq!(opening.deadline(), None);
+}
+
+/// With the shell macOS gives: what it writes is read by a terminal.
+#[test]
+fn a_terminal_finds_the_output_of_a_command_of_zsh() {
+    let zsh = "/bin/zsh";
+    if !Path::new(zsh).exists() {
+        return;
+    }
+    let folder = tempfile::tempdir().expect("a folder");
+    shell_marks::write_zsh_start(folder.path()).expect("written");
+    // Their files are not read: the folder stands for the home.
+    let shell = LocalShell::command(
+        "/usr/bin/env",
+        [
+            "-i".to_owned(),
+            "TERM=xterm-256color".to_owned(),
+            "PATH=/usr/bin:/bin".to_owned(),
+            format!("HOME={}", folder.path().display()),
+            format!("ZDOTDIR={}", folder.path().display()),
+            zsh.to_owned(),
+            "-i".to_owned(),
+        ],
+    );
+    let session = spawn_local(&shell, TerminalSize::new(80, 24)).expect("the shell starts");
+    let mut terminal = Terminal::new(TerminalSize::new(80, 24), 100, Theme::dark());
+    // The last one ends without a line break, which zsh marks in its own way.
+    for line in ["printf 'one\\ntwo\\n'", "printf three"] {
+        session.write(format!("{line}\r").into_bytes());
+        let wanted = if line.ends_with("three") {
+            "three"
+        } else {
+            "one\ntwo"
+        };
+        let end = Instant::now() + Duration::from_secs(10);
+        while terminal.last_output().as_deref() != Some(wanted) && Instant::now() < end {
+            match session.events().try_recv() {
+                Ok(SessionEvent::Output(bytes)) => drop(terminal.advance(&bytes)),
+                _ => std::thread::sleep(Duration::from_millis(20)),
+            }
+        }
+        assert_eq!(terminal.last_output().as_deref(), Some(wanted));
+    }
 }

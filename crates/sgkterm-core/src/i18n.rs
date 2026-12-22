@@ -2549,6 +2549,12 @@ texts! {
     FindOlder => ("Result above", "Résultat plus haut", "Resultado más arriba"),
     /// Goes to what was found below.
     FindNewer => ("Result below", "Résultat plus bas", "Resultado más abajo"),
+    /// Goes to the command above in the history.
+    PreviousCommand => ("Previous command", "Commande précédente", "Comando anterior"),
+    /// Goes to the command below.
+    NextCommand => ("Next command", "Commande suivante", "Comando siguiente"),
+    /// Copies what the last command wrote.
+    CopyOutput => ("Copy the last output", "Copier la dernière sortie", "Copiar la última salida"),
     /// A search found nothing.
     NoResult => ("No result", "Aucun résultat", "Sin resultados"),
     /// A link that is shown but never opened.

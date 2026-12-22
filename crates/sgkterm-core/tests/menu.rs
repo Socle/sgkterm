@@ -18,6 +18,7 @@ fn at(selection: bool, shared: bool, remote: bool) -> TerminalPlace {
     TerminalPlace {
         there: true,
         selection,
+        output: true,
         shared,
         remote,
         ready: remote,
@@ -46,6 +47,7 @@ fn offers_the_clipboard_then_the_panes_and_the_tabs() {
         [
             Some((Command::Copy, true)),
             Some((Command::Paste, true)),
+            Some((Command::CopyOutput, true)),
             Some((Command::Find, true)),
             Some((Command::Diagnose, true)),
             Some((Command::Summary, true)),
@@ -273,6 +275,7 @@ fn a_section_shows_its_groups_with_their_keys_and_what_applies() {
     let busy = TerminalPlace {
         there: true,
         selection: true,
+        output: true,
         shared: true,
         remote: true,
         ready: true,
