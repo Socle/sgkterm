@@ -248,6 +248,12 @@ At such a prompt, a click in the command you are typing moves the cursor there,
 on any of its lines when it was pasted or brought back from the history. After a
 `>` prompt, the shell only lets the current line be edited.
 
+Some programs ask to tell apart keys that a terminal usually confuses, such as
+Shift+Enter and Enter, or Ctrl+I and Tab. SGKterm does it for them, without any
+setting, and only while they ask. If Ctrl+C stops interrupting after such a
+program died on a server, type `reset` and press Enter
+([details](reference/terminals.md#keyboard)).
+
 While a command runs, its tab shows a turning sign and the name of the session
 (not with `tmux`). A tab you are not looking at shows `●` for new lines, `✓` or `✗` for a long
 command that ended. Clicking the notification opens that terminal. The Dock icon also

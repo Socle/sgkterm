@@ -37,6 +37,8 @@ signs you in, with Kerberos if you have it. In English, French and Spanish.
 ![The command palette over the home page](docs/images/palette.png)
 
 - Tabs and panes, saved as workspaces; type in several panes at once.
+- Tells apart keys such as Shift+Enter and Enter for the programs that ask for
+  it (first level of the kitty keyboard protocol).
 - Run one command on many servers.
 - Snippets, command palette, search in the output, themes, pictures in the
   terminal.
