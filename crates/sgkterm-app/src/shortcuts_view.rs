@@ -188,7 +188,7 @@ impl Render for ShortcutsView {
             .iter()
             .enumerate()
             .map(|(rank, row)| {
-                div()
+                let line = div()
                     .id(("shortcut", rank))
                     .flex()
                     .flex_none()
@@ -216,7 +216,26 @@ impl Render for ShortcutsView {
                             view.list.capture();
                         }
                         cx.notify();
+                    }));
+                // One child per row, its heading with it: the list is scrolled
+                // to a row by its rank.
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_none()
+                    .children(self.list.heading(rank).map(|heading| {
+                        div()
+                            .px_2()
+                            .pt_3()
+                            .pb_1()
+                            .border_b_1()
+                            .border_color(appearance::colour(theme.border()))
+                            .text_size(px(11.0))
+                            .font_weight(gpui::FontWeight::BOLD)
+                            .opacity(0.7)
+                            .child(heading)
                     }))
+                    .child(line)
             })
             .collect();
 

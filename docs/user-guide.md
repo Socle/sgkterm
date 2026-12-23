@@ -210,7 +210,7 @@ setting ("history", "lock", "font"…).
 | General | Language, updates (when your build updates itself) |
 | Appearance | Theme, font, text size of the terminals, highlighted words |
 | Terminal | History, notice at the end of a command, Option key (macOS) |
-| Keyboard | The list of shortcuts, with its own search |
+| Keyboard | The list of shortcuts, under the headings of the menus, searched by name, menu or shortcut |
 | Security | Time before the vault locks, delegation of the Kerberos ticket, and buttons to the vault, the keys and the master password |
 | Kerberos | Authority of the realm, configuration, ticket |
 | Advanced | SSH agent |

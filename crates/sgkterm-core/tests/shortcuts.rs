@@ -339,8 +339,11 @@ fn the_list_shows_each_command_with_its_shortcuts() {
 /// The list on a command.
 fn on(command: Command, shortcuts: &Shortcuts) -> ShortcutList {
     let mut list = ShortcutList::new(Language::English, shortcuts);
-    let rank = Command::ALL.iter().position(|&own| own == command);
-    list.list.select(rank.unwrap());
+    let found = (0..list.list.rows.len()).any(|rank| {
+        list.list.select(rank);
+        list.command() == Some(command)
+    });
+    assert!(found, "{command:?} is listed");
     list
 }
 
@@ -562,4 +565,39 @@ fn typing_and_erasing_edit_the_search_and_give_up_a_change_under_way() {
     list.search("", &shortcuts);
     list.erase(&shortcuts);
     assert_eq!(list.query(), "");
+}
+
+#[test]
+fn the_list_of_shortcuts_is_grouped_as_the_menus_are() {
+    let shortcuts = Shortcuts::new(System::Mac);
+    let mut list = ShortcutList::new(Language::English, &shortcuts);
+
+    let headings: Vec<_> = (0..list.list.rows.len())
+        .filter_map(|rank| list.heading(rank))
+        .collect();
+    let expected: Vec<_> = [
+        Text::TabMenu,
+        Text::PaneMenu,
+        Text::EditMenu,
+        Text::ViewMenu,
+        Text::SecurityMenu,
+        Text::ToolsMenu,
+        Text::WindowMenu,
+        Text::ApplicationMenu,
+    ]
+    .into_iter()
+    .map(|text| Language::English.text(text))
+    .collect();
+    assert_eq!(headings, expected);
+    // Every command is still there, once.
+    assert_eq!(list.list.rows.len(), Command::ALL.len());
+
+    // A search keeps the heading of what it finds, and finds by category too.
+    list.search("paste", &shortcuts);
+    assert_eq!(
+        list.heading(0),
+        Some(Language::English.text(Text::EditMenu))
+    );
+    list.search(Language::English.text(Text::PaneMenu), &shortcuts);
+    assert!(list.list.rows.iter().any(|row| row.title.contains("Split")));
 }
