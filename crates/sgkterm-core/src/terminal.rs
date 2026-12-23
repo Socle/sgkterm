@@ -290,6 +290,8 @@ pub struct Terminal {
     marked: bool,
     /// The command the shell said it is about to run.
     saying: Option<String>,
+    /// Whether the last thing said is that a prompt waits.
+    at_prompt: bool,
     /// The command the user went to, counted from the newest.
     chosen: Option<usize>,
     /// The words coloured in the output.
@@ -331,6 +333,7 @@ impl Terminal {
             marks: Marks::default(),
             marked: false,
             saying: None,
+            at_prompt: false,
             chosen: None,
             patterns: Vec::new(),
             splitter: Splitter::default(),

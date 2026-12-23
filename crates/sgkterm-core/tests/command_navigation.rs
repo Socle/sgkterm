@@ -256,3 +256,75 @@ fn an_endless_command_keeps_the_marks() {
     assert_eq!(terminal.command(), None);
     assert_eq!(terminal.last_output().as_deref(), Some("o"));
 }
+
+#[test]
+fn the_output_of_the_command_clicked_is_selected() {
+    let mut terminal = terminal(12);
+    run(&mut terminal, "one", "a\r\nb\r\n");
+    run(&mut terminal, "two", "c\r\n");
+    terminal.advance(b"$ ");
+    // On the command, or on a line of its output.
+    for row in [0, 2] {
+        assert!(terminal.select_output_at(CellPoint::left(0, row)));
+        assert_eq!(terminal.selected_text().unwrap().trim_end(), "a\nb");
+    }
+    assert!(terminal.select_output_at(CellPoint::left(5, 4)));
+    assert_eq!(terminal.selected_text().unwrap().trim_end(), "c");
+    // The prompt waiting wrote nothing.
+    assert!(!terminal.select_output_at(CellPoint::left(0, 5)));
+}
+
+/// A prompt waiting with a command being typed, the cursor at its end.
+fn typing(columns: u16, command: &str) -> Terminal {
+    let mut terminal = Terminal::new(TerminalSize::new(columns, 6), 100, Theme::dark());
+    terminal.advance(b"$ \x1b]133;B\x07");
+    terminal.advance(command.as_bytes());
+    terminal
+}
+
+fn click(terminal: &Terminal, column: u16, row: u16) -> Option<String> {
+    let moves = terminal.cursor_moves(CellPoint::left(column, row))?;
+    Some(String::from_utf8(moves).unwrap())
+}
+
+#[test]
+fn a_click_in_the_command_typed_moves_the_cursor_there() {
+    let terminal = typing(40, "echo abc");
+    // From the column 10 to the column 7.
+    assert_eq!(click(&terminal, 7, 0), Some("\x1b[D".repeat(3)));
+    // In the prompt, its end is meant.
+    assert_eq!(click(&terminal, 0, 0), Some("\x1b[D".repeat(8)));
+    // Past the text, or where the cursor is, there is nothing to do.
+    assert_eq!(click(&terminal, 30, 0), None);
+    assert_eq!(click(&terminal, 10, 0), None);
+    // Another line is not the command.
+    assert_eq!(click(&terminal, 3, 2), None);
+}
+
+#[test]
+fn a_click_crosses_wrapped_rows_and_wide_characters() {
+    let mut terminal = typing(10, "0123456789ab");
+    assert_eq!(click(&terminal, 2, 0), Some("\x1b[D".repeat(12)));
+    terminal.advance(b"\r\x1b[1A\x1b[2C");
+    assert_eq!(click(&terminal, 3, 1), Some("\x1b[C".repeat(11)));
+
+    let terminal = typing(40, "a漢b");
+    assert_eq!(click(&terminal, 3, 0), Some("\x1b[D".repeat(2)));
+}
+
+#[test]
+fn the_keys_of_the_cursor_are_those_the_program_asked_for() {
+    let mut terminal = typing(40, "ab");
+    terminal.advance(b"\x1b[?1h");
+    assert_eq!(click(&terminal, 2, 0), Some("\x1bOD".repeat(2)));
+}
+
+#[test]
+fn a_click_types_nothing_away_from_a_prompt() {
+    let mut terminal = typing(40, "cat");
+    terminal.advance(b"\r\n\x1b]133;C\x07text");
+    assert_eq!(click(&terminal, 1, 1), None);
+    let mut silent = Terminal::new(TerminalSize::new(40, 6), 100, Theme::dark());
+    silent.advance(b"$ abc");
+    assert_eq!(click(&silent, 2, 0), None);
+}

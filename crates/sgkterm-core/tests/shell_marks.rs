@@ -15,7 +15,7 @@ use std::{
 use sgkterm_core::{
     session::{LocalShell, SessionEvent, spawn_local},
     shell_marks::{self, Due, Opening},
-    terminal::{Terminal, TerminalSize},
+    terminal::{CellPoint, Terminal, TerminalSize},
     theme::Theme,
 };
 
@@ -286,5 +286,66 @@ fn the_line_makes_zsh_say_what_it_runs() {
     assert!(
         heard.contains("\x1b]133;E;echo 'a\\\\b'\x07\x1b]133;C\x07"),
         "{heard:?}"
+    );
+}
+
+/// Types three letters at a prompt of that shell and clicks on the first: the
+/// cursor is to go back over them.
+fn clicked_back(shell: &LocalShell) {
+    let session = spawn_local(shell, TerminalSize::new(80, 24)).expect("the shell starts");
+    let mut terminal = Terminal::new(TerminalSize::new(80, 24), 100, Theme::dark());
+    session.write(b"true\r".to_vec());
+    session.write(b"abc".to_vec());
+    let end = Instant::now() + Duration::from_secs(10);
+    let back = loop {
+        let typed = terminal.cursor().and_then(|cursor| {
+            let row = u16::try_from(cursor.row).ok()?;
+            let column = u16::try_from(cursor.column.checked_sub(3)?).ok()?;
+            let text = terminal.screen().rows[cursor.row].text();
+            text.ends_with("abc").then(|| CellPoint::left(column, row))
+        });
+        let moves = typed.and_then(|point| terminal.cursor_moves(point));
+        if moves.is_some() || Instant::now() > end {
+            break moves;
+        }
+        match session.events().try_recv() {
+            Ok(SessionEvent::Output(bytes)) => drop(terminal.advance(&bytes)),
+            _ => std::thread::sleep(Duration::from_millis(20)),
+        }
+    };
+    let back = String::from_utf8(back.expect("a move")).expect("text");
+    assert_eq!(back.matches('D').count(), 3, "{back:?}");
+}
+
+#[test]
+fn a_click_moves_the_cursor_of_zsh() {
+    let zsh = "/bin/zsh";
+    if !Path::new(zsh).exists() {
+        return;
+    }
+    let folder = tempfile::tempdir().expect("a folder");
+    shell_marks::write_zsh_start(folder.path()).expect("written");
+    clicked_back(&LocalShell::command(
+        "/usr/bin/env",
+        [
+            "-i".to_owned(),
+            "TERM=xterm-256color".to_owned(),
+            "PATH=/usr/bin:/bin".to_owned(),
+            format!("HOME={}", folder.path().display()),
+            format!("ZDOTDIR={}", folder.path().display()),
+            zsh.to_owned(),
+            "-i".to_owned(),
+        ],
+    ));
+}
+
+#[test]
+fn a_click_moves_the_cursor_of_bash() {
+    if !cfg!(target_os = "linux") {
+        return;
+    }
+    clicked_back(
+        &LocalShell::command("/usr/bin/bash", ["--norc", "--noprofile", "-i"])
+            .signalling_commands(std::env::temp_dir()),
     );
 }

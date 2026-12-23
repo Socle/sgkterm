@@ -9,11 +9,12 @@
 
 use alacritty_terminal::{
     grid::{Dimensions, Scroll},
-    index::{Column, Line, Point},
-    term::TermMode,
+    index::{Column, Line, Point, Side},
+    selection::{Selection, SelectionType},
+    term::{TermMode, cell::Flags},
 };
 
-use super::{Mark, Terminal, marks::Signal, pictures};
+use super::{CellPoint, Mark, Terminal, marks::Signal, pictures};
 
 // Private use, in the last plane: what is left on the lines, after the
 // characters that show.
@@ -69,6 +70,7 @@ impl Terminal {
         if cursor.column.0 > 0 {
             let cell = &mut self.term.grid_mut()[cursor.line][cursor.column - 1];
             cell.push_zerowidth(PROMPT);
+            self.at_prompt = true;
         }
     }
 
@@ -90,6 +92,7 @@ impl Terminal {
             return;
         }
         self.chosen = None;
+        self.at_prompt = false;
         let last = self.line_start(line);
         // A command of several lines begins at its prompt, or as many lines up
         // as the shell said it has.
@@ -282,8 +285,7 @@ impl Terminal {
         last
     }
 
-    fn output_lines(&self) -> Option<(Line, Line)> {
-        let started = self.acted_on()?;
+    fn output_of(&self, started: Line) -> Option<(Line, Line)> {
         let next = self.next_command(started);
         let below = next.unwrap_or(self.term.bottommost_line() + 1);
         let ended = (started.0..below.0)
@@ -294,6 +296,91 @@ impl Terminal {
             .unwrap_or_else(|| next.map_or(self.term.grid().cursor.point.line, |next| next - 1));
         let first = self.command_end(started) + 1;
         (first <= last).then_some((first, last))
+    }
+
+    fn output_lines(&self) -> Option<(Line, Line)> {
+        self.output_of(self.acted_on()?)
+    }
+
+    /// Selects what the command on the row clicked, or writing it, wrote. Says
+    /// whether there was any.
+    pub fn select_output_at(&mut self, point: CellPoint) -> bool {
+        let line = self.line_at(point.row);
+        let output = self
+            .commands_above(line)
+            .next()
+            .and_then(|started| self.output_of(started))
+            .filter(|&(_, last)| line <= last);
+        let Some((first, last)) = output else {
+            return false;
+        };
+        let start = Point::new(first, Column(0));
+        let mut selection = Selection::new(SelectionType::Lines, start, Side::Left);
+        selection.update(Point::new(last, self.term.last_column()), Side::Right);
+        self.term.selection = Some(selection);
+        true
+    }
+
+    fn line_at(&self, row: u16) -> Line {
+        let shown = i32::try_from(self.term.grid().display_offset()).unwrap_or(i32::MAX);
+        Line(i32::from(row) - shown)
+    }
+
+    /// The keys that take the cursor where a click was, in the command being
+    /// typed at a prompt; none elsewhere, so that a click types nothing.
+    pub fn cursor_moves(&self, point: CellPoint) -> Option<Vec<u8>> {
+        let mode = *self.term.mode();
+        if !self.at_prompt
+            || mode.contains(TermMode::ALT_SCREEN)
+            || self.term.grid().display_offset() != 0
+        {
+            return None;
+        }
+        let cursor = self.term.grid().cursor.point;
+        let first = self.line_start(cursor.line);
+        let mut last = cursor.line;
+        while last < self.term.bottommost_line() && self.wraps(last) {
+            last += 1;
+        }
+        let clicked = self.line_at(point.row);
+        if clicked < first || clicked > last {
+            return None;
+        }
+        // The characters of the written line, one place each.
+        let spacers = Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER;
+        let (mut at, mut start, mut end) = (0, None, 0);
+        let (mut here, mut there) = (0_usize, 0_usize);
+        for line in (first.0..=last.0).map(Line) {
+            let prompt = self.prompt_column(line);
+            for column in 0..self.term.columns() {
+                let cell = &self.term.grid()[line][Column(column)];
+                if !cell.flags.intersects(spacers) {
+                    at += 1;
+                }
+                // A wide character is met at either of its cells.
+                if line == cursor.line && column == cursor.column.0 {
+                    here = at - 1;
+                }
+                if line == clicked && column == usize::from(point.column) {
+                    there = at - 1;
+                }
+                if cell.c != ' ' {
+                    end = at;
+                }
+                if prompt == Some(column) {
+                    start = Some(at);
+                }
+            }
+        }
+        let there = there.clamp(start?, end.max(here));
+        let key = if there < here { 'D' } else { 'C' };
+        let introducer = if mode.contains(TermMode::APP_CURSOR) {
+            'O'
+        } else {
+            '['
+        };
+        let moves = format!("\x1b{introducer}{key}").repeat(there.abs_diff(here));
+        (!moves.is_empty()).then(|| moves.into_bytes())
     }
 
     /// Whether there is an output to copy.

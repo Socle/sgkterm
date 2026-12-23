@@ -109,6 +109,7 @@ templates for FreeIPA and Active Directory (replace the example names).
 | Smaller terminal text | ⌘- | Ctrl+Shift+- |
 | Usual terminal text size | ⌘0 | Ctrl+Shift+0 |
 | Open a link | ⌘-click | Ctrl-click |
+| Select the output of a command | ⌘-triple-click | Ctrl-triple-click |
 | Full screen | ⌃⌘F | F11 |
 | Close the window | — | Alt+F4 |
 
@@ -242,6 +243,8 @@ highlighted, and copy
 that command or what it wrote, those of the last one when none is highlighted, from the shortcuts above or the *Edit* menu.
 SGKterm prepares the shell by itself, without showing anything and without
 changing a file. The bash that comes with macOS is too old for this: use zsh.
+
+At such a prompt, a click in the command you are typing moves the cursor there.
 
 While a command runs, its tab shows a turning sign and the name of the session
 (not with `tmux`). A tab you are not looking at shows `●` for new lines, `✓` or `✗` for a long

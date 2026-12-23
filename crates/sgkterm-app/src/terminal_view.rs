@@ -171,6 +171,8 @@ pub struct TerminalView {
     /// Where the pointer was last seen over the terminal.
     /// How far down the thumb of the history the pointer holds it.
     bar_grip: Option<f32>,
+    /// The cell a plain click went down on.
+    clicked: Option<CellPoint>,
     /// Whether the bar was last drawn stronger.
     bar_lit: bool,
     pointer: Option<Point<Pixels>>,
@@ -320,6 +322,7 @@ impl TerminalView {
             menu: None,
             find: None,
             bar_grip: None,
+            clicked: None,
             bar_lit: false,
             pointer: None,
             typed: false,
@@ -1687,6 +1690,27 @@ impl TerminalView {
             }
             return;
         }
+        let mouse_is_ours = !self.program_has_mouse(event.modifiers.shift);
+        // Three clicks with the key of links: what a command wrote.
+        if button == Button::Left
+            && mouse_is_ours
+            && event.click_count == 3
+            && asks_for_links(event.modifiers)
+            && self.terminal.select_output_at(point)
+        {
+            self.pressed = None;
+            if let Some(text) = self.terminal.selected_text() {
+                offer_selection(text, cx);
+            }
+            cx.notify();
+            return;
+        }
+        // A plain click, when the button comes up where it went down.
+        self.clicked = (button == Button::Left
+            && mouse_is_ours
+            && event.click_count == 1
+            && !event.modifiers.modified())
+        .then_some(point);
         if self.program_has_mouse(event.modifiers.shift) {
             self.pressed = Some(button);
             self.report_mouse(MouseAction::Press, button, point, event.modifiers);
@@ -1836,6 +1860,14 @@ impl TerminalView {
             && let Some(text) = self.terminal.selected_text()
         {
             offer_selection(text, cx);
+        }
+        // In the command being typed, a click takes the cursor there.
+        if let Some(clicked) = self.clicked.take()
+            && self.cell_at(event.position) == Some(clicked)
+            && self.terminal.selected_text().is_none()
+            && let Some(moves) = self.terminal.cursor_moves(clicked)
+        {
+            self.send(moves);
         }
         if let (Some(held), Some(point)) = (held, self.cell_at(event.position))
             && self.program_has_mouse(event.modifiers.shift)
