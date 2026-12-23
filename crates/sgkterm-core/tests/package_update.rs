@@ -4,7 +4,9 @@
 
 //! Telling that the package manager knows of a newer version.
 
-use sgkterm_core::package_update::{candidate_from_apt, candidate_from_dnf, is_newer, should_tell};
+use sgkterm_core::package_update::{
+    self, candidate_from_apt, candidate_from_dnf, is_newer, should_tell,
+};
 
 const APT: &str = "sgkterm:\n  Installed: 0.7.0\n  Candidate: 0.8.0-1\n  Version table:\n";
 
@@ -60,4 +62,21 @@ fn a_version_is_told_once() {
     assert!(!should_tell("0.8.0", "0.7.0", Some("0.9.0")));
     // Nothing to tell when up to date.
     assert!(!should_tell("0.7.0", "0.7.0", None));
+}
+
+#[test]
+fn a_package_manager_is_asked_in_the_language_its_answer_is_read_in() {
+    let command = package_update::query("apt-cache", &["policy", "sgkterm"]);
+
+    assert_eq!(command.get_program(), "apt-cache");
+    assert_eq!(
+        command.get_args().collect::<Vec<_>>(),
+        ["policy", "sgkterm"]
+    );
+    // Translated, `Candidate:` is another word, and no version would be found.
+    assert!(
+        command
+            .get_envs()
+            .any(|(name, value)| name == "LC_ALL" && value.is_some_and(|value| value == "C"))
+    );
 }

@@ -6,6 +6,16 @@
 //! What it answers is read here; asking it, and showing the notification, is the
 //! application's.
 
+use std::process::Command;
+
+/// A question to a package manager, in the language its answer is read in: what
+/// `apt-cache` writes is translated otherwise.
+pub fn query(program: &str, arguments: &[&str]) -> Command {
+    let mut command = Command::new(program);
+    command.args(arguments).env("LC_ALL", "C");
+    command
+}
+
 /// The version `apt-cache policy` offers, without its epoch and its revision.
 pub fn candidate_from_apt(output: &str) -> Option<String> {
     output.lines().find_map(|line| {

@@ -19,12 +19,7 @@ pub fn start(cx: &mut App) {
 
 #[cfg(target_os = "linux")]
 mod linux {
-    use std::{
-        fs,
-        process::{Command, Stdio},
-        thread,
-        time::Duration,
-    };
+    use std::{fs, process::Stdio, thread, time::Duration};
 
     use gpui::App;
     use sgkterm_core::{edition::Edition, package_update};
@@ -106,8 +101,7 @@ mod linux {
 
     /// What a program writes, when it exists and succeeds.
     fn ask(program: &str, arguments: &[&str]) -> Option<String> {
-        let answer = Command::new(program)
-            .args(arguments)
+        let answer = package_update::query(program, arguments)
             .stdin(Stdio::null())
             .stderr(Stdio::null())
             .output()
