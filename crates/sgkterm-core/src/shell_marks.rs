@@ -31,17 +31,23 @@ const END: &[u8] = b"\x1b]133;sgk\x07";
 pub const LINE: &str = concat!(
     " if [ -n \"$ZSH_VERSION\" ]; then eval '",
     "autoload -Uz add-zsh-hook; ",
-    "_sgk_c() { local c=${1//\\\\/\\\\\\\\}; c=\"${(j:\\\\n:)${(@f)c}}\"; ",
+    "_sgk_c() { local c=${1//\\\\/\\\\\\\\}; c=\"${(j:\\n:)${(@f)c}}\"; ",
     "printf \"\\033]133;E;%s\\007\\033]133;C\\007\" \"${c//[[:cntrl:]]/ }\" }; ",
     "_sgk_m=$(printf \"\\033]133;B\\007\"); ",
-    "_sgk_b() { [[ $PS1 == *$_sgk_m* ]] || PS1=\"$PS1%{$_sgk_m%}\" }; ",
+    "_sgk_s=$(printf \"\\033]133;B;k=s\\007\"); ",
+    "_sgk_r=$(printf \"\\033]133;B;k=r\\007\"); ",
+    "_sgk_b() { [[ $PS1 == *$_sgk_m* ]] || PS1=\"$PS1%{$_sgk_m%}\"; ",
+    "[[ $PS2 == *$_sgk_s* ]] || PS2=\"$PS2%{$_sgk_s%}\"; ",
+    "[[ -z $RPROMPT || $RPROMPT == *$_sgk_r* ]] || RPROMPT=\"%{$_sgk_r%}$RPROMPT\" }; ",
     "_sgk_d() { printf \"\\033]133;D;%s\\007\" $?; ",
     "precmd_functions=(${precmd_functions:#_sgk_b} _sgk_b) }; ",
     "add-zsh-hook preexec _sgk_c; add-zsh-hook precmd _sgk_d; add-zsh-hook precmd _sgk_b",
     "'; elif [ -n \"$BASH_VERSION\" ]; then command -v _sgk_d >/dev/null || eval '",
     "_sgk_d() { local s=$?; printf \"\\033]133;D;%s\\007\" $s; return $s; }; ",
     "_sgk_b() { case $BASH_VERSION:$PS1 in [1-3].*|4.[0-3].*|*\"133;B\"*) ;; ",
-    "*) PS1=\"$PS1\\\\[\\\\033]133;B\\\\007\\\\]\";; esac; }; ",
+    "*) PS1=\"$PS1\\\\[\\\\033]133;B\\\\007\\\\]\";; esac; ",
+    "case $BASH_VERSION:$PS2 in [1-3].*|4.[0-3].*|*\"133;B\"*) ;; ",
+    "*) PS2=\"$PS2\\\\[\\\\033]133;B;k=s\\\\007\\\\]\";; esac; }; ",
     "_sgk_p=$PROMPT_COMMAND; PROMPT_COMMAND=\"_sgk_d; eval \\\"\\$_sgk_p\\\"; _sgk_b\"; ",
     "PS0=\"\\033]133;C\\007$PS0\"",
     // Bash keeps the line it runs in its history: it takes it out, unless it
@@ -69,11 +75,17 @@ if [[ -o interactive ]]; then
     autoload -Uz add-zsh-hook
     _sgk_c() {
         local c=${1//\\/\\\\}
-        c="${(j:\\n:)${(@f)c}}"
+        c="${(j:\n:)${(@f)c}}"
         printf "\033]133;E;%s\007\033]133;C\007" "${c//[[:cntrl:]]/ }"
     }
     _sgk_m=$'%{\e]133;B\a%}'
-    _sgk_b() { [[ $PS1 == *"$_sgk_m"* ]] || PS1+=$_sgk_m }
+    _sgk_s=$'%{\e]133;B;k=s\a%}'
+    _sgk_r=$'%{\e]133;B;k=r\a%}'
+    _sgk_b() {
+        [[ $PS1 == *"$_sgk_m"* ]] || PS1+=$_sgk_m
+        [[ $PS2 == *"$_sgk_s"* ]] || PS2+=$_sgk_s
+        [[ -z $RPROMPT || $RPROMPT == *"$_sgk_r"* ]] || RPROMPT=$_sgk_r$RPROMPT
+    }
     # The end of the prompt is added after the user's hooks have built it.
     _sgk_d() {
         printf "\033]133;D;%s\007" $?

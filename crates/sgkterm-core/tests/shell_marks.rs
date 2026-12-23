@@ -282,7 +282,10 @@ fn the_line_makes_zsh_say_what_it_runs() {
         return;
     }
     let line = shell_marks::LINE;
-    let heard = run(zsh, &["-f", "-i"], &[], &format!("{line}\necho 'a\\b'\n"));
+    // The second command is written on two lines.
+    let input = format!("{line}\necho 'a\\b'\necho 'c\nd'\n");
+    let heard = run(zsh, &["-f", "-i"], &[], &input);
+    assert!(heard.contains("\x1b]133;E;echo 'c\\nd'\x07"), "{heard:?}");
     assert!(
         heard.contains("\x1b]133;E;echo 'a\\\\b'\x07\x1b]133;C\x07"),
         "{heard:?}"
@@ -345,6 +348,94 @@ fn a_click_moves_the_cursor_of_bash() {
         return;
     }
     clicked_back(
+        &LocalShell::command("/usr/bin/bash", ["--norc", "--noprofile", "-i"])
+            .signalling_commands(std::env::temp_dir()),
+    );
+}
+
+/// Feeds the terminal until `ready` or for ten seconds.
+fn heed(
+    session: &sgkterm_core::session::Session,
+    terminal: &mut Terminal,
+    ready: impl Fn(&Terminal) -> bool,
+) {
+    let end = Instant::now() + Duration::from_secs(10);
+    while !ready(terminal) && Instant::now() < end {
+        match session.events().try_recv() {
+            Ok(SessionEvent::Output(bytes)) => drop(terminal.advance(&bytes)),
+            _ => std::thread::sleep(Duration::from_millis(20)),
+        }
+    }
+}
+
+/// Pastes a command of two lines, clicks in the first and types there: the
+/// shell is to have run what that says.
+fn edited_by_a_click(shell: &LocalShell) {
+    let session = spawn_local(shell, TerminalSize::new(80, 24)).expect("the shell starts");
+    let mut terminal = Terminal::new(TerminalSize::new(80, 24), 100, Theme::dark());
+    session.write(b"true\r".to_vec());
+    heed(&session, &mut terminal, |terminal| {
+        terminal.command().is_some()
+    });
+    session.write(b"\x1b[200~echo a\necho b\x1b[201~".to_vec());
+    let shown = |terminal: &Terminal, end: &str| {
+        let screen = terminal.screen();
+        screen.rows.iter().position(|row| row.text().contains(end))
+    };
+    heed(&session, &mut terminal, |terminal| {
+        shown(terminal, "echo b").is_some()
+    });
+    let row = shown(&terminal, "echo a").expect("the first line");
+    let column = terminal.screen().rows[row]
+        .text()
+        .find("echo a")
+        .expect("there")
+        + 5;
+    let point = CellPoint::left(column as u16, row as u16);
+    let moves = terminal.cursor_moves(point).expect("a move");
+    session.write(moves);
+    session.write(b"X\r".to_vec());
+    let wanted = "echo Xa\necho b";
+    heed(&session, &mut terminal, |terminal| {
+        terminal.command().as_deref() == Some(wanted)
+            && terminal.last_output().as_deref() == Some("Xa\nb")
+    });
+    assert_eq!(terminal.last_output().as_deref(), Some("Xa\nb"));
+    assert_eq!(terminal.command().as_deref(), Some(wanted));
+}
+
+#[test]
+fn a_click_edits_an_earlier_line_in_zsh() {
+    let zsh = "/bin/zsh";
+    if !Path::new(zsh).exists() {
+        return;
+    }
+    let folder = tempfile::tempdir().expect("a folder");
+    shell_marks::write_zsh_start(folder.path()).expect("written");
+    let home = tempfile::tempdir().expect("a folder");
+    // A right prompt, as many have: it is not of the command.
+    std::fs::write(home.path().join(".zshrc"), "RPROMPT='[right]'\n").expect("written");
+    edited_by_a_click(&LocalShell::command(
+        "/usr/bin/env",
+        [
+            "-i".to_owned(),
+            "TERM=xterm-256color".to_owned(),
+            "PATH=/usr/bin:/bin".to_owned(),
+            format!("HOME={}", home.path().display()),
+            format!("ZDOTDIR={}", folder.path().display()),
+            format!("{}={}", shell_marks::ZSH_THEIRS, home.path().display()),
+            zsh.to_owned(),
+            "-i".to_owned(),
+        ],
+    ));
+}
+
+#[test]
+fn a_click_edits_an_earlier_line_in_bash() {
+    if !cfg!(target_os = "linux") {
+        return;
+    }
+    edited_by_a_click(
         &LocalShell::command("/usr/bin/bash", ["--norc", "--noprofile", "-i"])
             .signalling_commands(std::env::temp_dir()),
     );

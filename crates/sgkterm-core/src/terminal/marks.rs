@@ -38,6 +38,10 @@ pub(super) enum Signal {
     Mark(Mark),
     /// The prompt ends here: what follows is typed.
     Prompt,
+    /// The prompt asking for the rest of a command ends here.
+    Continuation,
+    /// What follows on this row is the prompt of the right side.
+    RightPrompt,
     /// The command about to run, as the shell says it.
     Command(String),
 }
@@ -84,8 +88,11 @@ impl Marks {
             0x07 | ESCAPE => {
                 let done = std::mem::take(partial);
                 self.partial = (byte == ESCAPE).then(Vec::new);
-                if done == b"]133;B" {
-                    return Some(Signal::Prompt);
+                match done.as_slice() {
+                    b"]133;B" => return Some(Signal::Prompt),
+                    b"]133;B;k=s" => return Some(Signal::Continuation),
+                    b"]133;B;k=r" => return Some(Signal::RightPrompt),
+                    _ => {}
                 }
                 if let Some(command) = done.strip_prefix(COMMAND) {
                     return Some(Signal::Command(unescaped(command)));

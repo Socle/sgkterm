@@ -328,3 +328,37 @@ fn a_click_types_nothing_away_from_a_prompt() {
     silent.advance(b"$ abc");
     assert_eq!(click(&silent, 2, 0), None);
 }
+
+/// A command pasted or brought back from the history, edited as a whole.
+#[test]
+fn a_click_goes_to_another_line_of_the_command() {
+    let terminal = typing(40, "for x\r\n  echo x\r\ndone");
+    let back = |keys: usize| Some("\x1b[D".repeat(keys));
+    // "for x", a line break, "  echo x", a line break, "done".
+    assert_eq!(click(&terminal, 2, 0), back(19));
+    assert_eq!(click(&terminal, 2, 1), back(11));
+    // Past the end of a line, its end is meant.
+    assert_eq!(click(&terminal, 30, 0), back(14));
+    assert_eq!(click(&terminal, 0, 3), None);
+}
+
+#[test]
+fn a_right_prompt_is_not_of_the_line() {
+    let mut terminal = typing(40, "");
+    terminal.advance(b"ab\x1b[20C\x1b]133;B;k=r\x07[main]\r\x1b[4C\r\ncd");
+    assert_eq!(click(&terminal, 4, 0), Some("\x1b[D".repeat(3)));
+}
+
+/// What was entered before a continuation prompt cannot be edited any more.
+#[test]
+fn a_click_stays_in_the_line_of_a_continuation_prompt() {
+    let mut terminal = typing(40, "for x in 1\r\n> \x1b]133;B;k=s\x07echo");
+    assert_eq!(click(&terminal, 2, 1), Some("\x1b[D".repeat(4)));
+    assert_eq!(click(&terminal, 3, 0), None);
+    // Nor are these prompts part of the command.
+    terminal.advance(b"\r\n> \x1b]133;B;k=s\x07done\r\n\x1b]133;C\x07");
+    assert_eq!(
+        terminal.command().as_deref(),
+        Some("for x in 1\necho\ndone")
+    );
+}

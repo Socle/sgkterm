@@ -29,13 +29,17 @@ const PROMPT: char = '\u{10ff03}';
 /// Around the command the shell said it ran.
 const TEXT: char = '\u{10ff04}';
 const TEXT_END: char = '\u{10ff05}';
+/// On the last cell of a prompt asking for the rest of a command.
+const CONTINUED: char = '\u{10ff06}';
+/// Before the prompt of the right side.
+const RIGHT: char = '\u{10ff07}';
 /// How far up a command is looked for its prompt.
 const TALLEST: i32 = 200;
 
 /// Whether a character is one of those left on the lines: nothing after the
 /// first of them in a cell shows.
 pub(super) fn is_mark(character: char) -> bool {
-    (STARTED..=TEXT_END).contains(&character)
+    (STARTED..=RIGHT).contains(&character)
 }
 
 /// `text` without what was left on its lines, nor the cells of the pictures.
@@ -58,19 +62,21 @@ impl Terminal {
         }
         match signal {
             Signal::Command(command) => self.saying = Some(command),
-            Signal::Prompt => self.pin_prompt(),
+            Signal::Prompt => self.pin_prompt(PROMPT),
+            Signal::Continuation => self.pin_prompt(CONTINUED),
+            Signal::RightPrompt => self.pin_prompt(RIGHT),
             Signal::Mark(mark) => self.pin_mark(mark),
         }
     }
 
     /// Marks the cell before the cursor, the last of the prompt: the one under
     /// the cursor is yet to be written, which would wipe what it bears.
-    fn pin_prompt(&mut self) {
+    fn pin_prompt(&mut self, mark: char) {
         let cursor = self.term.grid().cursor.point;
         if cursor.column.0 > 0 {
             let cell = &mut self.term.grid_mut()[cursor.line][cursor.column - 1];
-            cell.push_zerowidth(PROMPT);
-            self.at_prompt = true;
+            cell.push_zerowidth(mark);
+            self.at_prompt |= mark != RIGHT;
         }
     }
 
@@ -149,7 +155,7 @@ impl Terminal {
             line += 1;
         }
         while line >= top {
-            if self.prompt_column(line).is_some() {
+            if self.marked_column(line, &[PROMPT]).is_some() {
                 return Some(line);
             }
             if self.bears(line, ENDED) || self.bears(line, STARTED) {
@@ -160,13 +166,13 @@ impl Terminal {
         None
     }
 
-    /// The column of the last cell of a prompt on a row.
-    fn prompt_column(&self, line: Line) -> Option<usize> {
+    /// The last column of a row bearing one of these marks.
+    fn marked_column(&self, line: Line, wanted: &[char]) -> Option<usize> {
         let row = &self.term.grid()[line];
         (0..self.term.columns()).rev().find(|&column| {
             row[Column(column)]
                 .zerowidth()
-                .is_some_and(|marks| marks.contains(&PROMPT))
+                .is_some_and(|marks| marks.iter().any(|mark| wanted.contains(mark)))
         })
     }
 
@@ -321,6 +327,10 @@ impl Terminal {
         true
     }
 
+    fn is_blank(&self, line: Line) -> bool {
+        (0..self.term.columns()).all(|column| self.term.grid()[line][Column(column)].c == ' ')
+    }
+
     fn line_at(&self, row: u16) -> Line {
         let shown = i32::try_from(self.term.grid().display_offset()).unwrap_or(i32::MAX);
         Line(i32::from(row) - shown)
@@ -337,21 +347,43 @@ impl Terminal {
             return None;
         }
         let cursor = self.term.grid().cursor.point;
-        let first = self.line_start(cursor.line);
+        // The command being typed begins after the nearest prompt: what came
+        // before a continuation prompt is beyond editing.
+        let mut first = self.line_start(cursor.line);
+        let start_column = loop {
+            let column = (first.0..=cursor.line.0)
+                .map(Line)
+                .find_map(|line| self.marked_column(line, &[PROMPT, CONTINUED]));
+            if let Some(column) = column {
+                break column;
+            }
+            if first <= self.term.topmost_line()
+                || cursor.line.0 - first.0 > TALLEST
+                || self.bears(first - 1, ENDED)
+                || self.bears(first - 1, STARTED)
+            {
+                return None;
+            }
+            first = self.line_start(first - 1);
+        };
+        // Its other lines are those written under it.
+        let bottom = self.term.bottommost_line();
         let mut last = cursor.line;
-        while last < self.term.bottommost_line() && self.wraps(last) {
+        while last < bottom && (self.wraps(last) || !self.is_blank(last + 1)) {
             last += 1;
         }
         let clicked = self.line_at(point.row);
         if clicked < first || clicked > last {
             return None;
         }
-        // The characters of the written line, one place each.
+        // One place for each character, and one for each line break.
         let spacers = Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER;
-        let (mut at, mut start, mut end) = (0, None, 0);
-        let (mut here, mut there) = (0_usize, 0_usize);
+        let (mut here, mut there, mut start) = (0_usize, 0_usize, 0_usize);
+        let (mut base, mut at, mut end) = (0, 0, 0);
+        let (mut cursor_at, mut clicked_at) = (None, None);
         for line in (first.0..=last.0).map(Line) {
-            let prompt = self.prompt_column(line);
+            let right = self.marked_column(line, &[RIGHT]);
+            let prompt = self.marked_column(line, &[PROMPT, CONTINUED]);
             for column in 0..self.term.columns() {
                 let cell = &self.term.grid()[line][Column(column)];
                 if !cell.flags.intersects(spacers) {
@@ -359,20 +391,32 @@ impl Terminal {
                 }
                 // A wide character is met at either of its cells.
                 if line == cursor.line && column == cursor.column.0 {
-                    here = at - 1;
+                    cursor_at = Some(at - 1);
                 }
                 if line == clicked && column == usize::from(point.column) {
-                    there = at - 1;
+                    clicked_at = Some(at - 1);
                 }
-                if cell.c != ' ' {
+                if cell.c != ' ' && right.is_none_or(|right| column <= right) {
                     end = at;
                 }
-                if prompt == Some(column) {
-                    start = Some(at);
+                if prompt == Some(column) && column == start_column && base == 0 {
+                    start = at;
                 }
             }
+            if line < last && self.wraps(line) {
+                continue;
+            }
+            let length = cursor_at.map_or(end, |cursor| end.max(cursor));
+            if let Some(cursor) = cursor_at.take() {
+                here = base + cursor;
+            }
+            if let Some(clicked) = clicked_at.take() {
+                there = base + clicked.min(length);
+            }
+            base += length + 1;
+            (at, end) = (0, 0);
         }
-        let there = there.clamp(start?, end.max(here));
+        let there = there.max(start);
         let key = if there < here { 'D' } else { 'C' };
         let introducer = if mode.contains(TermMode::APP_CURSOR) {
             'O'
@@ -405,8 +449,29 @@ impl Terminal {
         }
         let (prompt, column) = (first.0..=last.0)
             .map(Line)
-            .find_map(|line| Some((line, self.prompt_column(line)?)))?;
-        self.text_between(Point::new(prompt, Column(column + 1)), last)
+            .find_map(|line| Some((line, self.marked_column(line, &[PROMPT])?)))?;
+        let mut command = String::new();
+        let mut line = prompt;
+        let mut from = column + 1;
+        while line <= last {
+            let mut end = line;
+            while end < last && self.wraps(end) {
+                end += 1;
+            }
+            let start = Point::new(line, Column(from.min(self.term.columns() - 1)));
+            let text = self.text_between(start, end).unwrap_or_default();
+            command.push_str(&text);
+            command.push('\n');
+            line = end + 1;
+            from = if line <= last {
+                self.marked_column(line, &[CONTINUED])
+                    .map_or(0, |column| column + 1)
+            } else {
+                0
+            };
+        }
+        let command = command.trim_end_matches('\n');
+        (!command.is_empty()).then(|| command.to_owned())
     }
 
     fn text_between(&self, start: Point, last: Line) -> Option<String> {
