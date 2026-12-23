@@ -547,6 +547,15 @@ impl Terminal {
         self.term.scroll_display(Scroll::Bottom);
     }
 
+    /// Gives back what the session that ended left on: a program over the whole
+    /// screen, the mouse, the keys it took, a hidden cursor.
+    pub fn leave_session(&mut self) {
+        self.advance(
+            b"\x1b[?1049l\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?2004l\x1b[?1l\x1b[0m\x1b[?25h",
+        );
+        self.keyboard = keyboard::Keyboard::default();
+    }
+
     /// What the program asked of the input.
     pub fn mode(&self) -> InputMode {
         let mode = *self.term.mode();

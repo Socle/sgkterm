@@ -87,10 +87,9 @@ impl Terminal {
     }
 
     fn pin_mark(&mut self, mark: Mark) {
-        // A program that died without giving back the keyboard it asked for
-        // leaves the shell with the usual one.
-        if let Mark::Ended(_) = mark {
-            self.keyboard = Keyboard::default();
+        match mark {
+            Mark::Started => self.keyboard.command_started(),
+            Mark::Ended(_) => self.keyboard.command_ended(),
         }
         let said = self.saying.take();
         let cursor = self.term.grid().cursor.point;

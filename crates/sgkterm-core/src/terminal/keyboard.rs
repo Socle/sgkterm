@@ -48,7 +48,7 @@ impl Request {
 }
 
 /// The levels of one screen.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 struct Stack(Vec<u8>);
 
 impl Stack {
@@ -70,6 +70,8 @@ impl Stack {
 pub(super) struct Keyboard {
     main: Stack,
     alternate: Stack,
+    /// What was there when the command running started.
+    before: Option<(Stack, Stack)>,
 }
 
 impl Keyboard {
@@ -100,6 +102,17 @@ impl Keyboard {
             }
         }
         None
+    }
+
+    /// A command starts: what it asks will not outlive it.
+    pub(super) fn command_started(&mut self) {
+        self.before = Some((self.main.clone(), self.alternate.clone()));
+    }
+
+    /// A program that died without giving back what it asked for leaves what
+    /// was there before it; nothing, if the shell did not say when it started.
+    pub(super) fn command_ended(&mut self) {
+        (self.main, self.alternate) = self.before.take().unwrap_or_default();
     }
 
     pub(super) fn disambiguates(&self, alternate: bool) -> bool {

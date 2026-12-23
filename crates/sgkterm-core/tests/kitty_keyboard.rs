@@ -126,7 +126,9 @@ fn keys_that_looked_alike_are_told_apart() {
         (Key::Up, "", "\x1b[A"),
         (Key::Left, "c", "\x1b[1;5D"),
         (Key::Delete, "", "\x1b[3~"),
-        (Key::Function(1), "", "\x1bOP"),
+        (Key::Function(1), "", "\x1b[P"),
+        (Key::Function(3), "", "\x1b[13~"),
+        (Key::Function(4), "c", "\x1b[1;5S"),
         // F3 would be taken for a report of the cursor.
         (Key::Function(3), "s", "\x1b[13;2~"),
     ] {
@@ -135,4 +137,92 @@ fn keys_that_looked_alike_are_told_apart() {
     // Plain text stays the business of the input method.
     assert_eq!(sent(Key::Character('a'), ""), None);
     assert_eq!(sent(Key::Character('a'), "s"), None);
+}
+
+/// Ctrl+C, Ctrl+D and Ctrl+Z are what they always were unless asked otherwise.
+#[test]
+fn without_asking_the_control_keys_are_the_usual_ones() {
+    let mut terminal = terminal();
+    for (character, wanted) in [('c', 3), ('d', 4), ('z', 26)] {
+        let press = KeyPress {
+            key: Key::Character(character),
+            modifiers: Modifiers {
+                control: true,
+                ..Modifiers::default()
+            },
+        };
+        assert_eq!(
+            encode_key(press, &terminal.mode(), true),
+            Some(vec![wanted])
+        );
+        terminal.advance(b"\x1b[>1u\x1b[<u");
+        assert_eq!(
+            encode_key(press, &terminal.mode(), true),
+            Some(vec![wanted])
+        );
+    }
+}
+
+/// The arrows of a program in application mode are told apart too.
+#[test]
+fn asked_the_cursor_keys_have_one_form() {
+    let mut terminal = terminal();
+    terminal.advance(b"\x1b[?1h\x1b[>1u");
+    let press = KeyPress {
+        key: Key::Up,
+        modifiers: Modifiers::default(),
+    };
+    assert_eq!(
+        encode_key(press, &terminal.mode(), true),
+        Some(b"\x1b[A".to_vec())
+    );
+}
+
+#[test]
+fn one_terminal_says_nothing_to_another() {
+    let (mut first, second) = (terminal(), terminal());
+    first.advance(b"\x1b[>1u");
+    assert!(asked(&first) && !asked(&second));
+}
+
+/// A command that asks, then ends without giving back, leaves what was there
+/// before it: not less.
+#[test]
+fn a_command_ended_restores_what_was_there_before_it() {
+    let mut terminal = terminal();
+    terminal.advance(b"\x1b[>1u$ x\r\n\x1b]133;C\x07\x1b[>0u\x1b]133;D;1\x07");
+    assert!(asked(&terminal));
+}
+
+#[test]
+fn leaving_a_session_forgets_what_it_asked() {
+    for before in [&b"\x1b[>1u"[..], b"\x1b[?1049h\x1b[>1u"] {
+        let mut terminal = terminal();
+        terminal.advance(before);
+        terminal.leave_session();
+        assert!(!asked(&terminal));
+        terminal.advance(b"\x1b[?1049h");
+        assert!(!asked(&terminal));
+    }
+}
+
+#[test]
+fn what_is_ill_formed_changes_nothing() {
+    let mut terminal = terminal();
+    for sequence in [
+        &b"\x1b[>1;;;;;;;;;;;;;;;;;;;;u"[..],
+        b"\x1b[>1:2u",
+        b"\x1b[>>1u",
+        b"\x1b[>1\x18u",
+        b"\x1b[>\xff1u",
+        b"\x1b[?5u",
+        b"\x1b[1u",
+        b"\x1b[>1",
+    ] {
+        terminal.advance(sequence);
+        assert!(!asked(&terminal), "{sequence:?}");
+    }
+    // A number too large is taken as large, and pops everything.
+    terminal.advance(b"\x1b[>1u\x1b[<999999999u");
+    assert!(!asked(&terminal));
 }

@@ -403,11 +403,7 @@ impl TerminalView {
         self.summary = None;
         self.tmux_shared = false;
         self.offer = None;
-        // What the old session left on: a program over the whole screen, the
-        // mouse, the keys it took, a hidden cursor.
-        self.terminal.advance(
-            b"\x1b[?1049l\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?2004l\x1b[?1l\x1b[0m\x1b[?25h",
-        );
+        self.terminal.leave_session();
         let language = cx.global::<Preferences>().language;
         self.note(language.text(Text::Reconnecting), cx);
         cx.emit(TerminalViewEvent::Changed);

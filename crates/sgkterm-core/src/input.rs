@@ -136,7 +136,8 @@ pub fn encode_key(press: KeyPress, mode: &InputMode, option_as_meta: bool) -> Op
         Some(code) => format!("\x1b[{number};{code}~").into_bytes(),
         None => format!("\x1b[{number}~").into_bytes(),
     };
-    let cursor = mode.application_cursor;
+    // Told apart, the cursor keys have one form, whatever the program set.
+    let cursor = mode.application_cursor && !mode.disambiguate_keys;
     if mode.disambiguate_keys
         && let Some(sent) = distinct(key, modifiers, code, option_as_meta)
     {
@@ -197,8 +198,15 @@ fn distinct(
         Key::Enter if code.is_some() => numbered(13),
         Key::Tab if code.is_some() => numbered(9),
         Key::Backspace if code.is_some() => numbered(127),
-        // Unmodified, it keeps the usual form of the four first.
-        Key::Function(3) => format!("\x1b[13;{}~", code?).into_bytes(),
+        // The four first lose their old form; F3 would be taken for a report
+        // of the cursor.
+        Key::Function(number @ (1 | 2 | 4)) if code.is_none() => {
+            vec![0x1b, b'[', b'P' + number - 1]
+        }
+        Key::Function(3) => match code {
+            Some(code) => format!("\x1b[13;{code}~").into_bytes(),
+            None => b"\x1b[13~".to_vec(),
+        },
         Key::Character(character) if modifiers.control || (modifiers.alt && option_as_meta) => {
             numbered(character.to_lowercase().next()?.into())
         }

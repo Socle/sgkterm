@@ -124,7 +124,14 @@ Programs that ask for it, with the protocol of kitty, receive distinct sequences
 for keys that otherwise look alike: Shift or Ctrl with Enter, Ctrl+I and Tab,
 Escape, Alt or Ctrl with a letter. Only the first level of the protocol is
 offered (*disambiguate*): releases, repeats and the other levels are not. What a
-program asked is forgotten when its command ends, or when the terminal is reset.
+program asked is given back when its command ends (with shells that signal
+their commands), on reconnecting, or when the terminal is reset. If a program
+died on a server without giving it back, so that Ctrl+C no longer interrupts,
+type `reset` and press Enter.
+
+Keys of the numeric keypad are not told apart from the others. With Ctrl and
+Shift, a key that is not a letter is named by the character it types, which
+depends on the keyboard layout.
 
 ## Pasting and the clipboard
 
