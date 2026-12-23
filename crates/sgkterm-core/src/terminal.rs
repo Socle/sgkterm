@@ -8,6 +8,7 @@
 
 mod commands;
 mod folder;
+mod keyboard;
 mod lines;
 mod marks;
 mod pictures;
@@ -292,6 +293,8 @@ pub struct Terminal {
     saying: Option<String>,
     /// Whether the last thing said is that a prompt waits.
     at_prompt: bool,
+    /// What programs ask of the keyboard.
+    keyboard: keyboard::Keyboard,
     /// The command the user went to, counted from the newest.
     chosen: Option<usize>,
     /// The words coloured in the output.
@@ -334,6 +337,7 @@ impl Terminal {
             marked: false,
             saying: None,
             at_prompt: false,
+            keyboard: keyboard::Keyboard::default(),
             chosen: None,
             patterns: Vec::new(),
             splitter: Splitter::default(),
@@ -563,6 +567,7 @@ impl Terminal {
             alternate_screen: has(TermMode::ALT_SCREEN),
             alternate_scroll: has(TermMode::ALTERNATE_SCROLL),
             focus_reporting: has(TermMode::FOCUS_IN_OUT),
+            disambiguate_keys: self.keyboard.disambiguates(has(TermMode::ALT_SCREEN)),
         }
     }
 

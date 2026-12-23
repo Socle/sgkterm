@@ -8,13 +8,14 @@
 //! number of row kept apart would not do once the history is full.
 
 use alacritty_terminal::{
+    event::{Event, EventListener},
     grid::{Dimensions, Scroll},
     index::{Column, Line, Point, Side},
     selection::{Selection, SelectionType},
     term::{TermMode, cell::Flags},
 };
 
-use super::{CellPoint, Mark, Terminal, marks::Signal, pictures};
+use super::{CellPoint, Mark, Terminal, keyboard::Keyboard, marks::Signal, pictures};
 
 // Private use, in the last plane: what is left on the lines, after the
 // characters that show.
@@ -56,11 +57,16 @@ pub(super) fn without_marks(text: &str) -> String {
 impl Terminal {
     /// Keeps what the shell just said of a command.
     pub(super) fn pin(&mut self, signal: Signal) {
-        // A full-screen program has no history to go through.
-        if self.term.mode().contains(TermMode::ALT_SCREEN) {
-            return;
-        }
+        let alternate = self.term.mode().contains(TermMode::ALT_SCREEN);
         match signal {
+            Signal::Keyboard(request) => {
+                if let Some(reply) = self.keyboard.take(request, alternate) {
+                    self.events.send_event(Event::PtyWrite(reply));
+                }
+            }
+            Signal::Reset => self.keyboard = Keyboard::default(),
+            // A full-screen program has no history to go through.
+            _ if alternate => {}
             Signal::Command(command) => self.saying = Some(command),
             Signal::Prompt => self.pin_prompt(PROMPT),
             Signal::Continuation => self.pin_prompt(CONTINUED),
@@ -81,6 +87,11 @@ impl Terminal {
     }
 
     fn pin_mark(&mut self, mark: Mark) {
+        // A program that died without giving back the keyboard it asked for
+        // leaves the shell with the usual one.
+        if let Mark::Ended(_) = mark {
+            self.keyboard = Keyboard::default();
+        }
         let said = self.saying.take();
         let cursor = self.term.grid().cursor.point;
         // Said after a line break, it is about the line just left.

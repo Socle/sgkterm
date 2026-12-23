@@ -118,6 +118,14 @@ commands, folders, tags, servers, workspaces, snippets, tunnels and themes.
   the server name. Spaces, controls and non-ASCII characters are percent-encoded,
   so that nothing looks like what it is not.
 
+## Keyboard
+
+Programs that ask for it, with the protocol of kitty, receive distinct sequences
+for keys that otherwise look alike: Shift or Ctrl with Enter, Ctrl+I and Tab,
+Escape, Alt or Ctrl with a letter. Only the first level of the protocol is
+offered (*disambiguate*): releases, repeats and the other levels are not. What a
+program asked is forgotten when its command ends, or when the terminal is reset.
+
 ## Pasting and the clipboard
 
 - A paste of several lines, in a program that does not ask to be told of pastes,

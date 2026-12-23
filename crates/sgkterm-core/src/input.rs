@@ -4,7 +4,8 @@
 
 //! What the terminal program receives when the user types, pastes or clicks.
 //!
-//! The sequences are those of xterm.
+//! The sequences are those of xterm, and those of kitty for the programs that
+//! ask for keys to be told apart.
 
 /// What the program asked of the keyboard, the clipboard and the mouse.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -23,6 +24,8 @@ pub struct InputMode {
     pub alternate_scroll: bool,
     /// The program is told when the terminal gains or loses the focus.
     pub focus_reporting: bool,
+    /// Keys that could be taken for others are told apart, as kitty does.
+    pub disambiguate_keys: bool,
 }
 
 /// Mouse events a program wants.
@@ -134,6 +137,11 @@ pub fn encode_key(press: KeyPress, mode: &InputMode, option_as_meta: bool) -> Op
         None => format!("\x1b[{number}~").into_bytes(),
     };
     let cursor = mode.application_cursor;
+    if mode.disambiguate_keys
+        && let Some(sent) = distinct(key, modifiers, code, option_as_meta)
+    {
+        return Some(sent);
+    }
 
     Some(match key {
         Key::Enter => meta(b"\r"),
@@ -168,6 +176,33 @@ pub fn encode_key(press: KeyPress, mode: &InputMode, option_as_meta: bool) -> Op
             meta(character.encode_utf8(&mut [0; 4]).as_bytes())
         }
         Key::Character(_) => return None,
+    })
+}
+
+/// What a key sends once told apart from the others, for those whose usual
+/// bytes could be taken for another: `CSI code ; modifiers u`.
+fn distinct(
+    key: Key,
+    modifiers: Modifiers,
+    code: Option<u8>,
+    option_as_meta: bool,
+) -> Option<Vec<u8>> {
+    let numbered = |number: u32| match code {
+        Some(code) => format!("\x1b[{number};{code}u").into_bytes(),
+        None => format!("\x1b[{number}u").into_bytes(),
+    };
+    Some(match key {
+        Key::Escape => numbered(27),
+        // Unmodified, these three stay what a shell understands.
+        Key::Enter if code.is_some() => numbered(13),
+        Key::Tab if code.is_some() => numbered(9),
+        Key::Backspace if code.is_some() => numbered(127),
+        // Unmodified, it keeps the usual form of the four first.
+        Key::Function(3) => format!("\x1b[13;{}~", code?).into_bytes(),
+        Key::Character(character) if modifiers.control || (modifiers.alt && option_as_meta) => {
+            numbered(character.to_lowercase().next()?.into())
+        }
+        _ => return None,
     })
 }
 

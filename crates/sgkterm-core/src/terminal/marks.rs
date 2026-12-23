@@ -10,6 +10,8 @@
 
 use std::io::BufRead;
 
+use super::keyboard::Request;
+
 /// The sign beginning every sequence.
 const ESCAPE: u8 = 0x1b;
 /// What follows it, up to the letter.
@@ -44,6 +46,10 @@ pub(super) enum Signal {
     RightPrompt,
     /// The command about to run, as the shell says it.
     Command(String),
+    /// What a program asks of the keyboard.
+    Keyboard(Request),
+    /// The terminal is reset.
+    Reset,
 }
 
 /// Reads the marks as the output goes by.
@@ -82,6 +88,11 @@ impl Marks {
     /// Reads a byte of a sequence under way.
     fn take(&mut self, byte: u8) -> Option<Signal> {
         let partial = self.partial.as_mut()?;
+        // A sequence beginning `CSI` is read for the requests of the keyboard:
+        // nearly all are dropped at their first parameter.
+        if partial.first() == Some(&b'[') {
+            return self.take_control(byte);
+        }
         match byte {
             // The end of a sequence; the sign of the other way may begin the
             // next one.
@@ -108,10 +119,32 @@ impl Marks {
             0x18 | 0x1a => self.partial = None,
             // The backslash ending a sequence, after its sign.
             b'\\' if partial.is_empty() => self.partial = None,
-            byte if partial.is_empty() && byte != OPENING[0] => self.partial = None,
+            b'c' if partial.is_empty() => {
+                self.partial = None;
+                return Some(Signal::Reset);
+            }
+            byte if partial.is_empty() && byte != OPENING[0] && byte != b'[' => self.partial = None,
             _ if partial.len() >= LONGEST && !partial.starts_with(COMMAND) => self.partial = None,
             _ if partial.len() >= LONGEST_COMMAND => self.partial = None,
             byte => partial.push(byte),
+        }
+        None
+    }
+
+    /// Reads a byte of a sequence beginning `CSI`.
+    fn take_control(&mut self, byte: u8) -> Option<Signal> {
+        let partial = self.partial.as_mut()?;
+        let first = partial.len() == 1;
+        match byte {
+            ESCAPE => *partial = Vec::new(),
+            b'<' | b'=' | b'>' | b'?' if first => partial.push(byte),
+            b'0'..=b'9' | b';' if !first && partial.len() < 16 => partial.push(byte),
+            b'u' if !first => {
+                let request = Request::read(&partial[1..]);
+                self.partial = None;
+                return request.map(Signal::Keyboard);
+            }
+            _ => self.partial = None,
         }
         None
     }
