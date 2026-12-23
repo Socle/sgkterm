@@ -101,7 +101,7 @@ build_inside() {
     {
         printf 'Package: sgkterm\nVersion: %s\nArchitecture: %s\n' "$version" "$arch"
         printf 'Maintainer: %s\nSection: net\nPriority: optional\nInstalled-Size: %s\n' "$maintainer" "$size"
-        printf 'Depends: %s, krb5-pkinit\nRecommends: libwayland-client0, libfontconfig1, libnotify-bin\n' "$depends"
+        printf 'Depends: %s, krb5-pkinit, curl\nRecommends: libwayland-client0, libfontconfig1, libnotify-bin\n' "$depends"
         printf 'Description: SSH client with Kerberos, for many servers\n'
         printf ' SGKterm opens SSH sessions, transfers files over SFTP and manages\n'
         printf ' many servers. Kerberos tickets are used where the servers ask for them.\n'
@@ -122,6 +122,7 @@ Summary: SSH client with Kerberos, for many servers
 License: MPL-2.0
 Packager: $maintainer
 Requires: krb5-pkinit
+Requires: curl
 Recommends: libwayland-client
 Recommends: fontconfig
 Recommends: libnotify
@@ -266,6 +267,15 @@ $package" ;;
         createrepo_c --quiet "$repo/rpm"
         sign --detach-sign --armor -o "$repo/rpm/repodata/repomd.xml.asc" "$repo/rpm/repodata/repomd.xml"
     fi
+    # What the application reads to tell that a newer version is served: the
+    # highest of those the repository holds.
+    for package in $debs; do
+        dpkg-deb -f "$package" Version
+    done >"$rpmdb/versions"
+    for package in $rpms; do
+        rpm --dbpath "$rpmdb/db" -qp --qf '%{VERSION}\n' "$package" 2>/dev/null
+    done >>"$rpmdb/versions"
+    sed 's/-[^-]*$//' "$rpmdb/versions" | sort -V | tail -1 >"$repo/latest"
     # What users are given.
     gpg --batch --export "$key" >"$repo/sgkterm.gpg"
     gpg --batch --export --armor "$key" >"$repo/sgkterm.asc"
@@ -315,6 +325,7 @@ verify_repo() {
     wanted=$(for package in $debs $rpms; do basename "$package"; done | sort)
     found=$(cd "$repo" && find apt/pool rpm -type f \( -name '*.deb' -o -name '*.rpm' \) -exec basename {} \; | sort)
     [ "$wanted" = "$found" ] || fail "its packages are not those asked for"
+    grep -q -x '[0-9][0-9.]*' "$repo/latest" || fail "latest is not a version"
     if [ -n "$debs" ]; then
         gpg --batch --verify "$repo/apt/dists/stable/InRelease" 2>/dev/null || fail "InRelease is not signed by the key"
         gpg --batch --verify "$repo/apt/dists/stable/Release.gpg" "$repo/apt/dists/stable/Release" 2>/dev/null ||

@@ -175,6 +175,18 @@ On Linux, if SGKterm says there is no window to choose files, install
 `xdg-desktop-portal` and the portal of your desktop, then log in again. For
 notifications, install `libnotify` (`libnotify-bin` on Debian and Ubuntu).
 
+## Updates
+
+On macOS, SGKterm updates itself. On Linux, your package manager does, and
+SGKterm only tells you that a newer version is served: in a band at the top of
+the window, and once by a notification. It gives the command to run.
+
+To know it, SGKterm asks `packages.sgkterm.com` with `curl`, a minute and a half
+after it starts, then every twelve hours while it runs. The server sees your IP
+address, as when your package manager asks it. Nothing else is sent, and nothing
+is downloaded. *Check for Updates…* looks at once; untick *Check for Updates
+Automatically* to stop it looking on its own.
+
 ## Use several computers
 
 *Synchronize Configuration…* copies your servers, snippets and settings, encrypted,
@@ -207,10 +219,10 @@ setting ("history", "lock", "font"…).
 
 | Category | What you find |
 |---|---|
-| General | Language, updates (when your build updates itself) |
+| General | Language, updates |
 | Appearance | Theme, font, text size of the terminals, highlighted words |
 | Terminal | History, notice at the end of a command, Option key (macOS) |
-| Keyboard | The list of shortcuts, with its own search |
+| Keyboard | The list of shortcuts, under the headings of the menus, searched by name, menu or shortcut |
 | Security | Time before the vault locks, delegation of the Kerberos ticket, and buttons to the vault, the keys and the master password |
 | Kerberos | Authority of the realm, configuration, ticket |
 | Advanced | SSH agent |

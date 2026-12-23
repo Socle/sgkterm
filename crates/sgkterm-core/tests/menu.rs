@@ -197,15 +197,8 @@ fn the_button_of_linux_reaches_every_command_once() {
     let reached: Vec<Command> = button_menu()
         .flat_map(|(_, groups)| groups.iter().flat_map(|group| group.iter().copied()))
         .collect();
-    // What only macOS does to an application, and the update engine no Linux
-    // build carries.
-    let absent = [
-        Command::Hide,
-        Command::HideOthers,
-        Command::ShowAll,
-        Command::CheckForUpdates,
-        Command::AutomaticUpdates,
-    ];
+    // What only macOS does to an application.
+    let absent = [Command::Hide, Command::HideOthers, Command::ShowAll];
     for command in Command::ALL {
         let times = reached.iter().filter(|&&found| found == command).count();
         let expected = usize::from(!absent.contains(&command));
