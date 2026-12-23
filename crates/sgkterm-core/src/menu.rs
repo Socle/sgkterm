@@ -82,6 +82,14 @@ pub enum Command {
     FindOlder,
     /// Go to the occurrence below.
     FindNewer,
+    /// Go to the command above in the history.
+    PreviousCommand,
+    /// Go to the command below.
+    NextCommand,
+    /// Copy what a command wrote.
+    CopyOutput,
+    /// Copy a command.
+    CopyCommand,
     /// Show the vault.
     ShowVault,
     /// Lock the vault.
@@ -132,7 +140,7 @@ pub enum Command {
 
 impl Command {
     /// Every command, in the order they are listed to the user.
-    pub const ALL: [Self; 58] = [
+    pub const ALL: [Self; 62] = [
         Self::NewTab,
         Self::QuickConnect,
         Self::CloseTab,
@@ -166,6 +174,10 @@ impl Command {
         Self::Find,
         Self::FindOlder,
         Self::FindNewer,
+        Self::PreviousCommand,
+        Self::NextCommand,
+        Self::CopyOutput,
+        Self::CopyCommand,
         Self::ShowVault,
         Self::LockVault,
         Self::ChangeMasterPassword,
@@ -231,6 +243,10 @@ impl Command {
             Self::Find => "find",
             Self::FindOlder => "find-older",
             Self::FindNewer => "find-newer",
+            Self::PreviousCommand => "previous-command",
+            Self::NextCommand => "next-command",
+            Self::CopyOutput => "copy-output",
+            Self::CopyCommand => "copy-command",
             Self::ShowVault => "show-vault",
             Self::LockVault => "lock-vault",
             Self::ChangeMasterPassword => "change-master-password",
@@ -295,6 +311,10 @@ impl Command {
             Self::Find => Text::Find,
             Self::FindOlder => Text::FindOlder,
             Self::FindNewer => Text::FindNewer,
+            Self::PreviousCommand => Text::PreviousCommand,
+            Self::NextCommand => Text::NextCommand,
+            Self::CopyOutput => Text::CopyOutput,
+            Self::CopyCommand => Text::CopyCommand,
             Self::ShowVault => Text::ShowVault,
             Self::LockVault => Text::LockVault,
             Self::ChangeMasterPassword => Text::ChangeMasterPassword,
@@ -344,6 +364,12 @@ pub const SECTIONS: [(Text, Groups); 7] = {
             &[
                 &[C::Cut, C::Copy, C::Paste],
                 &[C::Find, C::FindOlder, C::FindNewer],
+                &[
+                    C::PreviousCommand,
+                    C::NextCommand,
+                    C::CopyCommand,
+                    C::CopyOutput,
+                ],
             ],
         ),
         (
@@ -408,6 +434,8 @@ pub const SECTIONS: [(Text, Groups); 7] = {
 pub const APPLICATION: Groups = &[
     &[Command::About],
     &[Command::Settings, Command::Shortcuts],
+    // Shown only where the application looks for versions itself.
+    &[Command::CheckForUpdates, Command::AutomaticUpdates],
     &[Command::Quit],
 ];
 
@@ -424,6 +452,8 @@ fn acts(command: Command, place: TerminalPlace) -> bool {
         C::Cut => false,
         C::LockVault => place.vault_open,
         C::Copy => place.selection,
+        C::CopyOutput => place.output,
+        C::CopyCommand => place.command,
         C::PaneToTab | C::BalancePanes | C::PaneLeft | C::PaneRight | C::PaneUp | C::PaneDown => {
             place.shared
         }
@@ -442,7 +472,7 @@ fn acts(command: Command, place: TerminalPlace) -> bool {
 /// command.
 pub fn section_lines(
     language: Language,
-    groups: Groups,
+    groups: &[&[Command]],
     place: TerminalPlace,
     shortcuts: &Shortcuts,
 ) -> Vec<(Entry, String)> {
@@ -538,6 +568,10 @@ pub struct TerminalPlace {
     pub there: bool,
     /// Whether text is selected.
     pub selection: bool,
+    /// Whether the last command wrote something that can be copied.
+    pub output: bool,
+    /// Whether there is a command that can be copied.
+    pub command: bool,
     /// Whether its tab holds other panes.
     pub shared: bool,
     /// Whether its session is that of a server.
@@ -576,6 +610,8 @@ pub fn terminal_menu(language: Language, place: TerminalPlace) -> Vec<Entry> {
     let mut entries = vec![
         item(Command::Copy, Text::Copy, place.selection),
         item(Command::Paste, Text::Paste, true),
+        item(Command::CopyCommand, Text::CopyCommand, place.command),
+        item(Command::CopyOutput, Text::CopyOutput, place.output),
         item(Command::Find, Text::Find, true),
         item(Command::Reconnect, Text::Reconnect, place.ended),
         item(Command::Diagnose, Text::Diagnose, place.remote),

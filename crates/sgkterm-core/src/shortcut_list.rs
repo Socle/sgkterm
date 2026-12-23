@@ -7,7 +7,7 @@
 
 use crate::{
     i18n::{Language, Text},
-    menu::Command,
+    menu::{APPLICATION, Command, SECTIONS},
     panel::{Panel, Row},
     shortcuts::{Chord, Refusal, Shortcuts, System},
 };
@@ -25,16 +25,46 @@ enum Capture {
 /// The commands and their shortcuts, one command selected.
 #[derive(Debug, Clone)]
 pub struct ShortcutList {
-    /// The rows, in the order of [`Command::ALL`].
+    /// The rows, by category, in the order of the menus.
     pub list: Panel,
-    /// Every command with its row, whatever is searched.
-    all: Vec<(Command, Row)>,
-    /// The commands of `list`, in the same order.
-    shown: Vec<Command>,
+    /// Every command with its category and its row, whatever is searched.
+    all: Vec<(Text, Command, Row)>,
+    /// The commands of `list` with their category, in the same order.
+    shown: Vec<(Text, Command)>,
     /// What is searched: every word must be in the name or the shortcuts.
     query: String,
     capture: Capture,
     language: Language,
+}
+
+/// Every command under the menu that holds it, the menu of the application
+/// last, with those no menu holds.
+fn categories() -> Vec<(Text, Command)> {
+    let mut listed: Vec<(Text, Command)> = [
+        Text::TabMenu,
+        Text::PaneMenu,
+        Text::EditMenu,
+        Text::ViewMenu,
+        Text::SecurityMenu,
+        Text::ToolsMenu,
+        Text::WindowMenu,
+    ]
+    .into_iter()
+    .flat_map(|menu| {
+        SECTIONS
+            .iter()
+            .filter(move |(name, _)| *name == menu)
+            .flat_map(move |(_, groups)| groups.iter().copied().flatten())
+            .map(move |&command| (menu, command))
+    })
+    .collect();
+    let application = APPLICATION.iter().copied().flatten().copied();
+    for command in application.chain(Command::ALL) {
+        if !listed.iter().any(|&(_, own)| own == command) {
+            listed.push((Text::ApplicationMenu, command));
+        }
+    }
+    listed
 }
 
 /// The name of a command, without what menus add after it.
@@ -62,9 +92,9 @@ impl ShortcutList {
     /// Says anew the shortcuts of each command.
     pub fn refresh(&mut self, shortcuts: &Shortcuts) {
         let language = self.language;
-        self.all = Command::ALL
+        self.all = categories()
             .into_iter()
-            .map(|command| {
+            .map(|(category, command)| {
                 let chords: Vec<String> = shortcuts
                     .of(command)
                     .iter()
@@ -79,6 +109,7 @@ impl ShortcutList {
                 }
                 let title = name(command, language, shortcuts.system()).to_owned();
                 (
+                    category,
                     command,
                     Row {
                         title,
@@ -100,22 +131,30 @@ impl ShortcutList {
             .split_whitespace()
             .map(str::to_lowercase)
             .collect();
-        let (shown, rows): (Vec<Command>, Vec<Row>) = self
+        let (shown, rows): (Vec<(Text, Command)>, Vec<Row>) = self
             .all
             .iter()
-            .filter(|(_, row)| {
-                let said = format!("{} {}", row.title, row.detail).to_lowercase();
+            .filter(|(category, _, row)| {
+                let category = self.language.text(*category);
+                let said = format!("{category} {} {}", row.title, row.detail).to_lowercase();
                 words.iter().all(|word| said.contains(word))
             })
-            .map(|(command, row)| (*command, row.clone()))
+            .map(|(category, command, row)| ((*category, *command), row.clone()))
             .unzip();
         self.shown = shown;
         self.list.replace(rows);
-        if let Some(rank) = before.and_then(|c| self.shown.iter().position(|&own| own == c)) {
+        if let Some(rank) = before.and_then(|c| self.shown.iter().position(|&(_, own)| own == c)) {
             self.list.select(rank);
         } else {
             self.list.select(0);
         }
+    }
+
+    /// The category that starts at this row, if one does.
+    pub fn heading(&self, rank: usize) -> Option<&'static str> {
+        let category = self.shown.get(rank)?.0;
+        let before = rank.checked_sub(1).map(|before| self.shown[before].0);
+        (before != Some(category)).then(|| self.language.text(category))
     }
 
     /// What is searched.
@@ -123,7 +162,7 @@ impl ShortcutList {
         &self.query
     }
 
-    /// Searches the commands by name or by shortcut, giving up any change
+    /// Searches the commands by name, category or shortcut, giving up any change
     /// under way.
     pub fn search(&mut self, query: &str, _: &Shortcuts) {
         self.capture = Capture::Idle;
@@ -147,7 +186,9 @@ impl ShortcutList {
 
     /// The command selected.
     pub fn command(&self) -> Option<Command> {
-        self.shown.get(self.list.selected()?).copied()
+        self.shown
+            .get(self.list.selected()?)
+            .map(|&(_, command)| command)
     }
 
     /// Selects a command, giving up any change under way.

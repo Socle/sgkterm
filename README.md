@@ -37,9 +37,11 @@ signs you in, with Kerberos if you have it. In English, French and Spanish.
 ![The command palette over the home page](docs/images/palette.png)
 
 - Tabs and panes, saved as workspaces; type in several panes at once.
+- Tells apart keys such as Shift+Enter and Enter for the programs that ask for
+  it (first level of the kitty keyboard protocol).
 - Run one command on many servers.
-- Snippets, command palette, search in the output, themes, pictures in the
-  terminal.
+- Snippets, command palette, search in the output, themes.
+- Shows the pictures that programs send with the iTerm2 sequence.
 - Browse, send, fetch and edit files over SFTP.
 - Tells you when a long command ends, if you ask.
 - Rejoins a `tmux` session, and records a session in a file, if you ask.
@@ -113,7 +115,8 @@ sudo curl -fsSLo /etc/yum.repos.d/sgkterm.repo https://packages.sgkterm.com/sgkt
 sudo dnf install sgkterm
 ```
 
-On Linux, updates come with those of your system. The packages and their
+On Linux, updates come with those of your system; SGKterm tells you when a newer
+version is served. The packages and their
 repository are signed with the key of fingerprint
 `8B35 46C5 4978 4323 9362  D63D 106B 710C 5CDB B858`.
 

@@ -34,6 +34,8 @@ pub fn zoomed(size: u16, step: i16) -> u16 {
 }
 /// The longest wait before a command is told of, in seconds: a day.
 const LONGEST_NOTICE: u64 = 86_400;
+/// The wait after which a command of a local terminal is told of, as usual.
+const USUAL_NOTICE: u64 = 30;
 /// The longest time without activity before the vault locks, in minutes: a day.
 const LONGEST_LOCK: u64 = 1_440;
 /// The usual time without activity before the vault locks, in minutes.
@@ -55,13 +57,15 @@ pub struct Settings {
     /// File of the authority of the Kerberos realm, for a computer that is not
     /// configured with it; only one-time codes need it.
     pub kerberos_ca_file: Option<PathBuf>,
-    /// The seconds a command must run to be told of when it ends and the
-    /// application is not in front; nothing is told when absent. Only shells
-    /// that signal their commands can be followed.
+    /// The seconds a command of a local terminal must run to be told of when
+    /// it ends and the application is not in front; never when absent (`0` in
+    /// the file). Only shells that signal their commands can be followed.
     pub notify_after: Option<u64>,
-    /// Whether, when a command is to be told of, SGKterm types in the bash and
-    /// zsh shells it opens what makes them signal it. Only the file can say no,
-    /// for shells that already do.
+    /// The same on servers. Absent, as usual, nothing is typed in their shells.
+    pub notify_after_ssh: Option<u64>,
+    /// Whether SGKterm makes the bash and zsh shells signal their commands:
+    /// local ones, and those of servers when they are to be told of. Only the
+    /// file can say no, for shells that already do.
     pub shell_marks: bool,
     /// The minutes without activity after which the vault locks by itself;
     /// never when absent (`0` in the file). It locks before the computer sleeps
@@ -88,7 +92,8 @@ impl Default for Settings {
             option_as_meta: false,
             ticket_delegation: TicketDelegation::Never,
             kerberos_ca_file: None,
-            notify_after: None,
+            notify_after: Some(USUAL_NOTICE),
+            notify_after_ssh: None,
             shell_marks: true,
             lock_after: Some(USUAL_LOCK),
             highlight: Vec::new(),
@@ -144,9 +149,29 @@ impl Settings {
         self.font_size.unwrap_or(USUAL_FONT_SIZE)
     }
 
-    /// Whether the shells opened are made to signal their commands.
-    pub fn signals_commands(&self) -> bool {
-        self.shell_marks && self.notify_after.is_some()
+    /// The seconds after which a command is told of, on a server or here.
+    pub fn notify_after(&self, server: bool) -> Option<u64> {
+        if server {
+            self.notify_after_ssh
+        } else {
+            self.notify_after
+        }
+    }
+
+    /// Whether any command may be told of.
+    pub fn notifies(&self) -> bool {
+        self.notify_after.is_some() || self.notify_after_ssh.is_some()
+    }
+
+    /// Whether local shells are made to signal their commands.
+    pub fn signals_local_commands(&self) -> bool {
+        self.shell_marks
+    }
+
+    /// Whether SGKterm types in the shells of servers what makes them signal
+    /// their commands.
+    pub fn signals_server_commands(&self) -> bool {
+        self.shell_marks && self.notify_after_ssh.is_some()
     }
 
     /// Whether Alt with a character sends Meta. Only the Option key of macOS
@@ -188,9 +213,14 @@ impl Settings {
             .font_size
             .map(|size| size.clamp(SMALLEST_FONT_SIZE, LARGEST_FONT_SIZE));
         settings.history_lines = settings.history_lines.min(MAXIMUM_HISTORY);
-        settings.notify_after = settings
-            .notify_after
-            .map(|seconds| seconds.clamp(1, LONGEST_NOTICE));
+        // Zero says never.
+        let wait = |seconds: Option<u64>| {
+            seconds
+                .filter(|&seconds| seconds > 0)
+                .map(|seconds| seconds.min(LONGEST_NOTICE))
+        };
+        settings.notify_after = wait(settings.notify_after);
+        settings.notify_after_ssh = wait(settings.notify_after_ssh);
         // Zero says never.
         settings.lock_after = settings
             .lock_after
@@ -236,11 +266,15 @@ impl Settings {
                 };
             set(&mut file, "kerberos_ca_file", path);
         }
+        let written = |seconds: u64| seconds.clamp(1, LONGEST_NOTICE) as i64;
         if self.notify_after != before.notify_after {
-            let seconds = self
-                .notify_after
-                .map(|seconds| seconds.clamp(1, LONGEST_NOTICE) as i64);
-            set(&mut file, "notify_after", seconds);
+            // Never is written, as an absent key says the usual wait.
+            let seconds = self.notify_after.map_or(0, written);
+            set(&mut file, "notify_after", Some(seconds));
+        }
+        if self.notify_after_ssh != before.notify_after_ssh {
+            let seconds = self.notify_after_ssh.map(written);
+            set(&mut file, "notify_after_ssh", seconds);
         }
         if self.lock_after != before.lock_after {
             // Never is written, as an absent key says the usual time.

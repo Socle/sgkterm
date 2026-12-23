@@ -6,6 +6,72 @@
 //! What it answers is read here; asking it, and showing the notification, is the
 //! application's.
 
+use std::process::Command;
+
+/// A question to a package manager, in the language its answer is read in: what
+/// `apt-cache` writes is translated otherwise.
+pub fn query(program: &str, arguments: &[&str]) -> Command {
+    let mut command = Command::new(program);
+    command.args(arguments).env("LC_ALL", "C");
+    command
+}
+
+/// Where the repository of the packages says which version it serves.
+const PUBLISHED: &str = "https://packages.sgkterm.com/latest";
+
+/// The question to the repository itself, which the cache of the system may not
+/// have asked for long. The program of the system speaks HTTPS: the application
+/// carries nothing for it.
+pub fn published_query() -> Command {
+    query(
+        "curl",
+        &[
+            "--fail",
+            "--silent",
+            "--location",
+            "--proto",
+            "=https",
+            "--max-time",
+            "20",
+            "--max-filesize",
+            "100",
+            PUBLISHED,
+        ],
+    )
+}
+
+/// The version in what the repository answered, if it is one and nothing else.
+pub fn published_version(answer: &str) -> Option<String> {
+    let version = answer.trim();
+    numbers(version).map(|_| version.to_owned())
+}
+
+/// What a look for a newer version found.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Found {
+    /// This version is newer than the one running.
+    Newer(String),
+    /// The repository serves nothing newer.
+    UpToDate,
+    /// The repository could not be asked, and the system knows of nothing newer.
+    Unknown,
+}
+
+/// What is to be said, from the version the repository serves and the one the
+/// package manager offers, either of which may not be known.
+pub fn found(current: &str, published: Option<&str>, cached: Option<&str>) -> Found {
+    let newest = [published, cached]
+        .into_iter()
+        .flatten()
+        .filter(|version| is_newer(version, current))
+        .max_by_key(|version| numbers(version));
+    match (newest, published) {
+        (Some(version), _) => Found::Newer(version.to_owned()),
+        (None, Some(_)) => Found::UpToDate,
+        (None, None) => Found::Unknown,
+    }
+}
+
 /// The version `apt-cache policy` offers, without its epoch and its revision.
 pub fn candidate_from_apt(output: &str) -> Option<String> {
     output.lines().find_map(|line| {

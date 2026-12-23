@@ -101,13 +101,21 @@ templates for FreeIPA and Active Directory (replace the example names).
 | Split top and bottom | ⇧⌘D | Ctrl+Shift+E |
 | Close a pane | ⌘W | Ctrl+Shift+W |
 | Search the output | ⌘F | Ctrl+Shift+F |
+| Previous command | ⌘↑ | Ctrl+Shift+PageUp |
+| Next command | ⌘↓ | Ctrl+Shift+PageDown |
+| Copy the command | ⌥⌘C | Ctrl+Alt+Shift+X |
+| Copy its output | ⇧⌘C | Ctrl+Alt+Shift+C |
 | Larger terminal text | ⌘+ | Ctrl+Shift++ |
 | Smaller terminal text | ⌘- | Ctrl+Shift+- |
 | Usual terminal text size | ⌘0 | Ctrl+Shift+0 |
 | Open a link | ⌘-click | Ctrl-click |
+| Select the output of a command | ⌘-triple-click | Ctrl-triple-click |
 | Full screen | ⌃⌘F | F11 |
 | Close the window | — | Alt+F4 |
 
+- **Go through the history:** with the wheel, or with the bar on the right edge,
+  there as soon as lines have left the screen. Drag it, or click above or below
+  to go there.
 - **Type in several panes at once:** ⇧⌘I / Ctrl+Shift+I. Careful: passwords are
   repeated too.
 - **Save a layout:** *Workspaces* (⇧⌘O / Ctrl+Shift+Alt+O).
@@ -116,6 +124,23 @@ templates for FreeIPA and Active Directory (replace the example names).
 - **Tunnels:** ⇧⌘T / Ctrl+Shift+Alt+T. None starts by itself.
 - **Run one command on many servers:** right click a folder or a tag, then
   *Run a command*.
+
+## Pictures
+
+SGKterm shows the PNG, JPEG and GIF pictures that a program sends it with the
+[iTerm2 sequence](https://iterm2.com/documentation-images.html). It has no
+command of its own for that, but one line does it, on your computer or on a
+server, with nothing to install:
+
+```sh
+printf '\033]1337;File=inline=1:%s\a' "$(base64 < picture.png | tr -d '\n')"
+```
+
+To keep it at hand, make a snippet (⇧⌘S / Ctrl+Shift+S) of it, with
+`{{file}}` in place of `picture.png`: the file is asked each time. Put a path
+holding spaces between quotes. Within `tmux`, the picture is not shown unless
+`tmux` lets such sequences through. Sixel and the kitty graphics protocol are not
+read.
 
 ## Files
 
@@ -150,6 +175,18 @@ On Linux, if SGKterm says there is no window to choose files, install
 `xdg-desktop-portal` and the portal of your desktop, then log in again. For
 notifications, install `libnotify` (`libnotify-bin` on Debian and Ubuntu).
 
+## Updates
+
+On macOS, SGKterm updates itself. On Linux, your package manager does, and
+SGKterm only tells you that a newer version is served: in a band at the top of
+the window, and once by a notification. It gives the command to run.
+
+To know it, SGKterm asks `packages.sgkterm.com` with `curl`, a minute and a half
+after it starts, then every twelve hours while it runs. The server sees your IP
+address, as when your package manager asks it. Nothing else is sent, and nothing
+is downloaded. *Check for Updates…* looks at once; untick *Check for Updates
+Automatically* to stop it looking on its own.
+
 ## Use several computers
 
 *Synchronize Configuration…* copies your servers, snippets and settings, encrypted,
@@ -182,10 +219,10 @@ setting ("history", "lock", "font"…).
 
 | Category | What you find |
 |---|---|
-| General | Language, updates (when your build updates itself) |
+| General | Language, updates |
 | Appearance | Theme, font, text size of the terminals, highlighted words |
 | Terminal | History, notice at the end of a command, Option key (macOS) |
-| Keyboard | The list of shortcuts, with its own search |
+| Keyboard | The list of shortcuts, under the headings of the menus, searched by name, menu or shortcut |
 | Security | Time before the vault locks, delegation of the Kerberos ticket, and buttons to the vault, the keys and the master password |
 | Kerberos | Authority of the realm, configuration, ticket |
 | Advanced | SSH agent |
@@ -214,22 +251,37 @@ The window writes the file `settings.toml`, which you may also edit by hand:
 ```toml
 language = "en"        # "en", "fr" or "es"
 history_lines = 3000   # lines kept in each terminal
-notify_after = 30      # tell me when a command over 30 s ends
+notify_after = 30      # tell me when a local command over 30 s ends; 0 never
+# notify_after_ssh = 30  # the same on servers, off by default
 
 [[highlight]]          # colour a word in the output
 text = "ERROR"
 colour = "red"
 ```
 
-The system notification comes only when SGKterm is behind another application;
-in front, the tab says it. macOS asks for the right to notify when you set the
-delay: if you miss the question, allow it in *System Settings* →
+SGKterm tells you when a command of a local terminal longer than 30 seconds
+ends. For servers, write a number of seconds in *Settings…* → *Terminal* →
+*SSH*: it is off until you do. The system notification comes only when SGKterm
+is behind another application; in front, the tab says it. macOS asks for the
+right to notify: if you miss the question, allow it in *System Settings* →
 *Notifications* → *SGKterm*.
 
-To be told when a long command ends, write a number of seconds in the settings.
-SGKterm then prepares each new bash or zsh terminal by itself, without showing
-anything and without changing a file. The bash that comes with macOS is too old
-for this: use zsh.
+In local bash and zsh terminals, and on servers once their delay is set, you can
+also go from one command to the one before or after, the one reached being
+highlighted, and copy
+that command or what it wrote, those of the last one when none is highlighted, from the shortcuts above or the *Edit* menu.
+SGKterm prepares the shell by itself, without showing anything and without
+changing a file. The bash that comes with macOS is too old for this: use zsh.
+
+At such a prompt, a click in the command you are typing moves the cursor there,
+on any of its lines when it was pasted or brought back from the history. After a
+`>` prompt, the shell only lets the current line be edited.
+
+Some programs ask to tell apart keys that a terminal usually confuses, such as
+Shift+Enter and Enter, or Ctrl+I and Tab. SGKterm does it for them, without any
+setting, and only while they ask. If Ctrl+C stops interrupting after such a
+program died on a server, type `reset` and press Enter
+([details](reference/terminals.md#keyboard)).
 
 While a command runs, its tab shows a turning sign and the name of the session
 (not with `tmux`). A tab you are not looking at shows `●` for new lines, `✓` or `✗` for a long

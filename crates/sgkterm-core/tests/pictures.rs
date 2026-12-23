@@ -33,7 +33,7 @@ fn show(options: &str, file: &[u8]) -> Vec<u8> {
 
 fn terminal() -> Terminal {
     let mut terminal = Terminal::new(TerminalSize::new(40, 10), 100, Theme::dark());
-    terminal.set_cell_pixels(8, 16);
+    terminal.set_cell_pixels(8.0, 16.0);
     terminal
 }
 
@@ -325,4 +325,87 @@ fn an_output_cut_anywhere_reads_the_same() {
     }
     let each: Vec<&[u8]> = bytes.chunks(1).collect();
     assert_eq!(read(&each), whole);
+}
+
+/// What `imgcat` writes unless told otherwise: the options, the file in small
+/// pieces, then the end.
+fn show_in_parts(options: &str, file: &[u8]) -> Vec<u8> {
+    let mut bytes = format!("\x1b]1337;MultipartFile=inline=1;{options}\x07").into_bytes();
+    for part in BASE64.encode(file).as_bytes().chunks(200) {
+        bytes.extend_from_slice(b"\x1b]1337;FilePart=");
+        bytes.extend_from_slice(part);
+        bytes.push(0x07);
+    }
+    bytes.extend_from_slice(b"\x1b]1337;FileEnd\x07");
+    bytes
+}
+
+#[test]
+fn a_picture_sent_in_parts_is_shown() {
+    let mut terminal = terminal();
+    let sent = show_in_parts("size=1;width=4;height=2", &png(40, 40));
+    // Cut anywhere, as a connection does.
+    for piece in sent.chunks(7) {
+        terminal.advance(piece);
+    }
+    let screen = terminal.screen();
+    assert_eq!(screen.rows[0].pictures[0].columns, 4);
+    assert_eq!(screen.rows[1].pictures[0].row, 1);
+    assert_eq!(screen.rows[0].text(), "");
+}
+
+#[test]
+fn parts_without_a_beginning_or_an_end_show_nothing() {
+    let mut terminal = terminal();
+    terminal.advance(b"\x1b]1337;FilePart=aGVsbG8=\x07\x1b]1337;FileEnd\x07");
+    let whole = show_in_parts("", &png(8, 16));
+    terminal.advance(&whole[..whole.len() - b"\x1b]1337;FileEnd\x07".len()]);
+    terminal.advance(b"text");
+    let screen = terminal.screen();
+    assert!(screen.rows.iter().all(|row| row.pictures.is_empty()));
+    assert_eq!(screen.rows[0].text(), "text");
+}
+
+/// Parts without end must not fill the memory: the picture is given up.
+#[test]
+fn a_picture_too_long_in_parts_is_given_up() {
+    let mut terminal = terminal();
+    terminal.advance(b"\x1b]1337;MultipartFile=inline=1\x07");
+    let part = format!("\x1b]1337;FilePart={}\x07", "A".repeat(1024 * 1024));
+    for _ in 0..30 {
+        terminal.advance(part.as_bytes());
+    }
+    terminal.advance(b"\x1b]1337;FileEnd\x07after");
+    assert_eq!(terminal.screen().rows[0].text(), "after");
+}
+
+/// The other sequences of the same number still reach their reader.
+#[test]
+fn what_is_not_a_picture_goes_on() {
+    let mut terminal = terminal();
+    terminal.advance(b"a\x1b]1337;CurrentDir=/srv\x1b\\b");
+    assert_eq!(terminal.screen().rows[0].text(), "ab");
+}
+
+/// A picture rarely ends where a cell does: it is drawn at its own size in the
+/// cells it takes, not stretched to fill them.
+#[test]
+fn a_picture_is_not_stretched_to_its_cells() {
+    let mut terminal = terminal();
+    terminal.set_cell_pixels(8.4, 18.0);
+    terminal.resize(TerminalSize::new(80, 30));
+    terminal.advance(&show("", &png(225, 225)));
+    let screen = terminal.screen();
+    let picture = &screen.rows[0].pictures[0].picture;
+    assert_eq!((picture.columns, picture.rows), (27, 13));
+    assert!(
+        (picture.across * 8.4 - 225.0).abs() < 0.01,
+        "{}",
+        picture.across
+    );
+    assert!(
+        (picture.down * 18.0 - 225.0).abs() < 0.01,
+        "{}",
+        picture.down
+    );
 }

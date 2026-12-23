@@ -18,6 +18,8 @@ fn at(selection: bool, shared: bool, remote: bool) -> TerminalPlace {
     TerminalPlace {
         there: true,
         selection,
+        output: true,
+        command: true,
         shared,
         remote,
         ready: remote,
@@ -46,6 +48,8 @@ fn offers_the_clipboard_then_the_panes_and_the_tabs() {
         [
             Some((Command::Copy, true)),
             Some((Command::Paste, true)),
+            Some((Command::CopyCommand, true)),
+            Some((Command::CopyOutput, true)),
             Some((Command::Find, true)),
             Some((Command::Diagnose, true)),
             Some((Command::Summary, true)),
@@ -193,15 +197,8 @@ fn the_button_of_linux_reaches_every_command_once() {
     let reached: Vec<Command> = button_menu()
         .flat_map(|(_, groups)| groups.iter().flat_map(|group| group.iter().copied()))
         .collect();
-    // What only macOS does to an application, and the update engine no Linux
-    // build carries.
-    let absent = [
-        Command::Hide,
-        Command::HideOthers,
-        Command::ShowAll,
-        Command::CheckForUpdates,
-        Command::AutomaticUpdates,
-    ];
+    // What only macOS does to an application.
+    let absent = [Command::Hide, Command::HideOthers, Command::ShowAll];
     for command in Command::ALL {
         let times = reached.iter().filter(|&&found| found == command).count();
         let expected = usize::from(!absent.contains(&command));
@@ -273,6 +270,8 @@ fn a_section_shows_its_groups_with_their_keys_and_what_applies() {
     let busy = TerminalPlace {
         there: true,
         selection: true,
+        output: true,
+        command: true,
         shared: true,
         remote: true,
         ready: true,

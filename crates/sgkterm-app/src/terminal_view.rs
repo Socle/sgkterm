@@ -4,6 +4,8 @@
 
 //! A terminal on screen, with its session.
 
+mod scrollbar;
+
 use std::{
     fs::File,
     ops::Range,
@@ -50,7 +52,10 @@ use sgkterm_core::{
 
 use crate::{
     Preferences,
-    actions::{self, Copy, Find, FindNewer, FindOlder, Paste},
+    actions::{
+        self, Copy, CopyCommand, CopyOutput, Find, FindNewer, FindOlder, NextCommand, Paste,
+        PreviousCommand,
+    },
     appearance,
     chooser_view::ChooserView,
     dialog_view::{DialogEvent, DialogView},
@@ -164,6 +169,12 @@ pub struct TerminalView {
     /// The search under way.
     find: Option<Entity<FindView>>,
     /// Where the pointer was last seen over the terminal.
+    /// How far down the thumb of the history the pointer holds it.
+    bar_grip: Option<f32>,
+    /// The cell a plain click went down on.
+    clicked: Option<CellPoint>,
+    /// Whether the bar was last drawn stronger.
+    bar_lit: bool,
     pointer: Option<Point<Pixels>>,
     /// Whether the user typed or pasted anything in this terminal.
     typed: bool,
@@ -310,6 +321,9 @@ impl TerminalView {
             composing: String::new(),
             menu: None,
             find: None,
+            bar_grip: None,
+            clicked: None,
+            bar_lit: false,
             pointer: None,
             typed: false,
             placement: None,
@@ -389,11 +403,7 @@ impl TerminalView {
         self.summary = None;
         self.tmux_shared = false;
         self.offer = None;
-        // What the old session left on: a program over the whole screen, the
-        // mouse, the keys it took, a hidden cursor.
-        self.terminal.advance(
-            b"\x1b[?1049l\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?2004l\x1b[?1l\x1b[0m\x1b[?25h",
-        );
+        self.terminal.leave_session();
         let language = cx.global::<Preferences>().language;
         self.note(language.text(Text::Reconnecting), cx);
         cx.emit(TerminalViewEvent::Changed);
@@ -404,7 +414,10 @@ impl TerminalView {
     /// Opens the connection kept, if there is one.
     pub fn start(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(mut request) = self.pending.take() {
-            request.signal_commands = cx.global::<Preferences>().settings.signals_commands();
+            request.signal_commands = cx
+                .global::<Preferences>()
+                .settings
+                .signals_server_commands();
             self.started = Instant::now();
             let session = connect(*request, self.terminal.size());
             self.reading = Some(Self::read(&session, window, cx));
@@ -427,6 +440,8 @@ impl TerminalView {
             there: true,
             vault_open: false,
             selection: self.terminal.selected_text().is_some(),
+            output: self.terminal.has_output(),
+            command: self.terminal.command().is_some(),
             shared: self.shared && !self.is_empty_pane(),
             remote: matches!(self.origin, Origin::Remote { .. }),
             ready: self.is_ready(),
@@ -1033,7 +1048,9 @@ impl TerminalView {
     fn tell_of_commands(&mut self, cx: &mut Context<Self>) {
         let marks = self.terminal.take_marks();
         let preferences = cx.global::<Preferences>();
-        let (after, language) = (preferences.settings.notify_after, preferences.language);
+        let server = matches!(self.origin, Origin::Remote { .. });
+        let after = preferences.settings.notify_after(server);
+        let language = preferences.language;
         let ran = self.commands.running();
         // A command is followed to show it running, even when no end is told.
         let long = after.map_or(Duration::MAX, Duration::from_secs);
@@ -1138,10 +1155,8 @@ impl TerminalView {
     pub fn place(&mut self, placement: Placement, cx: &mut Context<Self>) {
         self.placement = Some(placement);
         // From the size of a cell, a picture knows how many it takes.
-        self.terminal.set_cell_pixels(
-            placement.grid.cell_width.round() as u32,
-            appearance::line_height(cx).round() as u32,
-        );
+        self.terminal
+            .set_cell_pixels(placement.grid.cell_width, appearance::line_height(cx));
         let size = TerminalSize::new(placement.grid.columns, placement.grid.rows);
         match self.resizing.ask(size, Instant::now()) {
             Some(size) => self.take_size(size),
@@ -1650,6 +1665,9 @@ impl TerminalView {
                 return;
             }
         }
+        if event.button == MouseButton::Left && self.seize_bar(event.position, cx) {
+            return;
+        }
         let Some(point) = self.cell_at(event.position) else {
             return;
         };
@@ -1666,6 +1684,27 @@ impl TerminalView {
             }
             return;
         }
+        let mouse_is_ours = !self.program_has_mouse(event.modifiers.shift);
+        // Three clicks with the key of links: what a command wrote.
+        if button == Button::Left
+            && mouse_is_ours
+            && event.click_count == 3
+            && asks_for_links(event.modifiers)
+            && self.terminal.select_output_at(point)
+        {
+            self.pressed = None;
+            if let Some(text) = self.terminal.selected_text() {
+                offer_selection(text, cx);
+            }
+            cx.notify();
+            return;
+        }
+        // A plain click, when the button comes up where it went down.
+        self.clicked = (button == Button::Left
+            && mouse_is_ours
+            && event.click_count == 1
+            && !event.modifiers.modified())
+        .then_some(point);
         if self.program_has_mouse(event.modifiers.shift) {
             self.pressed = Some(button);
             self.report_mouse(MouseAction::Press, button, point, event.modifiers);
@@ -1723,6 +1762,18 @@ impl TerminalView {
     fn mouse_move(&mut self, event: &MouseMoveEvent, _: &mut Window, cx: &mut Context<Self>) {
         self.pointer = Some(event.position);
         self.look_for_link(event.modifiers, cx);
+        // The button may have been released outside the window.
+        if event.pressed_button.is_none() && self.bar_grip.take().is_some() {
+            cx.notify();
+        }
+        if self.holds_bar() {
+            return self.drag_bar(event.position, cx);
+        }
+        // Drawn stronger under the pointer.
+        if self.bar_is_sought() != self.bar_lit {
+            self.bar_lit = !self.bar_lit;
+            cx.notify();
+        }
         let Some(point) = self.cell_at(event.position) else {
             return;
         };
@@ -1793,12 +1844,24 @@ impl TerminalView {
     }
 
     fn mouse_up(&mut self, event: &MouseUpEvent, _: &mut Window, cx: &mut Context<Self>) {
+        if event.button == MouseButton::Left && self.bar_grip.take().is_some() {
+            cx.notify();
+            return;
+        }
         let held = self.pressed.take();
         if held == Some(Button::Left)
             && !self.program_has_mouse(event.modifiers.shift)
             && let Some(text) = self.terminal.selected_text()
         {
             offer_selection(text, cx);
+        }
+        // In the command being typed, a click takes the cursor there.
+        if let Some(clicked) = self.clicked.take()
+            && self.cell_at(event.position) == Some(clicked)
+            && self.terminal.selected_text().is_none()
+            && let Some(moves) = self.terminal.cursor_moves(clicked)
+        {
+            self.send(moves);
         }
         if let (Some(held), Some(point)) = (held, self.cell_at(event.position))
             && self.program_has_mouse(event.modifiers.shift)
@@ -1973,6 +2036,30 @@ impl TerminalView {
 
     fn find_newer(&mut self, _: &FindNewer, _: &mut Window, cx: &mut Context<Self>) {
         self.search(Step::Newer, cx);
+    }
+
+    fn previous_command(&mut self, _: &PreviousCommand, _: &mut Window, cx: &mut Context<Self>) {
+        if self.terminal.jump_to_command(true) {
+            cx.notify();
+        }
+    }
+
+    fn next_command(&mut self, _: &NextCommand, _: &mut Window, cx: &mut Context<Self>) {
+        if self.terminal.jump_to_command(false) {
+            cx.notify();
+        }
+    }
+
+    fn copy_output(&mut self, _: &CopyOutput, _: &mut Window, cx: &mut Context<Self>) {
+        if let Some(text) = self.terminal.last_output() {
+            cx.write_to_clipboard(ClipboardItem::new_string(text));
+        }
+    }
+
+    fn copy_command(&mut self, _: &CopyCommand, _: &mut Window, cx: &mut Context<Self>) {
+        if let Some(text) = self.terminal.command() {
+            cx.write_to_clipboard(ClipboardItem::new_string(text));
+        }
     }
 
     /// Where the link under the pointer really leads.
@@ -2196,6 +2283,10 @@ impl Render for TerminalView {
             .on_action(cx.listener(Self::open_find))
             .on_action(cx.listener(Self::find_older))
             .on_action(cx.listener(Self::find_newer))
+            .on_action(cx.listener(Self::previous_command))
+            .on_action(cx.listener(Self::next_command))
+            .on_action(cx.listener(Self::copy_output))
+            .on_action(cx.listener(Self::copy_command))
             .on_key_down(cx.listener(Self::key_down))
             .on_modifiers_changed(cx.listener(Self::modifiers_changed))
             .on_hover(cx.listener(Self::pointer_over))

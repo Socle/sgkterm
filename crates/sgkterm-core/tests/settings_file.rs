@@ -30,6 +30,7 @@ fn what_was_chosen_is_read_back() {
         ticket_delegation: TicketDelegation::TrustedServers,
         kerberos_ca_file: Some("/etc/test/ca.pem".into()),
         notify_after: Some(10),
+        notify_after_ssh: Some(20),
         shell_marks: false,
         lock_after: Some(30),
         highlight: vec![pattern("error", Colour::Red), pattern("ok", Colour::Green)],
@@ -66,7 +67,7 @@ fn a_change_keeps_the_comments() {
     ] {
         assert!(new.contains(kept), "{kept} lost in:\n{new}");
     }
-    assert!(!new.contains("notify_after"), "{new}");
+    assert!(new.contains("notify_after = 0"), "{new}");
     assert_eq!(Settings::parse(&new).unwrap(), settings);
 }
 
@@ -135,12 +136,41 @@ fn saving_makes_the_folder_and_the_file() {
 }
 
 #[test]
-fn shells_signal_their_commands_only_when_one_is_to_be_told() {
-    assert!(!Settings::default().signals_commands());
-    let told = Settings::parse("notify_after = 10").unwrap();
-    assert!(told.signals_commands());
-    let own = Settings::parse("notify_after = 10\nshell_marks = false").unwrap();
-    assert!(!own.signals_commands());
+fn local_shells_signal_their_commands_unless_told_not_to() {
+    let usual = Settings::default();
+    assert!(usual.signals_local_commands());
+    assert_eq!(usual.notify_after(false), Some(30));
+    // Signals also serve to go through the history: no notice is needed.
+    let quiet = Settings::parse("notify_after = 0").unwrap();
+    assert_eq!(quiet.notify_after(false), None);
+    assert!(quiet.signals_local_commands());
+    let own = Settings::parse("shell_marks = false").unwrap();
+    assert!(!own.signals_local_commands());
+}
+
+#[test]
+fn servers_are_typed_into_only_when_asked_to() {
+    assert!(!Settings::default().signals_server_commands());
+    // The wait of local terminals says nothing of servers.
+    let local = Settings::parse("notify_after = 10").unwrap();
+    assert_eq!(local.notify_after(true), None);
+    assert!(!local.signals_server_commands());
+    let told = Settings::parse("notify_after_ssh = 10").unwrap();
+    assert_eq!(told.notify_after(true), Some(10));
+    assert!(told.signals_server_commands());
+    let own = Settings::parse("notify_after_ssh = 10\nshell_marks = false").unwrap();
+    assert!(!own.signals_server_commands());
+}
+
+#[test]
+fn a_local_wait_taken_away_is_written_as_never() {
+    let settings = Settings {
+        notify_after: None,
+        ..Settings::default()
+    };
+    let written = settings.rewritten("").unwrap();
+    assert!(written.contains("notify_after = 0"), "{written}");
+    assert_eq!(Settings::parse(&written).unwrap(), settings);
 }
 
 /// A writing cut short must not leave half a file: the new one takes the place

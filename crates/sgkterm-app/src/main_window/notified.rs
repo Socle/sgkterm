@@ -22,7 +22,7 @@ static CHOSEN: AtomicU64 = AtomicU64::new(NONE);
 
 pub(super) fn watch(window: &mut Window, cx: &mut Context<MainWindow>) {
     sgkterm_macos::notice::start(|tag| CHOSEN.store(tag, Ordering::SeqCst));
-    if cx.global::<Preferences>().settings.notify_after.is_some() {
+    if cx.global::<Preferences>().settings.notifies() {
         sgkterm_macos::notice::ask_permission();
     }
     cx.spawn_in(window, async move |main, cx| {

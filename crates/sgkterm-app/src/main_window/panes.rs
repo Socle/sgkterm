@@ -253,7 +253,7 @@ impl MainWindow {
         let name = language.text(Text::LocalTerminal).to_owned();
         // The size is corrected as soon as the terminal is drawn.
         let mut shell = LocalShell::default();
-        if cx.global::<Preferences>().settings.signals_commands()
+        if cx.global::<Preferences>().settings.signals_local_commands()
             && let Some(folder) = preferences::folder()
         {
             shell = shell.signalling_commands(folder.join("shell"));

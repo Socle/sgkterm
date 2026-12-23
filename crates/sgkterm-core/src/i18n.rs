@@ -258,6 +258,18 @@ texts! {
         "Rechercher les mises à jour automatiquement",
         "Buscar actualizaciones automáticamente"
     ),
+    /// Said when a look asked for finds nothing newer.
+    UpToDate => (
+        "SGKterm is up to date.",
+        "SGKterm est à jour.",
+        "SGKterm está actualizado."
+    ),
+    /// Said when a look asked for could not ask.
+    UpdateUnchecked => (
+        "Could not check for updates: the server of the packages was not reached.",
+        "Impossible de vérifier les mises à jour : le serveur des paquets n’a pas répondu.",
+        "No se ha podido buscar actualizaciones: el servidor de paquetes no ha respondido."
+    ),
     /// Says that a downloaded version waits for the application to be quit.
     UpdateWaits => (
         "The update is ready. It installs when you quit SGKterm: your sessions go on until then.",
@@ -926,11 +938,11 @@ texts! {
     CategoryAdvanced => ("Advanced", "Avancé", "Avanzado"),
     /// The size of the text of the terminals, a setting.
     TextSizeSetting => ("Text size of the terminals", "Taille du texte des terminaux", "Tamaño del texto de los terminales"),
-    /// Whether SGKterm types the line that makes shells signal their commands.
+    /// Whether SGKterm makes shells signal their commands.
     ShellMarksToggle => (
-        "Type, in bash and zsh, the hidden line that signals commands",
-        "Taper, dans bash et zsh, la ligne cachée qui signale les commandes",
-        "Escribir, en bash y zsh, la línea oculta que señala los comandos"
+        "Have bash and zsh signal their commands",
+        "Faire signaler leurs commandes par bash et zsh",
+        "Hacer que bash y zsh señalen sus comandos"
     ),
     /// The line of the menu that opens it.
     SettingsMenu => ("Settings…", "Réglages…", "Ajustes…"),
@@ -938,10 +950,14 @@ texts! {
     SettingsExplanation => ("Language: next start. History: new terminals.", "Langue : au prochain démarrage. Historique : nouveaux terminaux.", "Idioma: al reiniciar. Historial: terminales nuevos."),
     /// The lines kept above a terminal.
     HistoryField => ("History lines", "Lignes d’historique", "Líneas de historial"),
-    /// The wait before a command is told of.
-    NotifyField => ("Notify when a command ends after (seconds)", "Prévenir à la fin d’une commande de plus de (secondes)", "Avisar al terminar un comando de más de (segundos)"),
+    /// The wait before a command of a local terminal is told of.
+    NotifyField => ("Local: notify when a command ends after (seconds)", "Local : prévenir à la fin d’une commande de plus de (secondes)", "Local: avisar al terminar un comando de más de (segundos)"),
     /// What that field needs.
-    NotifyHint => ("Empty: never. Else a hidden line is typed in bash and zsh, servers too, and removed from bash history: check your rules allow it.", "Vide : jamais. Sinon, ligne non affichée dans bash et zsh, serveurs compris, retirée de l’historique bash : vos règles le permettent-elles ?", "Vacío: nunca. Si no, línea oculta en bash y zsh, servidores incluidos, borrada del historial de bash: ¿lo permiten sus normas?"),
+    NotifyHint => ("Empty: never notify.", "Vide : ne jamais prévenir.", "Vacío: no avisar nunca."),
+    /// The wait before a command of a server is told of.
+    NotifySshField => ("SSH: notify when a command ends after (seconds)", "SSH : prévenir à la fin d’une commande de plus de (secondes)", "SSH: avisar al terminar un comando de más de (segundos)"),
+    /// What that field needs, and what filling it in does.
+    NotifySshHint => ("Empty: nothing typed on servers. Else a hidden line is typed in their bash and zsh, removed from bash history: check your rules allow it.", "Vide : rien n’est tapé sur les serveurs. Sinon, ligne non affichée dans leurs bash et zsh, retirée de l’historique bash : vos règles le permettent-elles ?", "Vacío: nada se escribe en los servidores. Si no, línea oculta en su bash y zsh, borrada del historial de bash: ¿lo permiten sus normas?"),
     /// Said when the system does not let the application notify.
     NotificationsRefused => ("SGKterm is not allowed to notify. Allow it in System Settings, Notifications, SGKterm.", "SGKterm n’a pas le droit de notifier. Autorisez-le dans Réglages Système, Notifications, SGKterm.", "SGKterm no puede enviar notificaciones. Permítalo en Ajustes del Sistema, Notificaciones, SGKterm."),
     /// The time without activity after which the vault locks.
@@ -2549,6 +2565,14 @@ texts! {
     FindOlder => ("Result above", "Résultat plus haut", "Resultado más arriba"),
     /// Goes to what was found below.
     FindNewer => ("Result below", "Résultat plus bas", "Resultado más abajo"),
+    /// Goes to the command above in the history.
+    PreviousCommand => ("Previous command", "Commande précédente", "Comando anterior"),
+    /// Goes to the command below.
+    NextCommand => ("Next command", "Commande suivante", "Comando siguiente"),
+    /// Copies what a command wrote.
+    CopyOutput => ("Copy the output", "Copier la sortie", "Copiar la salida"),
+    /// Copies a command.
+    CopyCommand => ("Copy the command", "Copier la commande", "Copiar el comando"),
     /// A search found nothing.
     NoResult => ("No result", "Aucun résultat", "Sin resultados"),
     /// A link that is shown but never opened.

@@ -78,11 +78,15 @@ impl Dialog {
             Category::Terminal => {
                 dialog = dialog
                     .field(label(Text::HistoryField), false)
-                    .field(label(Text::NotifyField), false);
+                    .field(label(Text::NotifyField), false)
+                    .field(label(Text::NotifySshField), false);
                 dialog.write_field(0, &settings.history_lines.to_string());
                 let after = settings.notify_after.map(|seconds| seconds.to_string());
                 dialog.write_field(1, after.as_deref().unwrap_or_default());
                 dialog.fields[1].hint = Some(label(Text::NotifyHint));
+                let ssh = settings.notify_after_ssh.map(|seconds| seconds.to_string());
+                dialog.write_field(2, ssh.as_deref().unwrap_or_default());
+                dialog.fields[2].hint = Some(label(Text::NotifySshHint));
                 dialog
                     .toggles
                     .push(toggle(label(Text::ShellMarksToggle), settings.shell_marks));
@@ -158,16 +162,19 @@ impl Dialog {
                     .map(|(language, _)| *language);
             }
             Category::Terminal => {
-                let after = match typed(1).as_str() {
+                let wait = |rank| match typed(rank).as_str() {
                     "" => Some(None),
                     text => text.parse().ok().filter(|&seconds| seconds > 0).map(Some),
                 };
-                let (Ok(history_lines), Some(notify_after)) = (typed(0).parse(), after) else {
+                let (Ok(history_lines), Some(notify_after), Some(notify_after_ssh)) =
+                    (typed(0).parse(), wait(1), wait(2))
+                else {
                     self.error = Some(language.text(Text::NotANumber).to_owned());
                     return None;
                 };
                 settings.history_lines = history_lines;
                 settings.notify_after = notify_after;
+                settings.notify_after_ssh = notify_after_ssh;
                 settings.shell_marks = self.ticked(0);
                 // Elsewhere the page does not ask: what the file says is kept.
                 if cfg!(target_os = "macos") {

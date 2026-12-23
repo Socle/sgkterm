@@ -84,6 +84,7 @@ impl Category {
             Self::Terminal => &[
                 Text::HistoryField,
                 Text::NotifyField,
+                Text::NotifySshField,
                 Text::ShellMarksToggle,
                 Text::OptionMetaToggle,
             ],

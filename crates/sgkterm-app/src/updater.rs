@@ -21,6 +21,19 @@ pub struct Updates {
 
 impl Global for Updates {}
 
+impl Updates {
+    /// The state of an application that looks for versions without an engine to
+    /// install them.
+    #[cfg(target_os = "linux")]
+    pub fn looking(automatic: bool) -> Self {
+        Self {
+            automatic,
+            waiting: false,
+            notice: None,
+        }
+    }
+}
+
 /// Starts the update engine, if the application carries one. Call it before the
 /// menus are filled.
 pub fn start(cx: &mut App) {

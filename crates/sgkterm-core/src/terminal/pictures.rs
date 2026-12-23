@@ -4,7 +4,8 @@
 
 //! Pictures in the output, in the way of `imgcat`: a sequence
 //! (`OSC 1337 ; File=` options `:` the file in base64, then the bell) carries a
-//! whole file. The program writes it where the cursor is; here it takes cells,
+//! whole file, or several carry it in parts (`MultipartFile=` options,
+//! `FilePart=` some of the base64, `FileEnd`). The program writes it where the cursor is; here it takes cells,
 //! as text does, so that it goes up into the history, is cut by a resize and
 //! leaves the screen as the text around it.
 //!
@@ -28,7 +29,7 @@ use image::{DynamicImage, ImageReader, Limits};
 /// The sign beginning every sequence of the terminal.
 const ESCAPE: u8 = 0x1b;
 /// What follows it, up to the options.
-const START: &[u8] = b"\x1b]1337;File=";
+const START: &[u8] = b"\x1b]1337;";
 /// The longest sequence taken, in bytes: more is dropped, and the output goes on.
 const SEQUENCE_LIMIT: usize = 24 * 1024 * 1024;
 /// The most the pictures kept may weigh, in bytes of pixels. The oldest go first.
@@ -64,6 +65,10 @@ pub struct Picture {
     pub columns: usize,
     /// Number of cells it takes down.
     pub rows: usize,
+    /// How far across it is drawn, in cells: it may end within one.
+    pub across: f32,
+    /// How far down it is drawn, in cells.
+    pub down: f32,
 }
 
 impl fmt::Debug for Picture {
@@ -145,6 +150,8 @@ fn may_begin_a_picture(bytes: &[u8]) -> bool {
 #[derive(Default)]
 pub(super) struct Splitter {
     reading: Reading,
+    /// The picture being sent in parts: its options, `:`, then what came of it.
+    parts: Option<Vec<u8>>,
 }
 
 impl Splitter {
@@ -241,10 +248,36 @@ impl Splitter {
         if dropped {
             return;
         }
+        let file = if let Some(file) = data.strip_prefix(b"File=") {
+            file.to_vec()
+        } else if let Some(options) = data.strip_prefix(b"MultipartFile=") {
+            self.parts = Some([options, b":"].concat());
+            return;
+        } else if let Some(part) = data.strip_prefix(b"FilePart=") {
+            if let Some(parts) = &mut self.parts {
+                if parts.len() + part.len() > SEQUENCE_LIMIT {
+                    self.parts = None;
+                } else {
+                    parts.extend_from_slice(part);
+                }
+            }
+            return;
+        } else if data == b"FileEnd" {
+            match self.parts.take() {
+                Some(file) => file,
+                None => return,
+            }
+        } else {
+            // Another sequence of the same number: it goes on to its reader.
+            plain.extend_from_slice(START);
+            plain.extend_from_slice(&data);
+            plain.push(0x07);
+            return;
+        };
         if !plain.is_empty() {
             out.push(Chunk::Plain(Cow::Owned(std::mem::take(plain))));
         }
-        out.push(Chunk::File(data));
+        out.push(Chunk::File(file));
     }
 }
 
@@ -338,7 +371,7 @@ fn cells(
     request: &Request,
     screen: (usize, usize),
     room: usize,
-) -> (usize, usize) {
+) -> (usize, usize, f32, f32) {
     let (columns, rows) = (screen.0 as f64, screen.1 as f64);
     let wanted = (
         request.width.pixels(cell.0, columns),
@@ -371,9 +404,13 @@ fn cells(
         height = height.min(room_height);
     }
     let count = |pixels: f64, cell: f64| (pixels / cell - 1e-9).ceil().max(1.0) as usize;
+    let across = count(width, cell.0).min(room.max(1));
+    let down = count(height, cell.1).min(most_rows as usize);
     (
-        count(width, cell.0).min(room.max(1)),
-        count(height, cell.1).min(most_rows as usize),
+        across,
+        down,
+        (width / cell.0).min(across as f64) as f32,
+        (height / cell.1).min(down as f64) as f32,
     )
 }
 
@@ -409,7 +446,7 @@ impl Pictures {
     pub(super) fn show(
         &mut self,
         sequence: &[u8],
-        cell: (u32, u32),
+        cell: (f32, f32),
         screen: (usize, usize),
         column: usize,
     ) -> Option<Vec<u8>> {
@@ -417,9 +454,9 @@ impl Pictures {
         let image = decode(&request.file)?;
         let natural = (f64::from(image.width()), f64::from(image.height()));
         let room = screen.0.saturating_sub(column).max(1);
-        let (columns, rows) = cells(
+        let (columns, rows, across, down) = cells(
             natural,
-            (f64::from(cell.0.max(1)), f64::from(cell.1.max(1))),
+            (f64::from(cell.0.max(1.0)), f64::from(cell.1.max(1.0))),
             &request,
             screen,
             room,
@@ -443,6 +480,8 @@ impl Pictures {
             rgba: rgba.into_raw(),
             columns,
             rows,
+            across,
+            down,
         });
         self.bytes += picture.rgba.len();
         self.kept.push_back(picture.clone());

@@ -43,6 +43,8 @@ pub struct Frame {
     font_size: f32,
     line_height: f32,
     images: HashMap<u32, Arc<RenderImage>>,
+    /// The thumb of the history and how it is drawn.
+    thumb: Option<(Bounds<Pixels>, gpui::Hsla)>,
 }
 
 struct Painter<'a> {
@@ -146,11 +148,22 @@ impl Element for TerminalElement {
             f32::from(cell_width),
             line_height,
         );
-        let (screen, composing, images, dropped) = self.view.update(cx, |view, cx| {
+        let (screen, composing, images, dropped, thumb) = self.view.update(cx, |view, cx| {
             view.place(Placement { bounds, grid }, cx);
             let screen = view.terminal.screen();
             let (images, dropped) = view.images_for(&screen);
-            (screen, view.composing.clone(), images, dropped)
+            let sought = view.bar_is_sought();
+            let thumb = view.scrollbar(f32::from(bounds.size.height)).map(|bar| {
+                let (width, shade) = if sought { (10.0, 0.55) } else { (6.0, 0.25) };
+                let area = Bounds::new(
+                    point(bounds.right() - px(width), bounds.origin.y + px(bar.top)),
+                    size(px(width), px(bar.height)),
+                );
+                let mut colour = appearance::colour(view.terminal.foreground());
+                colour.a = shade;
+                (area, colour)
+            });
+            (screen, view.composing.clone(), images, dropped, thumb)
         });
         for image in dropped {
             // An image the display no longer has is nothing to draw.
@@ -164,6 +177,7 @@ impl Element for TerminalElement {
             font_size,
             line_height,
             images,
+            thumb,
         }
     }
 
@@ -185,6 +199,16 @@ impl Element for TerminalElement {
                 if phase == DispatchPhase::Bubble && event.pressed_button == Some(MouseButton::Left)
                 {
                     view.update(cx, |view, cx| view.drag_selection(event.position, cx));
+                }
+            });
+        }
+        // So is the thumb of the history followed.
+        if self.view.read(cx).holds_bar() {
+            let view = self.view.clone();
+            window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
+                if phase == DispatchPhase::Bubble && event.pressed_button == Some(MouseButton::Left)
+                {
+                    view.update(cx, |view, cx| view.drag_bar(event.position, cx));
                 }
             });
         }
@@ -216,8 +240,8 @@ impl Element for TerminalElement {
                 let whole = Bounds::new(
                     here.origin - point(px(0.0), px(frame.line_height) * slice.row as f32),
                     size(
-                        painter.cell_width * slice.picture.columns as f32,
-                        px(frame.line_height) * slice.rows as f32,
+                        painter.cell_width * slice.picture.across,
+                        px(frame.line_height) * slice.picture.down,
                     ),
                 );
                 // A picture that cannot be drawn leaves its cells empty.
@@ -256,6 +280,25 @@ impl Element for TerminalElement {
                 let text = SharedString::from(run.text.clone());
                 painter.write(at, text, style, !run.single, window, cx);
             }
+        }
+
+        if let Some((area, colour)) = frame.thumb {
+            window.paint_quad(fill(area, colour).corner_radii(px(3.0)));
+        }
+
+        // Over the text, faint: the command the user went to.
+        if let Some((row, rows)) = frame.screen.chosen {
+            let top = bounds.origin.y + px(frame.line_height * row as f32);
+            let height = px(frame.line_height * rows as f32);
+            let mut colour = appearance::colour(self.view.read(cx).terminal.foreground());
+            let band = Bounds::new(point(bounds.origin.x, top), size(bounds.size.width, height));
+            colour.a = 0.12;
+            window.paint_quad(fill(band, colour));
+            colour.a = 0.8;
+            window.paint_quad(fill(
+                Bounds::new(band.origin - point(px(4.0), px(0.0)), size(px(3.0), height)),
+                colour,
+            ));
         }
 
         let Some(cursor) = frame.screen.cursor else {

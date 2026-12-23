@@ -118,6 +118,47 @@ commands, folders, tags, servers, workspaces, snippets, tunnels and themes.
   the server name. Spaces, controls and non-ASCII characters are percent-encoded,
   so that nothing looks like what it is not.
 
+## Keyboard
+
+SGKterm offers the first level of the
+[kitty keyboard protocol](https://sw.kovidgoyal.net/kitty/keyboard-protocol/),
+*disambiguate escape codes*. There is no setting: nothing changes until a
+program asks, and the usual keys come back when it gives the keyboard back.
+
+While a program asks, `m` being 1, plus 1 for Shift, 2 for Alt and 4 for Ctrl:
+
+| Key | Sent | Usually |
+|---|---|---|
+| Escape | `CSI 27 u` | `ESC` |
+| Enter, Tab, Backspace alone | unchanged | |
+| Enter, Tab, Backspace with a modifier | `CSI 13 ; m u`, `CSI 9 ; m u`, `CSI 127 ; m u` | often as without it |
+| Ctrl or Alt with a character (Ctrl+C) | `CSI code ; m u` (`CSI 99 ; 5 u`) | a control character, or `ESC` then it |
+| Arrows, Home, End | `CSI A`…, even in application cursor mode | `CSI A` or `ESC O A` |
+| F1, F2, F4 alone | `CSI P`, `CSI Q`, `CSI S` | `ESC O P`… |
+| F3 | `CSI 13 ~`, or `CSI 13 ; m ~` | `ESC O R` |
+
+Text typed without Ctrl or Alt is sent as text. On macOS, Option with a
+character still types its symbol, unless the setting makes Option act as Alt.
+
+- **Given back:** by the program itself; when its command ends, with shells that
+  signal their commands; on reconnecting; when the terminal is reset.
+- **Each screen and each pane has its own state.** A full-screen program does not
+  change what the shell has. With synchronized input, each pane receives the keys
+  as its own program asked for them.
+- **Who can ask:** whatever is written to the terminal, so also a file that
+  contains the sequence and is shown. It only changes how your keys are sent.
+- **A program that died:** on a server that does not signal its commands, the
+  keys stay as it asked, and Ctrl+C no longer interrupts. Type `reset` and press
+  Enter.
+
+Limits:
+
+- The other levels (releases and repeats, alternate keys, all keys as escape
+  codes, associated text) are neither offered nor announced.
+- Keys of the numeric keypad are not told apart from the others.
+- With Ctrl and Shift, a key that is not a letter is named by the character it
+  types, which depends on the keyboard layout.
+
 ## Pasting and the clipboard
 
 - A paste of several lines, in a program that does not ask to be told of pastes,
@@ -139,8 +180,13 @@ copied or cut, and nothing is kept for undo.
 
 ## Pictures
 
-Programs using the iTerm2 sequence (`imgcat` and others) show PNG, JPEG and GIF
-pictures. Kitty and Sixel are not read.
+Programs using the iTerm2 sequence (`imgcat` and others), whole or in parts,
+show PNG, JPEG and GIF pictures. Kitty and Sixel are not read.
+
+`imgcat` is not part of SGKterm: it is a script of
+[iTerm2](https://iterm2.com/documentation-images.html), which only iTerm2 adds
+to the `PATH` by itself. Copy it where you want to use it, on a server for
+example.
 
 ## Themes
 

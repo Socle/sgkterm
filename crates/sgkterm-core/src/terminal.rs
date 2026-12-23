@@ -6,7 +6,9 @@
 //!
 //! The emulation is that of `alacritty_terminal`.
 
+mod commands;
 mod folder;
+mod keyboard;
 mod lines;
 mod marks;
 mod pictures;
@@ -251,6 +253,8 @@ pub struct Screen {
     pub background: Rgb,
     /// Lines of history between the view and the live screen.
     pub scrolled_back: usize,
+    /// The rows of the command the user went to: the first, and how many.
+    pub chosen: Option<(usize, usize)>,
 }
 
 #[derive(Clone, Default)]
@@ -283,6 +287,16 @@ pub struct Terminal {
     whereabouts: Whereabouts,
     /// What the shell signals of its commands.
     marks: Marks,
+    /// Whether a mark was ever left on a line: without, none is looked for.
+    marked: bool,
+    /// The command the shell said it is about to run.
+    saying: Option<String>,
+    /// Whether the last thing said is that a prompt waits.
+    at_prompt: bool,
+    /// What programs ask of the keyboard.
+    keyboard: keyboard::Keyboard,
+    /// The command the user went to, counted from the newest.
+    chosen: Option<usize>,
     /// The words coloured in the output.
     patterns: Vec<Pattern>,
     /// Cuts the pictures out of the output.
@@ -290,7 +304,7 @@ pub struct Terminal {
     /// The pictures the output showed.
     pictures: Pictures,
     /// Size of a cell in pixels, which gives a picture its cells.
-    cell_pixels: (u32, u32),
+    cell_pixels: (f32, f32),
 }
 
 /// Cells drawn differently from what the program asked.
@@ -320,10 +334,15 @@ impl Terminal {
             pinned: (0, 0),
             whereabouts: Whereabouts::default(),
             marks: Marks::default(),
+            marked: false,
+            saying: None,
+            at_prompt: false,
+            keyboard: keyboard::Keyboard::default(),
+            chosen: None,
             patterns: Vec::new(),
             splitter: Splitter::default(),
             pictures: Pictures::default(),
-            cell_pixels: (8, 16),
+            cell_pixels: (8.0, 16.0),
         }
     }
 
@@ -332,12 +351,22 @@ impl Terminal {
         // The program writes: what is a line is its to say again.
         self.pinned = (0, 0);
         self.whereabouts.read(bytes);
-        self.marks.read(bytes);
-        for chunk in self.splitter.split(bytes) {
-            match chunk {
-                Chunk::Plain(bytes) => self.parser.advance(&mut self.term, &bytes),
-                Chunk::File(sequence) => self.show_picture(&sequence),
+        // Cut after each mark of a command, which is about the line the cursor
+        // is on once what precedes it is drawn.
+        let mut rest = bytes;
+        while !rest.is_empty() {
+            let (read, signal) = self.marks.read(rest);
+            let (now, later) = rest.split_at(read);
+            for chunk in self.splitter.split(now) {
+                match chunk {
+                    Chunk::Plain(bytes) => self.parser.advance(&mut self.term, &bytes),
+                    Chunk::File(sequence) => self.show_picture(&sequence),
+                }
             }
+            if let Some(signal) = signal {
+                self.pin(signal);
+            }
+            rest = later;
         }
         self.drain_events()
     }
@@ -355,8 +384,8 @@ impl Terminal {
     }
 
     /// Tells the size of a cell in pixels, from which a picture's cells come.
-    pub fn set_cell_pixels(&mut self, width: u32, height: u32) {
-        self.cell_pixels = (width.max(1), height.max(1));
+    pub fn set_cell_pixels(&mut self, width: f32, height: f32) {
+        self.cell_pixels = (width.max(1.0), height.max(1.0));
     }
 
     /// Weight of the pictures kept, in bytes.
@@ -500,12 +529,31 @@ impl Terminal {
 
     /// Moves the view up into the history, or down when `lines` is negative.
     pub fn scroll(&mut self, lines: i32) {
+        self.chosen = None;
         self.term.scroll_display(Scroll::Delta(lines));
+    }
+
+    /// Puts the view `lines` above the live screen, as far as the history goes.
+    pub fn scroll_back_to(&mut self, lines: usize) {
+        let lines = lines.min(self.history());
+        let delta = i64::try_from(lines).unwrap_or(i64::MAX)
+            - i64::try_from(self.scrolled_back()).unwrap_or(i64::MAX);
+        self.scroll(i32::try_from(delta).unwrap_or_default());
     }
 
     /// Returns to the live screen.
     pub fn scroll_to_bottom(&mut self) {
+        self.chosen = None;
         self.term.scroll_display(Scroll::Bottom);
+    }
+
+    /// Gives back what the session that ended left on: a program over the whole
+    /// screen, the mouse, the keys it took, a hidden cursor.
+    pub fn leave_session(&mut self) {
+        self.advance(
+            b"\x1b[?1049l\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?2004l\x1b[?1l\x1b[0m\x1b[?25h",
+        );
+        self.keyboard = keyboard::Keyboard::default();
     }
 
     /// What the program asked of the input.
@@ -528,6 +576,7 @@ impl Terminal {
             alternate_screen: has(TermMode::ALT_SCREEN),
             alternate_scroll: has(TermMode::ALTERNATE_SCROLL),
             focus_reporting: has(TermMode::FOCUS_IN_OUT),
+            disambiguate_keys: self.keyboard.disambiguates(has(TermMode::ALT_SCREEN)),
         }
     }
 
@@ -574,7 +623,7 @@ impl Terminal {
     pub fn selected_text(&self) -> Option<String> {
         self.term
             .selection_to_string()
-            .map(|text| pictures::without_placeholders(&text))
+            .map(|text| commands::without_marks(&text))
             .filter(|text| !text.is_empty())
     }
 
@@ -614,6 +663,16 @@ impl Terminal {
     /// The colour behind the cells, as [`screen`](Self::screen) gives it.
     pub fn background(&self) -> Rgb {
         self.colour_at(NamedColor::Background as usize)
+    }
+
+    /// Lines of history there are, above the live screen.
+    pub fn history(&self) -> usize {
+        self.term.grid().history_size()
+    }
+
+    /// The colour of the text without one of its own.
+    pub fn foreground(&self) -> Rgb {
+        self.colour_at(NamedColor::Foreground as usize)
     }
 
     /// Lines of history between the view and the live screen.
@@ -678,6 +737,7 @@ impl Terminal {
             cursor,
             background,
             scrolled_back: offset,
+            chosen: self.chosen_rows(),
         }
     }
 
@@ -750,7 +810,10 @@ impl Terminal {
             } else {
                 cell.zerowidth().unwrap_or_default()
             };
-            let alone = cell.flags.contains(Flags::WIDE_CHAR) || (!marks.is_empty() && !hidden);
+            // What a command left on its line shows nothing.
+            let shown = || marks.iter().copied().take_while(|&m| !commands::is_mark(m));
+            let alone =
+                cell.flags.contains(Flags::WIDE_CHAR) || (!hidden && shown().next().is_some());
             let next = TextRun {
                 column,
                 text: String::new(),
@@ -777,7 +840,7 @@ impl Terminal {
             if let Some(run) = row.runs.last_mut() {
                 run.text.push(character);
                 if !hidden {
-                    run.text.extend(marks);
+                    run.text.extend(shown());
                 }
             }
             open = !alone;
