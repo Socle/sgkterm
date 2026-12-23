@@ -1,5 +1,32 @@
 # Changelog
 
+## [0.10.0](https://github.com/Socle/sgkterm/compare/v0.9.0...v0.10.0) (2026-12-23)
+
+
+### Features
+
+* a bar beside a terminal shows where the view is in its history, ([4ed60e9](https://github.com/Socle/sgkterm/commit/4ed60e9cd80a61a6dabb27f9b75cd3ae492057ea))
+* go from a command to the one before or after in the history, and copy it or its output ([#95](https://github.com/Socle/sgkterm/issues/95)) ([4ed60e9](https://github.com/Socle/sgkterm/commit/4ed60e9cd80a61a6dabb27f9b75cd3ae492057ea))
+* local terminals tell of commands over 30 seconds as usual; for ([4ed60e9](https://github.com/Socle/sgkterm/commit/4ed60e9cd80a61a6dabb27f9b75cd3ae492057ea))
+* on Linux, SGKterm asks its repository whether a newer version is ([4ed60e9](https://github.com/Socle/sgkterm/commit/4ed60e9cd80a61a6dabb27f9b75cd3ae492057ea))
+* programs that ask, with the kitty keyboard protocol, are told ([4ed60e9](https://github.com/Socle/sgkterm/commit/4ed60e9cd80a61a6dabb27f9b75cd3ae492057ea))
+* the list of shortcuts is grouped under the headings of the menus ([4ed60e9](https://github.com/Socle/sgkterm/commit/4ed60e9cd80a61a6dabb27f9b75cd3ae492057ea))
+* the mouse selects what a command wrote, and takes the cursor where ([4ed60e9](https://github.com/Socle/sgkterm/commit/4ed60e9cd80a61a6dabb27f9b75cd3ae492057ea))
+
+
+### Bug Fixes
+
+* a newer version is told of on a system that is not in English, ([4ed60e9](https://github.com/Socle/sgkterm/commit/4ed60e9cd80a61a6dabb27f9b75cd3ae492057ea))
+* a picture is drawn at its own size, not stretched to the cells it ([4ed60e9](https://github.com/Socle/sgkterm/commit/4ed60e9cd80a61a6dabb27f9b75cd3ae492057ea))
+* **deps:** update dependency krb5/krb5 to v1.22.5 ([#86](https://github.com/Socle/sgkterm/issues/86)) ([834bb7c](https://github.com/Socle/sgkterm/commit/834bb7c6cc708606f28f490f987b9ed1e37a900a))
+* files can be sent again under Linux, where the window of the system ([cbf8d5f](https://github.com/Socle/sgkterm/commit/cbf8d5f415c80b61d59ef4b24fce5cb467bc2294))
+* GPUI comes from crates.io, since Zed no longer carries it ([#89](https://github.com/Socle/sgkterm/issues/89)) ([0a9586c](https://github.com/Socle/sgkterm/commit/0a9586ca579bc5fdfbb5bf44b95a067b91a679ff))
+* notifications bear the logo of SGKterm and open it, on macOS by asking the right in time and on Linux by naming the application ([#94](https://github.com/Socle/sgkterm/issues/94)) ([2778eca](https://github.com/Socle/sgkterm/commit/2778eca67770b9319373b691782ee573c995f701))
+* pictures sent in parts are shown, as imgcat sends them unless told ([4ed60e9](https://github.com/Socle/sgkterm/commit/4ed60e9cd80a61a6dabb27f9b75cd3ae492057ea))
+* Save in a page of the settings is greyed when there is nothing to ([2778eca](https://github.com/Socle/sgkterm/commit/2778eca67770b9319373b691782ee573c995f701))
+* selecting in a terminal scrolls its history, by dragging past an edge or with the wheel ([#90](https://github.com/Socle/sgkterm/issues/90)) ([cbf8d5f](https://github.com/Socle/sgkterm/commit/cbf8d5f415c80b61d59ef4b24fce5cb467bc2294))
+* the ticket is renewed from half of its life, to outlast a sleep of the computer ([#92](https://github.com/Socle/sgkterm/issues/92)) ([f968435](https://github.com/Socle/sgkterm/commit/f968435eaf5f21a851b1c8d792b80fed00c616c4))
+
 ## [0.9.0](https://github.com/Socle/sgkterm/compare/v0.8.2...v0.9.0) (2026-12-17)
 
 
