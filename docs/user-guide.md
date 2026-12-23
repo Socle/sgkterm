@@ -125,6 +125,23 @@ templates for FreeIPA and Active Directory (replace the example names).
 - **Run one command on many servers:** right click a folder or a tag, then
   *Run a command*.
 
+## Pictures
+
+SGKterm shows the PNG, JPEG and GIF pictures that a program sends it with the
+[iTerm2 sequence](https://iterm2.com/documentation-images.html). It has no
+command of its own for that, but one line does it, on your computer or on a
+server, with nothing to install:
+
+```sh
+printf '\033]1337;File=inline=1:%s\a' "$(base64 < picture.png | tr -d '\n')"
+```
+
+To keep it at hand, make a snippet (⇧⌘S / Ctrl+Shift+S) of it, with
+`{{file}}` in place of `picture.png`: the file is asked each time. Put a path
+holding spaces between quotes. Within `tmux`, the picture is not shown unless
+`tmux` lets such sequences through. Sixel and the kitty graphics protocol are not
+read.
+
 ## Files
 
 Press ⇧⌘F / Ctrl+Alt+Shift+F to see the files of the current server.

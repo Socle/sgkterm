@@ -40,8 +40,8 @@ signs you in, with Kerberos if you have it. In English, French and Spanish.
 - Tells apart keys such as Shift+Enter and Enter for the programs that ask for
   it (first level of the kitty keyboard protocol).
 - Run one command on many servers.
-- Snippets, command palette, search in the output, themes, pictures in the
-  terminal.
+- Snippets, command palette, search in the output, themes.
+- Shows the pictures that programs send with the iTerm2 sequence.
 - Browse, send, fetch and edit files over SFTP.
 - Tells you when a long command ends, if you ask.
 - Rejoins a `tmux` session, and records a session in a file, if you ask.
