@@ -1155,10 +1155,8 @@ impl TerminalView {
     pub fn place(&mut self, placement: Placement, cx: &mut Context<Self>) {
         self.placement = Some(placement);
         // From the size of a cell, a picture knows how many it takes.
-        self.terminal.set_cell_pixels(
-            placement.grid.cell_width.round() as u32,
-            appearance::line_height(cx).round() as u32,
-        );
+        self.terminal
+            .set_cell_pixels(placement.grid.cell_width, appearance::line_height(cx));
         let size = TerminalSize::new(placement.grid.columns, placement.grid.rows);
         match self.resizing.ask(size, Instant::now()) {
             Some(size) => self.take_size(size),

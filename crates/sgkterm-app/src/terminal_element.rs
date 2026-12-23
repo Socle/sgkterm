@@ -240,8 +240,8 @@ impl Element for TerminalElement {
                 let whole = Bounds::new(
                     here.origin - point(px(0.0), px(frame.line_height) * slice.row as f32),
                     size(
-                        painter.cell_width * slice.picture.columns as f32,
-                        px(frame.line_height) * slice.rows as f32,
+                        painter.cell_width * slice.picture.across,
+                        px(frame.line_height) * slice.picture.down,
                     ),
                 );
                 // A picture that cannot be drawn leaves its cells empty.

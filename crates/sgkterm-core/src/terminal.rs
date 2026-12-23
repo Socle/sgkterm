@@ -304,7 +304,7 @@ pub struct Terminal {
     /// The pictures the output showed.
     pictures: Pictures,
     /// Size of a cell in pixels, which gives a picture its cells.
-    cell_pixels: (u32, u32),
+    cell_pixels: (f32, f32),
 }
 
 /// Cells drawn differently from what the program asked.
@@ -342,7 +342,7 @@ impl Terminal {
             patterns: Vec::new(),
             splitter: Splitter::default(),
             pictures: Pictures::default(),
-            cell_pixels: (8, 16),
+            cell_pixels: (8.0, 16.0),
         }
     }
 
@@ -384,8 +384,8 @@ impl Terminal {
     }
 
     /// Tells the size of a cell in pixels, from which a picture's cells come.
-    pub fn set_cell_pixels(&mut self, width: u32, height: u32) {
-        self.cell_pixels = (width.max(1), height.max(1));
+    pub fn set_cell_pixels(&mut self, width: f32, height: f32) {
+        self.cell_pixels = (width.max(1.0), height.max(1.0));
     }
 
     /// Weight of the pictures kept, in bytes.

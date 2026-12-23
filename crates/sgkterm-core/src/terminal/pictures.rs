@@ -65,6 +65,10 @@ pub struct Picture {
     pub columns: usize,
     /// Number of cells it takes down.
     pub rows: usize,
+    /// How far across it is drawn, in cells: it may end within one.
+    pub across: f32,
+    /// How far down it is drawn, in cells.
+    pub down: f32,
 }
 
 impl fmt::Debug for Picture {
@@ -367,7 +371,7 @@ fn cells(
     request: &Request,
     screen: (usize, usize),
     room: usize,
-) -> (usize, usize) {
+) -> (usize, usize, f32, f32) {
     let (columns, rows) = (screen.0 as f64, screen.1 as f64);
     let wanted = (
         request.width.pixels(cell.0, columns),
@@ -400,9 +404,13 @@ fn cells(
         height = height.min(room_height);
     }
     let count = |pixels: f64, cell: f64| (pixels / cell - 1e-9).ceil().max(1.0) as usize;
+    let across = count(width, cell.0).min(room.max(1));
+    let down = count(height, cell.1).min(most_rows as usize);
     (
-        count(width, cell.0).min(room.max(1)),
-        count(height, cell.1).min(most_rows as usize),
+        across,
+        down,
+        (width / cell.0).min(across as f64) as f32,
+        (height / cell.1).min(down as f64) as f32,
     )
 }
 
@@ -438,7 +446,7 @@ impl Pictures {
     pub(super) fn show(
         &mut self,
         sequence: &[u8],
-        cell: (u32, u32),
+        cell: (f32, f32),
         screen: (usize, usize),
         column: usize,
     ) -> Option<Vec<u8>> {
@@ -446,9 +454,9 @@ impl Pictures {
         let image = decode(&request.file)?;
         let natural = (f64::from(image.width()), f64::from(image.height()));
         let room = screen.0.saturating_sub(column).max(1);
-        let (columns, rows) = cells(
+        let (columns, rows, across, down) = cells(
             natural,
-            (f64::from(cell.0.max(1)), f64::from(cell.1.max(1))),
+            (f64::from(cell.0.max(1.0)), f64::from(cell.1.max(1.0))),
             &request,
             screen,
             room,
@@ -472,6 +480,8 @@ impl Pictures {
             rgba: rgba.into_raw(),
             columns,
             rows,
+            across,
+            down,
         });
         self.bytes += picture.rgba.len();
         self.kept.push_back(picture.clone());

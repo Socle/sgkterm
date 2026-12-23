@@ -33,7 +33,7 @@ fn show(options: &str, file: &[u8]) -> Vec<u8> {
 
 fn terminal() -> Terminal {
     let mut terminal = Terminal::new(TerminalSize::new(40, 10), 100, Theme::dark());
-    terminal.set_cell_pixels(8, 16);
+    terminal.set_cell_pixels(8.0, 16.0);
     terminal
 }
 
@@ -385,4 +385,27 @@ fn what_is_not_a_picture_goes_on() {
     let mut terminal = terminal();
     terminal.advance(b"a\x1b]1337;CurrentDir=/srv\x1b\\b");
     assert_eq!(terminal.screen().rows[0].text(), "ab");
+}
+
+/// A picture rarely ends where a cell does: it is drawn at its own size in the
+/// cells it takes, not stretched to fill them.
+#[test]
+fn a_picture_is_not_stretched_to_its_cells() {
+    let mut terminal = terminal();
+    terminal.set_cell_pixels(8.4, 18.0);
+    terminal.resize(TerminalSize::new(80, 30));
+    terminal.advance(&show("", &png(225, 225)));
+    let screen = terminal.screen();
+    let picture = &screen.rows[0].pictures[0].picture;
+    assert_eq!((picture.columns, picture.rows), (27, 13));
+    assert!(
+        (picture.across * 8.4 - 225.0).abs() < 0.01,
+        "{}",
+        picture.across
+    );
+    assert!(
+        (picture.down * 18.0 - 225.0).abs() < 0.01,
+        "{}",
+        picture.down
+    );
 }
