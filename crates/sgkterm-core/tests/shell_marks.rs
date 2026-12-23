@@ -208,7 +208,10 @@ fn a_terminal_finds_the_output_of_a_command_of_zsh() {
             "PATH=/usr/bin:/bin".to_owned(),
             format!("HOME={}", folder.path().display()),
             format!("ZDOTDIR={}", folder.path().display()),
+            // Not the prompt of this machine, however long its name is.
+            "PS1=$ ".to_owned(),
             zsh.to_owned(),
+            "-d".to_owned(),
             "-i".to_owned(),
         ],
     );
@@ -336,7 +339,10 @@ fn a_click_moves_the_cursor_of_zsh() {
             "PATH=/usr/bin:/bin".to_owned(),
             format!("HOME={}", folder.path().display()),
             format!("ZDOTDIR={}", folder.path().display()),
+            // Not the prompt of this machine, however long its name is.
+            "PS1=$ ".to_owned(),
             zsh.to_owned(),
+            "-d".to_owned(),
             "-i".to_owned(),
         ],
     ));
@@ -424,7 +430,10 @@ fn a_click_edits_an_earlier_line_in_zsh() {
             format!("HOME={}", home.path().display()),
             format!("ZDOTDIR={}", folder.path().display()),
             format!("{}={}", shell_marks::ZSH_THEIRS, home.path().display()),
+            // Not the prompt of this machine, however long its name is.
+            "PS1=$ ".to_owned(),
             zsh.to_owned(),
+            "-d".to_owned(),
             "-i".to_owned(),
         ],
     ));
@@ -439,4 +448,53 @@ fn a_click_edits_an_earlier_line_in_bash() {
         &LocalShell::command("/usr/bin/bash", ["--norc", "--noprofile", "-i"])
             .signalling_commands(std::env::temp_dir()),
     );
+}
+
+/// A long prompt, as a machine with a long name has, sends what is typed to the
+/// next line: a click still goes back over it.
+#[test]
+fn a_click_moves_the_cursor_of_zsh_across_the_end_of_a_line() {
+    let zsh = "/bin/zsh";
+    if !Path::new(zsh).exists() {
+        return;
+    }
+    let folder = tempfile::tempdir().expect("a folder");
+    shell_marks::write_zsh_start(folder.path()).expect("written");
+    let shell = LocalShell::command(
+        "/usr/bin/env",
+        [
+            "-i".to_owned(),
+            "TERM=xterm-256color".to_owned(),
+            "PATH=/usr/bin:/bin".to_owned(),
+            format!("HOME={}", folder.path().display()),
+            format!("ZDOTDIR={}", folder.path().display()),
+            format!("PS1={}%% ", "x".repeat(75)),
+            zsh.to_owned(),
+            "-d".to_owned(),
+            "-i".to_owned(),
+        ],
+    );
+    let session = spawn_local(&shell, TerminalSize::new(80, 24)).expect("the shell starts");
+    let mut terminal = Terminal::new(TerminalSize::new(80, 24), 100, Theme::dark());
+    session.write(b"true\r".to_vec());
+    heed(&session, &mut terminal, |terminal| {
+        terminal.command().is_some()
+    });
+    session.write(b"abcdef".to_vec());
+    // The `a`, three columns before the end of the line of the prompt.
+    let typed = |terminal: &Terminal| {
+        let rows = terminal.screen().rows;
+        rows.iter().enumerate().find_map(|(row, line)| {
+            let column = line.text().find("% abc")? + 2;
+            let next = rows.get(row + 1)?.text();
+            next.starts_with("def")
+                .then(|| CellPoint::left(column as u16, row as u16))
+        })
+    };
+    heed(&session, &mut terminal, |terminal| {
+        typed(terminal).is_some()
+    });
+    let point = typed(&terminal).expect("typed on two lines");
+    let back = terminal.cursor_moves(point).expect("a move");
+    assert_eq!(String::from_utf8_lossy(&back).matches('D').count(), 6);
 }
