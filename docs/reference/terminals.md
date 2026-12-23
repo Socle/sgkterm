@@ -180,8 +180,13 @@ copied or cut, and nothing is kept for undo.
 
 ## Pictures
 
-Programs using the iTerm2 sequence (`imgcat` and others) show PNG, JPEG and GIF
-pictures. Kitty and Sixel are not read.
+Programs using the iTerm2 sequence (`imgcat` and others), whole or in parts,
+show PNG, JPEG and GIF pictures. Kitty and Sixel are not read.
+
+`imgcat` is not part of SGKterm: it is a script of
+[iTerm2](https://iterm2.com/documentation-images.html), which only iTerm2 adds
+to the `PATH` by itself. Copy it where you want to use it, on a server for
+example.
 
 ## Themes
 

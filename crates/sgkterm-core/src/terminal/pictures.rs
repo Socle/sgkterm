@@ -4,7 +4,8 @@
 
 //! Pictures in the output, in the way of `imgcat`: a sequence
 //! (`OSC 1337 ; File=` options `:` the file in base64, then the bell) carries a
-//! whole file. The program writes it where the cursor is; here it takes cells,
+//! whole file, or several carry it in parts (`MultipartFile=` options,
+//! `FilePart=` some of the base64, `FileEnd`). The program writes it where the cursor is; here it takes cells,
 //! as text does, so that it goes up into the history, is cut by a resize and
 //! leaves the screen as the text around it.
 //!
@@ -28,7 +29,7 @@ use image::{DynamicImage, ImageReader, Limits};
 /// The sign beginning every sequence of the terminal.
 const ESCAPE: u8 = 0x1b;
 /// What follows it, up to the options.
-const START: &[u8] = b"\x1b]1337;File=";
+const START: &[u8] = b"\x1b]1337;";
 /// The longest sequence taken, in bytes: more is dropped, and the output goes on.
 const SEQUENCE_LIMIT: usize = 24 * 1024 * 1024;
 /// The most the pictures kept may weigh, in bytes of pixels. The oldest go first.
@@ -145,6 +146,8 @@ fn may_begin_a_picture(bytes: &[u8]) -> bool {
 #[derive(Default)]
 pub(super) struct Splitter {
     reading: Reading,
+    /// The picture being sent in parts: its options, `:`, then what came of it.
+    parts: Option<Vec<u8>>,
 }
 
 impl Splitter {
@@ -241,10 +244,36 @@ impl Splitter {
         if dropped {
             return;
         }
+        let file = if let Some(file) = data.strip_prefix(b"File=") {
+            file.to_vec()
+        } else if let Some(options) = data.strip_prefix(b"MultipartFile=") {
+            self.parts = Some([options, b":"].concat());
+            return;
+        } else if let Some(part) = data.strip_prefix(b"FilePart=") {
+            if let Some(parts) = &mut self.parts {
+                if parts.len() + part.len() > SEQUENCE_LIMIT {
+                    self.parts = None;
+                } else {
+                    parts.extend_from_slice(part);
+                }
+            }
+            return;
+        } else if data == b"FileEnd" {
+            match self.parts.take() {
+                Some(file) => file,
+                None => return,
+            }
+        } else {
+            // Another sequence of the same number: it goes on to its reader.
+            plain.extend_from_slice(START);
+            plain.extend_from_slice(&data);
+            plain.push(0x07);
+            return;
+        };
         if !plain.is_empty() {
             out.push(Chunk::Plain(Cow::Owned(std::mem::take(plain))));
         }
-        out.push(Chunk::File(data));
+        out.push(Chunk::File(file));
     }
 }
 
