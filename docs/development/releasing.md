@@ -79,6 +79,9 @@ out or reaches the end of its standard support. It also installs the latest
 published packages on Debian testing and Fedora Rawhide, to learn early of what
 would break; that trial blocks nothing.
 
+The repository also holds `latest`, the highest version it serves: the
+application reads it to tell that a newer one is there.
+
 The package repository keeps the latest patch of each of the ten newest minor
 versions (`scripts/linux-releases.sh keep`, given the version tags).
 

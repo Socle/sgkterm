@@ -11,7 +11,7 @@ use gpui::{
 };
 use sgkterm_core::{
     i18n::Text,
-    menu::{Entry, TerminalPlace, button_menu, section_lines},
+    menu::{Command, Entry, TerminalPlace, button_menu, section_lines},
     theme::Theme,
     vault::VaultState,
 };
@@ -24,6 +24,7 @@ use crate::{
     icons::{self, Icon},
     preferences,
     secrets::Secrets,
+    updater,
 };
 
 /// Whether the system lays out no menu of its own.
@@ -112,7 +113,14 @@ impl MainWindow {
             .collect();
 
         let (_, groups) = button_menu().nth(open)?;
-        let lines = section_lines(language, groups, place, &cx.global::<Keys>().shortcuts);
+        // Only a build that looks for versions has what to say about them.
+        let updates = updater::state(cx);
+        let groups: Vec<_> = groups
+            .iter()
+            .copied()
+            .filter(|group| updates.is_some() || !group.contains(&Command::CheckForUpdates))
+            .collect();
+        let lines = section_lines(language, &groups, place, &cx.global::<Keys>().shortcuts);
         let mut entries: Vec<AnyElement> = lines
             .into_iter()
             .enumerate()
@@ -126,26 +134,33 @@ impl MainWindow {
                     command,
                     label,
                     enabled,
-                } => div()
-                    .id(("app-menu", rank))
-                    .flex()
-                    .justify_between()
-                    .gap_6()
-                    .px_3()
-                    .py_1()
-                    .child(label)
-                    .child(div().text_color(muted).child(SharedString::from(keys)))
-                    .when(!enabled, |item| item.opacity(0.4))
-                    .when(enabled, |item| {
-                        item.hover(|style| style.bg(hover)).on_click(cx.listener(
-                            move |main, _, window, cx| {
-                                main.bar.app = None;
-                                window.dispatch_action(actions::of(command), cx);
-                                cx.notify();
-                            },
-                        ))
-                    })
-                    .into_any_element(),
+                } => {
+                    let keys = if command == Command::AutomaticUpdates && updates == Some(true) {
+                        "✓".to_owned()
+                    } else {
+                        keys
+                    };
+                    div()
+                        .id(("app-menu", rank))
+                        .flex()
+                        .justify_between()
+                        .gap_6()
+                        .px_3()
+                        .py_1()
+                        .child(label)
+                        .child(div().text_color(muted).child(SharedString::from(keys)))
+                        .when(!enabled, |item| item.opacity(0.4))
+                        .when(enabled, |item| {
+                            item.hover(|style| style.bg(hover)).on_click(cx.listener(
+                                move |main, _, window, cx| {
+                                    main.bar.app = None;
+                                    window.dispatch_action(actions::of(command), cx);
+                                    cx.notify();
+                                },
+                            ))
+                        })
+                        .into_any_element()
+                }
             })
             .collect();
         // The synchronisation of the files, in the section of the application.

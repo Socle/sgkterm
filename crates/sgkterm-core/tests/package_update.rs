@@ -5,7 +5,7 @@
 //! Telling that the package manager knows of a newer version.
 
 use sgkterm_core::package_update::{
-    self, candidate_from_apt, candidate_from_dnf, is_newer, should_tell,
+    self, Found, candidate_from_apt, candidate_from_dnf, is_newer, should_tell,
 };
 
 const APT: &str = "sgkterm:\n  Installed: 0.7.0\n  Candidate: 0.8.0-1\n  Version table:\n";
@@ -79,4 +79,44 @@ fn a_package_manager_is_asked_in_the_language_its_answer_is_read_in() {
             .get_envs()
             .any(|(name, value)| name == "LC_ALL" && value.is_some_and(|value| value == "C"))
     );
+}
+
+#[test]
+fn the_published_version_is_asked_over_https_and_not_for_long() {
+    let command = package_update::published_query();
+
+    assert_eq!(command.get_program(), "curl");
+    let arguments: Vec<_> = command.get_args().collect();
+    for wanted in ["--fail", "=https", "--max-time", "--max-filesize"] {
+        assert!(arguments.iter().any(|a| *a == wanted), "{wanted}");
+    }
+    assert_eq!(
+        arguments.last().unwrap(),
+        &"https://packages.sgkterm.com/latest"
+    );
+}
+
+#[test]
+fn what_the_server_answers_is_taken_only_if_it_is_a_version() {
+    let read = package_update::published_version;
+
+    assert_eq!(read("0.10.0\n").as_deref(), Some("0.10.0"));
+    assert_eq!(read(""), None);
+    assert_eq!(read("<html>Not found</html>"), None);
+    assert_eq!(read("0.10.0\n0.11.0\n"), None);
+}
+
+#[test]
+fn the_newest_of_what_is_published_and_of_what_the_system_knows_is_offered() {
+    let found = |published, cached| package_update::found("0.9.0", published, cached);
+    let newer = |version: &str| Found::Newer(version.to_owned());
+
+    // The cache of the system was not refreshed.
+    assert_eq!(found(Some("0.10.0"), Some("0.9.0")), newer("0.10.0"));
+    // The server could not be asked.
+    assert_eq!(found(None, Some("0.10.0")), newer("0.10.0"));
+    assert_eq!(found(Some("0.9.0"), None), Found::UpToDate);
+    // Nothing newer known, but nothing sure either.
+    assert_eq!(found(None, Some("0.9.0")), Found::Unknown);
+    assert_eq!(found(None, None), Found::Unknown);
 }

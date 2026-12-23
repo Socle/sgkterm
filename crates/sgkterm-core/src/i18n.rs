@@ -258,6 +258,18 @@ texts! {
         "Rechercher les mises à jour automatiquement",
         "Buscar actualizaciones automáticamente"
     ),
+    /// Said when a look asked for finds nothing newer.
+    UpToDate => (
+        "SGKterm is up to date.",
+        "SGKterm est à jour.",
+        "SGKterm está actualizado."
+    ),
+    /// Said when a look asked for could not ask.
+    UpdateUnchecked => (
+        "Could not check for updates: the server of the packages was not reached.",
+        "Impossible de vérifier les mises à jour : le serveur des paquets n’a pas répondu.",
+        "No se ha podido buscar actualizaciones: el servidor de paquetes no ha respondido."
+    ),
     /// Says that a downloaded version waits for the application to be quit.
     UpdateWaits => (
         "The update is ready. It installs when you quit SGKterm: your sessions go on until then.",

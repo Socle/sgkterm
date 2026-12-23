@@ -115,7 +115,8 @@ sudo curl -fsSLo /etc/yum.repos.d/sgkterm.repo https://packages.sgkterm.com/sgkt
 sudo dnf install sgkterm
 ```
 
-On Linux, updates come with those of your system. The packages and their
+On Linux, updates come with those of your system; SGKterm tells you when a newer
+version is served. The packages and their
 repository are signed with the key of fingerprint
 `8B35 46C5 4978 4323 9362  D63D 106B 710C 5CDB B858`.
 

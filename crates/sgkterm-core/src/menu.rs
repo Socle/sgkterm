@@ -434,6 +434,8 @@ pub const SECTIONS: [(Text, Groups); 7] = {
 pub const APPLICATION: Groups = &[
     &[Command::About],
     &[Command::Settings, Command::Shortcuts],
+    // Shown only where the application looks for versions itself.
+    &[Command::CheckForUpdates, Command::AutomaticUpdates],
     &[Command::Quit],
 ];
 
@@ -470,7 +472,7 @@ fn acts(command: Command, place: TerminalPlace) -> bool {
 /// command.
 pub fn section_lines(
     language: Language,
-    groups: Groups,
+    groups: &[&[Command]],
     place: TerminalPlace,
     shortcuts: &Shortcuts,
 ) -> Vec<(Entry, String)> {
