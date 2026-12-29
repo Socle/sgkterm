@@ -446,7 +446,29 @@ impl Terminal {
     /// runs.
     pub fn last_output(&self) -> Option<String> {
         let (first, last) = self.output_lines()?;
-        self.text_between(Point::new(first, Column(0)), last)
+        let mut text = self.text_between(Point::new(first, Column(0)), last)?;
+        if self.bears(last, ENDED) && self.marked_unended(last) {
+            text.pop();
+            text.truncate(text.trim_end_matches(['\n', ' ']).len());
+        }
+        (!text.is_empty()).then_some(text)
+    }
+
+    /// Whether zsh marked on `line` an output without a last line break: a
+    /// `%`, or `#` for root, bold and reversed, then blanks up to the next line,
+    /// where its prompt goes. The mark shows, but the command did not write it.
+    fn marked_unended(&self, line: Line) -> bool {
+        if !self.wraps(line) {
+            return false;
+        }
+        let row = &self.term.grid()[line];
+        (0..self.term.columns())
+            .rev()
+            .map(|column| &row[Column(column)])
+            .find(|cell| cell.c != ' ')
+            .is_some_and(|cell| {
+                matches!(cell.c, '%' | '#') && cell.flags.contains(Flags::BOLD | Flags::INVERSE)
+            })
     }
 
     /// The command pointed out, else the last one, when the shell delimits it.
