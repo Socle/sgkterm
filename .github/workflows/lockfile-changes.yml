@@ -1,0 +1,46 @@
+# Renovate cannot list the packages its lock file maintenance brings: they are
+# written here, in one comment of the pull request, kept up to date.
+name: Lockfile changes
+
+on:
+  pull_request:
+    paths:
+      - Cargo.lock
+
+permissions: {}
+
+jobs:
+  list:
+    name: List the package versions
+    if: >-
+      github.head_ref == 'renovate/lock-file-maintenance' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      # The commit checked is the merge with the base, its first parent.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Write the list in the pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          git show HEAD^1:Cargo.lock >"$RUNNER_TEMP/Cargo.lock"
+          marker='<!-- lockfile-changes -->'
+          {
+            echo "$marker"
+            scripts/lock-changes.sh "$RUNNER_TEMP/Cargo.lock" Cargo.lock
+          } >"$RUNNER_TEMP/comment.md"
+          existing=$(gh api "repos/$GITHUB_REPOSITORY/issues/$NUMBER/comments" --paginate \
+            --jq ".[] | select(.user.login == \"github-actions[bot]\") | select(.body | startswith(\"$marker\")) | .id" | head -n1)
+          if [ -n "$existing" ]; then
+            gh api --method PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$existing" -F body=@"$RUNNER_TEMP/comment.md" >/dev/null
+          else
+            gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$NUMBER/comments" -F body=@"$RUNNER_TEMP/comment.md" >/dev/null
+          fi

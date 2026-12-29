@@ -23,4 +23,5 @@ step cargo test --locked --package ldap3 --lib
 step scripts/check-vendored.sh
 step cargo deny --locked check
 step scripts/check-core-deps.sh
+step scripts/test-lock-changes.sh
 step scripts/test-gates.sh
