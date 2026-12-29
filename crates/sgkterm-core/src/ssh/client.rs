@@ -584,12 +584,11 @@ pub(super) fn delay(request: &SshRequest, hop: &Hop) -> Duration {
 
 /// The settings of one connection. The server is asked first for the kinds of
 /// key already recorded for it, so that it presents one that can be compared.
-/// `queued` bounds the messages kept for each channel before the connection
-/// waits.
+/// `window` bounds, for each channel, what the server sends before it is read.
 fn config(
     request: &SshRequest,
     hop: &Hop,
-    queued: Option<usize>,
+    window: Option<u32>,
 ) -> Result<Arc<client::Config>, SshError> {
     let (known_hosts, host, port) = known(request, hop);
     let published = directory_keys(hop);
@@ -609,21 +608,18 @@ fn config(
     let mut keys = preferred.key.into_owned();
     keys.sort_by_key(|offered| !recorded.iter().any(|known| same_kind(known, offered)));
     preferred.key = Cow::Owned(keys);
-    let usual = client::Config::default();
-    Ok(Arc::new(client::Config {
-        channel_buffer_size: queued.unwrap_or(usual.channel_buffer_size),
-        preferred,
-        keepalive_interval: hop
-            .keepalive
-            .or(request.keepalive)
-            .filter(|interval| !interval.is_zero()),
-        keepalive_max: hop.keepalive_max.unwrap_or(3),
-        nodelay: true,
-        // A server stops once this much is unread: the usual 2 MiB bound a
-        // link of 20 ms to 100 MiB/s, transfers included.
-        window_size: 8 << 20,
-        ..usual
-    }))
+    let mut config = client::Config::default();
+    config.preferred = preferred;
+    config.keepalive_interval = hop
+        .keepalive
+        .or(request.keepalive)
+        .filter(|interval| !interval.is_zero());
+    config.keepalive_max = hop.keepalive_max.unwrap_or(3);
+    config.nodelay = true;
+    // A server stops once this much is unread: the usual 2 MiB bound a
+    // link of 20 ms to 100 MiB/s, transfers included.
+    config.window_size = window.unwrap_or(8 << 20);
+    Ok(Arc::new(config))
 }
 
 /// Exchanges keys with a server over a stream, then settles whether to trust it.
@@ -647,7 +643,7 @@ where
         forwarded: last.forwarded,
         lent: last.lent,
     };
-    let settings = config(request, hop, last.queued)?;
+    let settings = config(request, hop, last.window)?;
     let connecting = client::connect_stream(settings, stream, verifier);
     let connected = timeout(delay(request, hop), connecting)
         .await
@@ -754,8 +750,8 @@ pub(super) type Lent = Arc<OnceLock<PathBuf>>;
 pub(super) struct Last {
     /// Where what it forwards goes.
     pub forwarded: Option<mpsc::UnboundedSender<Incoming>>,
-    /// Messages kept for each of its channels, instead of the usual number.
-    pub queued: Option<usize>,
+    /// The unread bytes of each of its channels, instead of the usual bound.
+    pub window: Option<u32>,
     /// The agent the session may lend it.
     pub lent: Lent,
 }
