@@ -73,6 +73,14 @@ impl fmt::Display for LoginError {
 
 impl std::error::Error for LoginError {}
 
+impl LoginError {
+    /// Whether trying again by itself must stop, so that a wrong password does
+    /// not lock the account. A realm that did not answer was given nothing.
+    pub fn ends_attempts(&self) -> bool {
+        !matches!(self, Self::NoKdc)
+    }
+}
+
 impl From<Error> for LoginError {
     fn from(error: Error) -> Self {
         Self::Other(error)

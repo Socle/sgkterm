@@ -8,6 +8,8 @@
 
 use std::{
     collections::BTreeMap,
+    net::{SocketAddr, TcpListener},
+    path::PathBuf,
     time::{Duration, SystemTime},
 };
 
@@ -15,8 +17,12 @@ use sgkterm_core::{
     dialog::{Dialog, Role},
     i18n::Language,
     inventory::{Catalog, Inventory, Organisation},
+    kerberos::LoginError,
     shell_marks::{Followed, Unfollowed, unfollowed},
-    ssh::{Defaults, Delegation, SshConfig, destination, needs_ticket},
+    ssh::{
+        Defaults, Delegation, Hop, KnownHosts, ProxySpec, SshConfig, SshRequest, answers,
+        destination, needs_ticket,
+    },
     terminal::{Terminal, TerminalSize},
     theme::Theme,
     ticket::{Held, TicketPreferences, TicketStatus},
@@ -168,4 +174,39 @@ fn a_shell_is_heard_from_its_first_prompt() {
     let mut terminal = Terminal::new(TerminalSize::new(40, 5), 100, Theme::dark());
     terminal.advance(b"\x1b]133;D;0\x07$ \x1b]133;B\x07");
     assert!(terminal.hears_the_shell());
+}
+
+/// A request to the server listening there.
+fn request(address: SocketAddr) -> SshRequest {
+    let hop = Hop::new("alice", address.to_string().parse().expect("an address"));
+    let known_hosts = KnownHosts {
+        read: Vec::new(),
+        write: PathBuf::new(),
+    };
+    SshRequest::new(vec![hop], known_hosts)
+}
+
+#[test]
+fn a_server_is_looked_for_before_a_ticket_is_asked() {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("a port");
+    assert!(answers(&request(
+        listener.local_addr().expect("its address")
+    )));
+    // Nobody listens on the first port, which no program of a user takes.
+    let closed = SocketAddr::from(([127, 0, 0, 1], 1));
+    assert!(!answers(&request(closed)));
+    // Behind a proxy, a direct look says nothing: the connection will tell.
+    let mut proxied = request(closed);
+    proxied.proxy = Some(
+        "socks5://127.0.0.1:1080"
+            .parse::<ProxySpec>()
+            .expect("a proxy"),
+    );
+    assert!(answers(&proxied));
+}
+
+#[test]
+fn an_unanswered_realm_does_not_end_the_attempts() {
+    assert!(!LoginError::NoKdc.ends_attempts());
+    assert!(LoginError::PasswordExpired.ends_attempts());
 }

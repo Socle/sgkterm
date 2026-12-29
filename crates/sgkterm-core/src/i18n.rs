@@ -3363,6 +3363,16 @@ impl Language {
         }
     }
 
+    /// Says that a server did not answer, so that no ticket was asked for it.
+    pub fn unanswered(self, server: &str) -> String {
+        let server = printable(server);
+        self.choose(
+            format!("Cannot reach {server}: no ticket asked for. Check your network."),
+            format!("{server} est injoignable : aucun ticket demandé. Vérifiez votre réseau."),
+            format!("No se puede acceder a {server}: no se pide ticket. Compruebe su red."),
+        )
+    }
+
     /// Says that connections wait for a ticket.
     pub fn ticket_awaited(self, count: usize) -> String {
         if count == 1 {

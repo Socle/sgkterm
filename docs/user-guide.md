@@ -60,7 +60,8 @@ commands or jump hosts from the file only if you tick them.
   the directory without a valid ticket asks for one first, once for all the
   servers of a group: they connect when you have it. *Continue without ticket*
   tries your keys or a password, *Close* leaves them unopened (press a key in a
-  pane to try again).
+  pane to try again). A server that does not answer is not asked a ticket for:
+  its pane says so.
 - **Vault:** it keeps passwords, encrypted. It opens when you ask, or proposes to
   when a connection needs a secret, and locks on sleep or, by default, after 15
   minutes without activity (a setting, which can be turned off).

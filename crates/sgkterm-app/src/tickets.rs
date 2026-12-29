@@ -207,7 +207,9 @@ fn attempt(
             Err(error) => {
                 let message = cx.global::<Preferences>().language.login_error(&error);
                 let tickets = cx.global_mut::<Tickets>();
-                tickets.keeper.failed();
+                if error.ends_attempts() {
+                    tickets.keeper.failed();
+                }
                 tickets.notice = Some(message);
                 cx.refresh_windows();
             }

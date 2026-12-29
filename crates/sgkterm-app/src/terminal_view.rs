@@ -395,6 +395,11 @@ impl TerminalView {
             .is_some_and(|request| needs_ticket(&request.route, directory))
     }
 
+    /// The connection waiting to be opened.
+    pub fn waiting_request(&self) -> Option<SshRequest> {
+        self.pending.as_deref().cloned()
+    }
+
     /// Gives up the connection waiting to be opened, saying why. It can still
     /// be asked again.
     pub fn not_connected(&mut self, why: &str, cx: &mut Context<Self>) {

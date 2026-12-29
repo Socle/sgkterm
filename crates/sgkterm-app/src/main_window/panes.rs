@@ -26,7 +26,7 @@ use sgkterm_core::{
     session::{LocalShell, spawn_local},
     settings_page::Category,
     sftp::Way,
-    ssh::{Opening, SshRequest, destination_as},
+    ssh::{Opening, SshRequest, answers, destination_as},
     tabs,
     terminal::TerminalSize,
     theme::alert_colours,
@@ -450,11 +450,63 @@ impl MainWindow {
         self.held.extend(views);
         // What was last seen may be old: nothing is asked before looking again.
         let look = tickets::look(cx);
+        let requests: Vec<_> = self
+            .held
+            .iter()
+            .filter_map(|view| Some((view.clone(), view.read(cx).waiting_request()?)))
+            .collect();
         cx.spawn_in(window, async move |main, cx| {
             look.await;
-            let _ = main.update_in(cx, |main, window, cx| main.ask_for_held(window, cx));
+            // Looked for together: a password is not asked for a server that
+            // does not answer.
+            let probes: Vec<_> = requests
+                .into_iter()
+                .map(|(view, request)| {
+                    let probe = cx.background_executor().spawn(async move {
+                        let server = request.route.first().map(|hop| hop.address.to_string());
+                        (!answers(&request)).then_some(server).flatten()
+                    });
+                    (view, probe)
+                })
+                .collect();
+            let mut silent = Vec::new();
+            for (view, probe) in probes {
+                if let Some(server) = probe.await {
+                    silent.push((view, server));
+                }
+            }
+            let _ = main.update_in(cx, |main, window, cx| {
+                main.drop_silent(silent, window, cx);
+                main.ask_for_held(window, cx);
+            });
         })
         .detach();
+    }
+
+    /// Leaves unopened the connections kept whose server does not answer. With a
+    /// ticket there meanwhile, they go on with the others.
+    fn drop_silent(
+        &mut self,
+        silent: Vec<(Entity<TerminalView>, String)>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if cx.global::<Tickets>().status.holds(SystemTime::now()) {
+            return;
+        }
+        let language = cx.global::<Preferences>().language;
+        for (view, server) in silent {
+            let Some(rank) = self.held.iter().position(|held| *held == view) else {
+                continue;
+            };
+            self.held.remove(rank);
+            let why = language.unanswered(&server);
+            view.update(cx, |view, cx| view.not_connected(&why, cx));
+        }
+        // None is left to ask a ticket for.
+        if self.held.is_empty() && self.held_dialog.take().is_some() {
+            self.dismiss(window, cx);
+        }
     }
 
     /// Asks for the ticket the connections kept call for.
