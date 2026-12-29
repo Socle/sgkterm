@@ -170,17 +170,16 @@ impl Server {
             .unwrap();
         let listener = runtime.block_on(TcpListener::bind("127.0.0.1:0")).unwrap();
         let address = listener.local_addr().unwrap();
-        let config = Arc::new(Config {
-            keys: host_keys,
-            methods: rules.methods(),
-            auth_rejection_time: Duration::from_millis(1),
-            auth_rejection_time_initial: Some(Duration::ZERO),
-            max_auth_attempts: match rules.attempts {
-                0 => 20,
-                attempts => attempts,
-            },
-            ..Config::default()
-        });
+        let mut config = Config::default();
+        config.keys = host_keys;
+        config.methods = rules.methods();
+        config.auth_rejection_time = Duration::from_millis(1);
+        config.auth_rejection_time_initial = Some(Duration::ZERO);
+        config.max_auth_attempts = match rules.attempts {
+            0 => 20,
+            attempts => attempts,
+        };
+        let config = Arc::new(config);
         let log = Log::default();
         runtime.spawn({
             let log = Arc::clone(&log);

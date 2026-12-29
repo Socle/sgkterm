@@ -512,7 +512,9 @@ fn a_connection_no_longer_read_does_not_freeze_the_others() {
         "{:?}",
         started.elapsed()
     );
-    // The one nobody read was given up.
+    // The one nobody read was given up, once it had taken nothing for longer
+    // than it is waited for. Reading it sooner would set it going again.
+    thread::sleep(Duration::from_secs(3));
     assert!(ends(&mut stuck));
     echoed(&mut other, "still");
 }

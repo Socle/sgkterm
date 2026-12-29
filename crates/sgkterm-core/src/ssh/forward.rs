@@ -41,9 +41,10 @@ const MOST: usize = 128;
 const LOOK: Duration = Duration::from_millis(250);
 /// Most bytes read from a connection at once.
 const CHUNK: usize = 32 * 1024;
-/// Messages of 32 KiB at most kept for each relayed connection: half a mebibyte
-/// each, where the usual hundred would take three.
-const QUEUED: usize = 16;
+/// What a server sends on a relayed connection before it is read: the usual
+/// 2 MiB, not the window of a terminal or of a transfer, which `MOST`
+/// connections would each be able to hold.
+const WINDOW: u32 = 2 << 20;
 
 /// What a tunnel forwards.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -262,9 +263,8 @@ async fn written_in_time(socket: &mut OwnedWriteHalf, mut data: &[u8], patience:
 }
 
 /// Copies both ways until the channel closes. A connection that takes nothing of
-/// what the server sends is given up: `russh` keeps a bounded queue for each
-/// channel and waits on it for the whole connection, which a channel nobody
-/// reads would freeze.
+/// what the server sends is given up: it would hold its window of memory, and one
+/// of the `MOST` places, for as long as the tunnel lasts.
 async fn relay(channel: Channel<client::Msg>, socket: TcpStream, patience: Duration) {
     let (mut from_server, to_server) = channel.split();
     let (mut from_socket, mut to_socket) = socket.into_split();
@@ -334,7 +334,7 @@ async fn run(request: TunnelRequest, mut asker: Asker) -> Result<Option<u32>, Ss
     let forwarded = matches!(forward, Forward::Remote { .. }).then_some(received);
     let last = Last {
         forwarded,
-        queued: Some(QUEUED),
+        window: Some(WINDOW),
         ..Last::default()
     };
     let handles = Arc::new(open_route(&ssh, &mut asker, last).await?);
