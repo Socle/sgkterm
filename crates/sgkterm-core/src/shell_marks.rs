@@ -103,6 +103,66 @@ pub fn write_zsh_start(folder: &Path) -> io::Result<()> {
     fs::write(folder.join(".zshenv"), ZSH_START)
 }
 
+/// Why the commands of a terminal cannot be gone through.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Unfollowed {
+    /// The settings keep shells from being made to signal their commands.
+    Off,
+    /// Nothing is typed in the shells of servers: the settings say so.
+    NotAsked,
+    /// It was asked since this server was opened.
+    NextConnection,
+    /// `tmux` keeps the signals of its shells to itself.
+    Tmux,
+    /// The shell signals nothing: it is neither bash nor zsh, or too old.
+    Shell,
+}
+
+/// What is known of a terminal and of the settings, about its commands.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Followed {
+    /// The shell signalled something.
+    pub heard: bool,
+    /// The terminal is that of a server.
+    pub remote: bool,
+    /// Its server is opened in `tmux`.
+    pub tmux: bool,
+    /// The server was asked to signal its commands when opened.
+    pub sent: bool,
+    /// Shells may be made to signal their commands.
+    pub allowed: bool,
+    /// Those of servers are now asked to.
+    pub wanted: bool,
+}
+
+/// Why the commands cannot be gone through, if so.
+pub fn unfollowed(terminal: &Followed) -> Option<Unfollowed> {
+    let Followed {
+        heard,
+        remote,
+        tmux,
+        sent,
+        allowed,
+        wanted,
+    } = *terminal;
+    if heard {
+        return None;
+    }
+    Some(if !allowed {
+        Unfollowed::Off
+    } else if !remote {
+        Unfollowed::Shell
+    } else if tmux {
+        Unfollowed::Tmux
+    } else if sent {
+        Unfollowed::Shell
+    } else if wanted {
+        Unfollowed::NextConnection
+    } else {
+        Unfollowed::NotAsked
+    })
+}
+
 /// The command asking a server which shell the account has.
 pub const ASK: &str = "printf %s \"$SHELL\"";
 

@@ -102,6 +102,12 @@ impl TicketStatus {
             Self::Expired(held)
         }
     }
+
+    /// Whether the ticket can still be used at `now`: it may have ended since it
+    /// was last looked at.
+    pub fn holds(&self, now: SystemTime) -> bool {
+        matches!(self, Self::Valid(held) if held.ends > now)
+    }
 }
 
 /// What is to be done about a ticket.

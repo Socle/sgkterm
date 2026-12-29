@@ -957,7 +957,11 @@ texts! {
     /// The wait before a command of a server is told of.
     NotifySshField => ("SSH: notify when a command ends after (seconds)", "SSH : prévenir à la fin d’une commande de plus de (secondes)", "SSH: avisar al terminar un comando de más de (segundos)"),
     /// What that field needs, and what filling it in does.
-    NotifySshHint => ("Empty: nothing typed on servers. Else a hidden line is typed in their bash and zsh, removed from bash history: check your rules allow it.", "Vide : rien n’est tapé sur les serveurs. Sinon, ligne non affichée dans leurs bash et zsh, retirée de l’historique bash : vos règles le permettent-elles ?", "Vacío: nada se escribe en los servidores. Si no, línea oculta en su bash y zsh, borrada del historial de bash: ¿lo permiten sus normas?"),
+    NotifySshHint => (
+        "Empty: nothing typed on servers, and their commands are not followed. Else a hidden line is typed in their bash and zsh, which also lets you go from one command to another and copy them. bash removes it from its history, zsh only if told to ignore lines starting with a space: check your rules allow it.",
+        "Vide : rien n’est tapé sur les serveurs, et leurs commandes ne sont pas suivies. Sinon une ligne cachée est tapée dans leurs bash et zsh, qui permet aussi de passer d’une commande à l’autre et de les copier. bash la retire de son historique, zsh seulement s’il ignore les lignes commençant par une espace : vérifiez que vos règles l’autorisent.",
+        "Vacío: no se escribe nada en los servidores y no se siguen sus comandos. Si no, se escribe una línea oculta en sus bash y zsh, que permite además pasar de un comando a otro y copiarlos. bash la quita de su historial, zsh solo si ignora las líneas que empiezan por un espacio: compruebe que sus reglas lo permiten."
+    ),
     /// Said when the system does not let the application notify.
     NotificationsRefused => ("SGKterm is not allowed to notify. Allow it in System Settings, Notifications, SGKterm.", "SGKterm n’a pas le droit de notifier. Autorisez-le dans Réglages Système, Notifications, SGKterm.", "SGKterm no puede enviar notificaciones. Permítalo en Ajustes del Sistema, Notificaciones, SGKterm."),
     /// The time without activity after which the vault locks.
@@ -2393,6 +2397,54 @@ texts! {
         "L’annuaire n’a pas pu être lu en entier : rien n’est retiré.",
         "El directorio no se pudo leer por completo: no se retira nada."
     ),
+    /// Opens what waits for a ticket without one.
+    WithoutTicket => (
+        "Continue without ticket",
+        "Continuer sans ticket",
+        "Continuar sin ticket"
+    ),
+    /// Said by a pane whose ticket was not obtained.
+    TicketNotObtained => (
+        "Not connected: no Kerberos ticket.",
+        "Connexion non lancée : pas de ticket Kerberos.",
+        "Sin conectar: no hay ticket Kerberos."
+    ),
+    /// Said by a pane waiting for a ticket.
+    WaitingForTicket => (
+        "Waiting for a Kerberos ticket…",
+        "En attente d’un ticket Kerberos…",
+        "Esperando un ticket Kerberos…"
+    ),
+    /// Why commands cannot be gone through: the settings keep shells quiet.
+    UnfollowedOff => (
+        "Commands are not followed: the settings keep bash and zsh from signalling them.",
+        "Les commandes ne sont pas suivies : les réglages empêchent bash et zsh de les signaler.",
+        "No se siguen los comandos: los ajustes impiden que bash y zsh los señalen."
+    ),
+    /// Why commands cannot be gone through: not asked for servers.
+    UnfollowedNotAsked => (
+        "The commands of this server are not followed.",
+        "Les commandes de ce serveur ne sont pas suivies.",
+        "No se siguen los comandos de este servidor."
+    ),
+    /// Asked since the server was opened.
+    UnfollowedNextConnection => (
+        "The commands of this server will be followed from the next connection.",
+        "Les commandes de ce serveur seront suivies à partir de la prochaine connexion.",
+        "Los comandos de este servidor se seguirán a partir de la próxima conexión."
+    ),
+    /// `tmux` keeps the signals to itself.
+    UnfollowedTmux => (
+        "Commands cannot be followed within tmux.",
+        "Les commandes ne peuvent pas être suivies avec tmux.",
+        "No se pueden seguir los comandos dentro de tmux."
+    ),
+    /// The shell signals nothing.
+    UnfollowedShell => (
+        "This shell does not say where its commands are: bash 4.4 or later, or zsh, is needed, outside tmux.",
+        "Ce shell ne dit pas où sont ses commandes : il faut bash 4.4 ou plus, ou zsh, hors de tmux.",
+        "Este shell no dice dónde están sus comandos: hace falta bash 4.4 o posterior, o zsh, fuera de tmux."
+    ),
     /// The directory cannot be read.
     DirectoryNeedsTicket => (
         "A valid ticket is needed to read the directory.",
@@ -3309,6 +3361,24 @@ impl Language {
                 ))
             }
         }
+    }
+
+    /// Says that connections wait for a ticket.
+    pub fn ticket_awaited(self, count: usize) -> String {
+        if count == 1 {
+            return self
+                .choose(
+                    "A server of the directory waits for a ticket.",
+                    "Un serveur de l’annuaire attend un ticket.",
+                    "Un servidor del directorio espera un ticket.",
+                )
+                .to_owned();
+        }
+        self.choose(
+            format!("{count} servers of the directory wait for a ticket."),
+            format!("{count} serveurs de l’annuaire attendent un ticket."),
+            format!("{count} servidores del directorio esperan un ticket."),
+        )
     }
 
     /// Says where the user stands with their realm.

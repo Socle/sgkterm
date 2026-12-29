@@ -56,7 +56,11 @@ commands or jump hosts from the file only if you tick them.
 
 ## Passwords and tickets
 
-- **Ticket:** press ⇧⌘K / Ctrl+Shift+K to see it or get one.
+- **Ticket:** press ⇧⌘K / Ctrl+Shift+K to see it or get one. Opening a server of
+  the directory without a valid ticket asks for one first, once for all the
+  servers of a group: they connect when you have it. *Continue without ticket*
+  tries your keys or a password, *Close* leaves them unopened (press a key in a
+  pane to try again).
 - **Vault:** it keeps passwords, encrypted. It opens when you ask, or proposes to
   when a connection needs a secret, and locks on sleep or, by default, after 15
   minutes without activity (a setting, which can be turned off).
@@ -261,7 +265,8 @@ colour = "red"
 
 SGKterm tells you when a command of a local terminal longer than 30 seconds
 ends. For servers, write a number of seconds in *Settings…* → *Terminal* →
-*SSH*: it is off until you do. The system notification comes only when SGKterm
+*SSH*: it is off until you do. This also has SGKterm follow the commands of the
+servers, which going from one to another needs. The system notification comes only when SGKterm
 is behind another application; in front, the tab says it. macOS asks for the
 right to notify: if you miss the question, allow it in *System Settings* →
 *Notifications* → *SGKterm*.
@@ -270,8 +275,12 @@ In local bash and zsh terminals, and on servers once their delay is set, you can
 also go from one command to the one before or after, the one reached being
 highlighted, and copy
 that command or what it wrote, those of the last one when none is highlighted, from the shortcuts above or the *Edit* menu.
+Where this cannot work, a line under the terminal says why. With `tmux`, the
+commands are not followed.
 SGKterm prepares the shell by itself, without showing anything and without
 changing a file. The bash that comes with macOS is too old for this: use zsh.
+On a server, bash removes the line SGKterm types from its history; zsh leaves it
+out only if it ignores lines starting with a space.
 
 At such a prompt, a click in the command you are typing moves the cursor there,
 on any of its lines when it was pasted or brought back from the history. After a

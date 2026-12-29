@@ -39,7 +39,7 @@ pub use known_hosts::{HostKeyVerdict, KnownHosts, KnownHostsError};
 pub use proxy::{BadProxy, ProxyError, ProxyKind, ProxySpec, proxy_tunnel};
 pub use route::{
     Applied, Defaults, Opening, RouteError, Setting, SettingOrigin, agent_socket, applied,
-    destination, destination_as, route,
+    destination, destination_as, needs_ticket, route,
 };
 pub(crate) use route::{ordered_groups, split_port};
 pub use turns::PasswordTurns;

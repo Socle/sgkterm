@@ -55,6 +55,11 @@ pub(super) fn without_marks(text: &str) -> String {
 }
 
 impl Terminal {
+    /// Whether the shell ever said where a prompt or a command is.
+    pub fn hears_the_shell(&self) -> bool {
+        self.heard
+    }
+
     /// Keeps what the shell just said of a command.
     pub(super) fn pin(&mut self, signal: Signal) {
         let alternate = self.term.mode().contains(TermMode::ALT_SCREEN);
@@ -68,10 +73,16 @@ impl Terminal {
             // A full-screen program has no history to go through.
             _ if alternate => {}
             Signal::Command(command) => self.saying = Some(command),
-            Signal::Prompt => self.pin_prompt(PROMPT),
+            Signal::Prompt => {
+                self.heard = true;
+                self.pin_prompt(PROMPT);
+            }
             Signal::Continuation => self.pin_prompt(CONTINUED),
             Signal::RightPrompt => self.pin_prompt(RIGHT),
-            Signal::Mark(mark) => self.pin_mark(mark),
+            Signal::Mark(mark) => {
+                self.heard = true;
+                self.pin_mark(mark);
+            }
         }
     }
 

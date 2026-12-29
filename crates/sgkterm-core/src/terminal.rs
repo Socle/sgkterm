@@ -289,6 +289,8 @@ pub struct Terminal {
     marks: Marks,
     /// Whether a mark was ever left on a line: without, none is looked for.
     marked: bool,
+    /// Whether the shell ever said where a prompt or a command is.
+    heard: bool,
     /// The command the shell said it is about to run.
     saying: Option<String>,
     /// Whether the last thing said is that a prompt waits.
@@ -335,6 +337,7 @@ impl Terminal {
             whereabouts: Whereabouts::default(),
             marks: Marks::default(),
             marked: false,
+            heard: false,
             saying: None,
             at_prompt: false,
             keyboard: keyboard::Keyboard::default(),

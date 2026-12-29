@@ -55,6 +55,7 @@ use crate::{
     secrets::{self, Secrets},
     servers::{self, Servers},
     settings_view::{SettingsView, Start},
+    terminal_view::TerminalView,
     text_menu::{self, TextMenu},
     tickets::{self, Tickets},
     updater::Updates,
@@ -227,6 +228,9 @@ pub struct MainWindow {
     side: Option<side::SidePanel>,
     /// The sessions opening, and those waiting for their turn.
     openings: Openings<gpui::EntityId>,
+    /// The connections waiting for a Kerberos ticket, and the dialog asking it.
+    held: Vec<Entity<TerminalView>>,
+    held_dialog: Option<Entity<DialogView>>,
     /// Shared by the connections, to try kept passwords one at a time.
     kept_passwords: PasswordTurns,
     /// The panes of the active tab, as last drawn.
@@ -271,6 +275,8 @@ impl MainWindow {
             leaving: false,
             side: None,
             openings: Openings::default(),
+            held: Vec::new(),
+            held_dialog: None,
             kept_passwords: PasswordTurns::default(),
             area: panes::DrawnArea::default(),
             sync: synchronize::Sync::new(cx),
@@ -292,6 +298,8 @@ impl MainWindow {
         cx.observe_global_in::<Secrets>(window, Self::vault_changed)
             .detach();
         cx.observe_global_in::<Servers>(window, Self::servers_changed)
+            .detach();
+        cx.observe_global_in::<Tickets>(window, Self::ticket_changed)
             .detach();
         cx.observe_window_appearance(window, |_, _, cx| cx.notify())
             .detach();
@@ -329,6 +337,11 @@ impl MainWindow {
     }
 
     fn dismiss(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // Leaving the dialog of the ticket, or what it led to, leaves the
+        // connections that waited for it.
+        if self.held_dialog.is_some() {
+            self.give_up_held(cx);
+        }
         // The themes and the font shown while choosing go with their list.
         self.overlay = None;
         cx.global_mut::<appearance::Fonts>().preview = None;
@@ -1535,6 +1548,19 @@ impl MainWindow {
         tickets::look(cx).detach();
     }
 
+    /// A ticket that came by itself lets go of what waited for it.
+    fn ticket_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.held.is_empty() || !cx.global::<Tickets>().status.holds(SystemTime::now()) {
+            return;
+        }
+        let asking = matches!((&self.overlay, &self.held_dialog),
+            (Some(Overlay::Ticket(shown)), Some(held)) if shown == held);
+        self.release_held(window, cx);
+        if asking {
+            self.dismiss(window, cx);
+        }
+    }
+
     /// Says under the password whether the vault holds it.
     fn note_kept_password(dialog: &Entity<DialogView>, cx: &mut Context<Self>) {
         let language = cx.global::<Preferences>().language;
@@ -1591,6 +1617,10 @@ impl MainWindow {
                 self.dismiss(window, cx);
             }
             Role::KerberosSetup => self.ask_kerberos(window, cx),
+            Role::Skip => {
+                self.release_held(window, cx);
+                self.dismiss(window, cx);
+            }
             _ => self.dismiss(window, cx),
         }
     }
@@ -1778,6 +1808,7 @@ impl MainWindow {
                         }
                         tickets::choose(preferences, cx);
                         tickets::obtained(&cache, cx);
+                        main.release_held(window, cx);
                         if shown {
                             main.dismiss(window, cx);
                         }
