@@ -232,6 +232,15 @@ fn a_terminal_finds_the_output_of_a_command_of_zsh() {
                 _ => std::thread::sleep(Duration::from_millis(20)),
             }
         }
+        // The output is whole before the command has ended: what zsh adds
+        // after it comes with the next prompt.
+        let settled = Instant::now() + Duration::from_secs(1);
+        while Instant::now() < settled {
+            match session.events().try_recv() {
+                Ok(SessionEvent::Output(bytes)) => drop(terminal.advance(&bytes)),
+                _ => std::thread::sleep(Duration::from_millis(20)),
+            }
+        }
         assert_eq!(terminal.last_output().as_deref(), Some(wanted));
     }
     // One command at a time, the one after an unended output too.

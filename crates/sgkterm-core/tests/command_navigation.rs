@@ -63,6 +63,51 @@ fn an_output_without_a_last_line_break_or_without_anything() {
     assert_eq!(terminal.last_output(), None);
 }
 
+/// What zsh writes before its hooks, so that the prompt starts a line: a mark,
+/// spaces up to the width, then back to the first column of where it got.
+fn zsh_end_of_line(mark: char) -> String {
+    format!(
+        "\x1b[1m\x1b[7m{mark}\x1b[27m\x1b[1m\x1b[0m{}\r \r",
+        " ".repeat(39)
+    )
+}
+
+#[test]
+fn the_mark_zsh_leaves_after_an_unended_output_is_not_of_the_output() {
+    for output in ["three", "a\r\nthree", &"x".repeat(40), "100%"] {
+        for mark in ['%', '#'] {
+            let mut terminal = terminal(8);
+            let written = format!("{output}{}", zsh_end_of_line(mark));
+            run(&mut terminal, "printf", &written);
+            terminal.advance(b"$ ");
+            let wanted = output.replace('\r', "");
+            assert_eq!(terminal.last_output(), Some(wanted), "{mark}");
+        }
+    }
+}
+
+#[test]
+fn a_percent_sign_written_by_the_command_stays() {
+    let mut terminal = terminal(8);
+    // Ended by a line break: zsh wipes its mark.
+    run(
+        &mut terminal,
+        "one",
+        &format!("50%\r\n{}", zsh_end_of_line('%')),
+    );
+    terminal.advance(b"$ ");
+    assert_eq!(terminal.last_output().as_deref(), Some("50%"));
+    // Wrapped by itself, without the look of the mark of zsh.
+    let full = format!("{}%", "y".repeat(39));
+    run(
+        &mut terminal,
+        "two",
+        &format!("{full}{}\r\n", " ".repeat(3)),
+    );
+    terminal.advance(b"$ ");
+    assert_eq!(terminal.last_output(), Some(full));
+}
+
 #[test]
 fn a_command_still_running_gives_what_it_wrote_so_far() {
     let mut terminal = terminal(5);
