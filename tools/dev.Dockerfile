@@ -1,6 +1,6 @@
 # Linux toolchain used to build, test and check the workspace.
 # Keep the Rust version in step with rust-toolchain.toml.
-FROM rust:1.100.1-slim-trixie@sha256:ad7ede69a91f2774ba938f9beeb7971568f056854f269b7be7b27cfb4d72062e
+FROM rust:1.101.0-slim-trixie@sha256:80ef3a39857119e38e07dec5b547e64e0834a0454a94786fd3b4addf82d18f97
 
 # renovate: datasource=crate depName=cargo-deny
 ARG CARGO_DENY_VERSION=0.22.0
