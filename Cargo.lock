@@ -5694,6 +5694,7 @@ dependencies = [
  "gpui",
  "gpui_platform",
  "image",
+ "serde_json",
  "sgkterm-core",
  "sgkterm-macos",
  "sys-locale",

@@ -260,7 +260,19 @@ impl Render for DiagnosisView {
             .child(
                 button("copy-full", Text::CopyFullReport)
                     .on_click(cx.listener(|view, _, _, cx| view.copy(false, cx))),
-            );
+            )
+            .when(crate::agents::settings(cx).enabled, |actions| {
+                actions.child(
+                    button("to-agent", Text::DiagnosisToAgent).on_click(cx.listener(
+                        |view, _, _, cx| {
+                            let language = cx.global::<Preferences>().language;
+                            let version = env!("CARGO_PKG_VERSION");
+                            let report = view.diagnosis.report(language, version, true);
+                            crate::agents::give_diagnosis(report, cx);
+                        },
+                    )),
+                )
+            });
         let close = button("close", Text::Close)
             .on_click(cx.listener(|_, _, _, cx| cx.emit(DiagnosisEvent::Closed)));
 

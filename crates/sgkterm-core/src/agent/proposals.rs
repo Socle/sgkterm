@@ -195,7 +195,7 @@ impl Proposals {
             What::Commands { commands, .. } if found.done + 1 < commands.len()
         );
         found.done += 1;
-        if more && state == State::Executed {
+        if more && matches!(state, State::Executed | State::Inserted) {
             found.since = now;
         } else {
             found.state = state;

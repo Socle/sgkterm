@@ -39,10 +39,11 @@ use crate::{
         About, BalancePanes, ChangeMasterPassword, ChooseFont, ChooseTheme, ClosePane, CloseTab,
         CloseWindow, CopyData, Diagnose, Keys, LockVault, MachineSummary, Minimize, NewTab,
         NextTab, PaneDown, PaneLeft, PaneRight, PaneToTab, PaneUp, PreviousTab, QuickConnect,
-        Reconnect, ReplaceVault, SaveWorkspace, ShowFiles, ShowKerberos, ShowKeys, ShowPalette,
-        ShowServers, ShowSettings, ShowShortcuts, ShowSnippets, ShowTicket, ShowTunnels, ShowVault,
-        ShowWorkspaces, SplitColumns, SplitRows, Synchronise, TextLarger, TextSmaller, TextUsual,
-        ToggleFullScreen, TogglePane, ToggleSync, Zoom,
+        Reconnect, ReplaceVault, SaveWorkspace, SelectionToAgent, ShareTabWithAgent,
+        ShareWithAgent, ShowFiles, ShowKerberos, ShowKeys, ShowPalette, ShowServers, ShowSettings,
+        ShowShortcuts, ShowSnippets, ShowTicket, ShowTunnels, ShowVault, ShowWorkspaces,
+        SplitColumns, SplitRows, Synchronise, TextLarger, TextSmaller, TextUsual, ToggleFullScreen,
+        TogglePane, ToggleSync, Zoom,
     },
     appearance::{self, Themes},
     diagnosis_view::{DiagnosisEvent, DiagnosisView},
@@ -62,6 +63,7 @@ use crate::{
     vault_view::{GateEvent, VaultGate},
 };
 
+mod agents;
 mod app_menu;
 mod file_sync;
 mod files;
@@ -2078,6 +2080,17 @@ impl Render for MainWindow {
             })
             // A snippet is typed in a terminal: none to run one on, at home.
             .when(on_terminal, |root| {
+                root.on_action(cx.listener(|main, _: &ShareWithAgent, window, cx| {
+                    main.toggle_share(false, window, cx);
+                }))
+                .on_action(cx.listener(|main, _: &ShareTabWithAgent, window, cx| {
+                    main.toggle_share(true, window, cx);
+                }))
+                .on_action(cx.listener(|main, _: &SelectionToAgent, _, cx| {
+                    main.selection_to_agent(cx);
+                }))
+            })
+            .when(on_terminal, |root| {
                 root.on_action(cx.listener(|main, _: &ShowSnippets, window, cx| {
                     main.ask_side(Side::Snippets, window, cx);
                 }))
@@ -2231,6 +2244,7 @@ impl Render for MainWindow {
             }))
             .child(self.tab_bar(window, cx))
             .children(self.notice(window, cx))
+            .children(self.agent_banner(window, cx))
             .children(self.sync_banner(window, cx))
             .children((!self.at_home).then(|| self.band(cx)).flatten())
             .child(

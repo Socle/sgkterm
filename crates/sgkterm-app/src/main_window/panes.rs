@@ -1067,8 +1067,17 @@ impl MainWindow {
             return;
         };
         let shared = tab.panes.len() > 1;
+        let agent_tab = tab
+            .views()
+            .iter()
+            .map(|view| view.read(cx))
+            .filter(|view| !view.is_empty_pane())
+            .all(|view| view.agent_number.is_some());
         for view in tab.views() {
-            view.update(cx, |view, _| view.shared = shared);
+            view.update(cx, |view, _| {
+                view.shared = shared;
+                view.agent_tab = agent_tab;
+            });
         }
     }
 

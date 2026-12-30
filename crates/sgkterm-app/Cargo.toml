@@ -6,17 +6,23 @@ edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 license.workspace = true
+default-run = "sgkterm"
 repository.workspace = true
 
 [[bin]]
 name = "sgkterm"
 path = "src/main.rs"
 
+[[bin]]
+name = "sgkterm-mcp"
+path = "src/bin/sgkterm-mcp.rs"
+
 [dependencies]
 async-channel = "2"
 gpui.workspace = true
 gpui_platform.workspace = true
 # To give GPUI the pixels of the pictures a program shows; the version it uses.
+serde_json = "1"
 image = { version = "0.25", default-features = false }
 sys-locale = "0.3"
 sgkterm-core = { path = "../sgkterm-core" }

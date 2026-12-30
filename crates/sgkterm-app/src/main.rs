@@ -6,6 +6,7 @@
 
 mod actions;
 mod agents;
+mod agents_view;
 mod appearance;
 mod chooser_view;
 mod diagnosis_view;
@@ -200,6 +201,7 @@ fn main() {
         secrets::watch(cx);
         cx.set_global(tickets::Tickets::load());
         cx.set_global(servers::Servers::load(cx));
+        agents::start(cx);
         tickets::watch(cx);
         cx.observe_keystrokes(|_, _, cx| secrets::activity(cx))
             .detach();
