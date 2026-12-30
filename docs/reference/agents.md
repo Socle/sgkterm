@@ -2,7 +2,7 @@
 
 An agent such as Claude Code, Codex or Cursor can read the panes you share and
 propose commands. Nothing it asks runs without your click, unless you choose
-otherwise for a tab, for 30 minutes (see *Without asking*). SGKterm carries no
+otherwise for some panes, for 30 minutes (see *Without asking*). SGKterm carries no
 model and sends nothing by itself: the agent is yours, and so is what it sends to
 the provider of its model.
 
@@ -140,8 +140,9 @@ stop sharing one of them, or the whole tab, right-click a pane.
 
 Clicking each command gets long. Beside the answers to a request, **Ask only for
 risky commands…** lets the others run by themselves, and Ctrl+C with them, on the
-shared panes of that tab, for 30 minutes, after you confirmed. A red band stays
-above the tabs, with **Stop**. Panes shared later are not covered.
+panes that request names and no other, for 30 minutes, after you confirmed. A
+red band stays
+above the tabs, with **Stop**. The question gives their numbers.
 
 A new command stops what runs in its pane first, **also what you started
 yourself**. A later step of a plan waits for the former one instead.

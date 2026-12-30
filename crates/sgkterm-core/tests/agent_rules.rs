@@ -387,3 +387,23 @@ fn a_trust_holds_for_its_panes_and_for_a_while() {
     trust.clear();
     assert_eq!(trust.left(start), None);
 }
+
+#[test]
+fn the_question_names_the_panes_it_allows_and_no_other() {
+    let dialog =
+        sgkterm_core::dialog::Dialog::trust_agent(sgkterm_core::i18n::Language::English, &[3]);
+    assert!(
+        dialog.body[0].contains("pane no. 3 only"),
+        "{}",
+        dialog.body[0]
+    );
+    let dialog = sgkterm_core::dialog::Dialog::trust_agent(
+        sgkterm_core::i18n::Language::English,
+        &[1, 2, 5],
+    );
+    assert!(
+        dialog.body[0].contains("panes no. 1, 2, 5"),
+        "{}",
+        dialog.body[0]
+    );
+}

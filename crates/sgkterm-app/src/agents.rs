@@ -377,16 +377,9 @@ pub fn interrupt(id: u64, cx: &mut App) {
 }
 
 /// The user lets the commands of agents run without a click, for a while, on
-/// the shared panes of a tab. Only their answer to the question comes here.
-pub fn trust(tab: u64, cx: &mut App) {
-    let agents = cx.global_mut::<Agents>();
-    let panes: Vec<u32> = agents
-        .panes
-        .iter()
-        .filter(|shared| shared.tab == tab)
-        .map(|shared| shared.number)
-        .collect();
-    agents.trust.give(&panes, Instant::now());
+/// the panes of a request. Only their answer to the question comes here.
+pub fn trust(panes: &[u32], cx: &mut App) {
+    cx.global_mut::<Agents>().trust.give(panes, Instant::now());
     cx.refresh_windows();
     if std::mem::replace(&mut cx.global_mut::<Agents>().running, true) {
         return;

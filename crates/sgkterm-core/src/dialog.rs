@@ -1490,7 +1490,7 @@ impl Dialog {
     }
 
     /// What letting an agent run without a click means, each time.
-    pub fn trust_agent(language: Language) -> Self {
+    pub fn trust_agent(language: Language, panes: &[u32]) -> Self {
         let mut dialog = Self::new(Kind::TrustAgent, language.text(Text::RunUnaskedTitle)).buttons(
             language,
             &[
@@ -1498,13 +1498,11 @@ impl Dialog {
                 (Text::Cancel, Role::Cancel),
             ],
         );
-        dialog.body = [
-            Text::RunUnaskedWhat,
-            Text::RunUnaskedHarm,
-            Text::RunUnaskedStill,
-        ]
-        .map(|text| language.text(text).to_owned())
-        .into();
+        dialog.body = vec![
+            language.runs_unasked_what(panes),
+            language.text(Text::RunUnaskedHarm).to_owned(),
+            language.text(Text::RunUnaskedStill).to_owned(),
+        ];
         dialog.focus(Target::Button(1));
         dialog
     }

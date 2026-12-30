@@ -115,26 +115,20 @@ impl MainWindow {
         });
     }
 
-    /// Asks before commands of agents run without a click in the tab of a pane.
+    /// Asks before commands of agents run without a click on the panes of a
+    /// request.
     pub(super) fn ask_agent_trust(
         &mut self,
-        view: &Entity<TerminalView>,
+        panes: Vec<u32>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(tab) = self
-            .tabs
-            .iter()
-            .find(|tab| tab.views().contains(view))
-            .map(|tab| tab.id)
-        else {
-            return;
-        };
-        let dialog = Dialog::trust_agent(cx.global::<Preferences>().language);
+        let dialog = Dialog::trust_agent(cx.global::<Preferences>().language, &panes);
         self.show_draft(dialog, window, cx, move |main, _, role, window, cx| {
             main.dismiss(window, cx);
             if role == Role::Accept {
-                cx.defer(move |cx| agents::trust(tab, cx));
+                let panes = panes.clone();
+                cx.defer(move |cx| agents::trust(&panes, cx));
             }
         });
     }

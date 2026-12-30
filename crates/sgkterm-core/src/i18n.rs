@@ -110,8 +110,6 @@ texts! {
     RunUnasked => ("Ask only for risky commands…", "Ne demander que pour les commandes sensibles…", "Preguntar solo por órdenes sensibles…"),
     /// Title of the question before.
     RunUnaskedTitle => ("Ask you only for risky commands?", "Ne vous demander que pour les commandes sensibles ?", "¿Preguntarle solo por las órdenes sensibles?"),
-    /// What then runs alone, and for how long.
-    RunUnaskedWhat => ("For 30 minutes, on the shared panes of this tab, the agent’s other commands and Ctrl+C run by themselves, stopping what runs there, also what you started.", "Pendant 30 minutes, sur les panneaux partagés de cet onglet, les autres commandes de l’agent et Ctrl+C partent seuls, en arrêtant ce qui tourne, même ce que vous avez lancé.", "Durante 30 minutos, en los paneles compartidos de esta pestaña, las demás órdenes del agente y Ctrl+C salen solos, deteniendo lo que se ejecuta, también lo que usted lanzó."),
     /// What may happen.
     RunUnaskedHarm => ("It can then change or break these machines without you seeing it coming, also if a text it read misled it.", "Il peut alors modifier ou casser ces machines sans que vous le voyiez venir, y compris trompé par un texte qu’il a lu.", "Puede entonces modificar o dañar estas máquinas sin que usted lo vea venir, también si un texto leído lo engaña."),
     /// What still takes a click.
@@ -2825,6 +2823,27 @@ impl Language {
             format!("Open all {total} and share"),
             format!("Ouvrir les {total} et partager"),
             format!("Abrir los {total} y compartir"),
+        )
+    }
+
+    /// What then runs alone, where and for how long.
+    pub fn runs_unasked_what(self, panes: &[u32]) -> String {
+        let numbers: Vec<String> = panes.iter().map(u32::to_string).collect();
+        let numbers = numbers.join(", ");
+        let one = panes.len() == 1;
+        self.choose(
+            format!(
+                "For 30 minutes, on {}, the agent’s other commands and Ctrl+C run by themselves, stopping what runs there, also what you started.",
+                if one { format!("pane no. {numbers} only") } else { format!("panes no. {numbers}") }
+            ),
+            format!(
+                "Pendant 30 minutes, sur {}, les autres commandes de l’agent et Ctrl+C partent seuls, en arrêtant ce qui tourne, même ce que vous avez lancé.",
+                if one { format!("le seul panneau no {numbers}") } else { format!("les panneaux nos {numbers}") }
+            ),
+            format!(
+                "Durante 30 minutos, en {}, las demás órdenes del agente y Ctrl+C salen solos, deteniendo lo que se ejecuta, también lo que usted lanzó.",
+                if one { format!("el panel n.º {numbers} solamente") } else { format!("los paneles n.º {numbers}") }
+            ),
         )
     }
 

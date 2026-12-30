@@ -517,10 +517,14 @@ impl TerminalView {
             };
             followed && !agents::trusts(pane, cx)
         });
-        let trust = trustable.then(|| {
-            button("agent-trust", Text::RunUnasked)
-                .on_click(cx.listener(|_, _, _, cx| cx.emit(TerminalViewEvent::AgentTrust)))
-        });
+        // What is asked here, and no other pane.
+        let asked = proposal.what.panes().to_vec();
+        let trust =
+            trustable.then(|| {
+                button("agent-trust", Text::RunUnasked).on_click(cx.listener(move |_, _, _, cx| {
+                    cx.emit(TerminalViewEvent::AgentTrust(asked.clone()))
+                }))
+            });
         match &proposal.what {
             What::Commands { .. } | What::Group { .. } => {
                 let Some(command) = proposal.next_command() else {
