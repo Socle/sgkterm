@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.11.0](https://github.com/Socle/sgkterm/compare/v0.10.0...v0.11.0) (2026-12-30)
+
+
+### Features
+
+* a line under the terminal says why commands cannot be gone through ([fc6beb4](https://github.com/Socle/sgkterm/commit/fc6beb4f118e9db4ed58c8907d005f5a93e4cb33))
+* ask for a Kerberos ticket before opening a directory server ([fc6beb4](https://github.com/Socle/sgkterm/commit/fc6beb4f118e9db4ed58c8907d005f5a93e4cb33))
+* ask for a Kerberos ticket before opening a directory server ([#108](https://github.com/Socle/sgkterm/issues/108)) ([fc6beb4](https://github.com/Socle/sgkterm/commit/fc6beb4f118e9db4ed58c8907d005f5a93e4cb33))
+
+
+### Bug Fixes
+
+* ask no ticket for a server that does not answer ([fc6beb4](https://github.com/Socle/sgkterm/commit/fc6beb4f118e9db4ed58c8907d005f5a93e4cb33))
+* **deps:** update dependency sparkle-project/sparkle to v2.11.1 ([#98](https://github.com/Socle/sgkterm/issues/98)) ([bd47c9c](https://github.com/Socle/sgkterm/commit/bd47c9c514848682d5ff0b6abb51e66fa1ae9c63))
+* **deps:** update russh to 0.67.1, with its security fixes ([#104](https://github.com/Socle/sgkterm/issues/104)) ([83e8776](https://github.com/Socle/sgkterm/commit/83e877676ac646634571160e7b33820749914e15))
+* **deps:** update zbus to releases that keep reading from D-Bus ([b348fef](https://github.com/Socle/sgkterm/commit/b348feff608f583d0d9d543bf87371265b071f2b))
+* keep renewing the ticket after an unreachable realm ([fc6beb4](https://github.com/Socle/sgkterm/commit/fc6beb4f118e9db4ed58c8907d005f5a93e4cb33))
+* leave out of a copied output the mark zsh adds after it ([#100](https://github.com/Socle/sgkterm/issues/100)) ([b348fef](https://github.com/Socle/sgkterm/commit/b348feff608f583d0d9d543bf87371265b071f2b))
+
 ## [0.10.0](https://github.com/Socle/sgkterm/compare/v0.9.0...v0.10.0) (2026-12-23)
 
 
