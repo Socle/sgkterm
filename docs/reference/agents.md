@@ -159,7 +159,9 @@ it.
 
 These still take a click: `sudo`, `su` and the like; commands recognised as
 destroying, stopping or writing a file (`rm`, `systemctl restart`, `mv`, `>`,
-`sh -c`…); files; servers to open. The list is a safety net, **not a
+`sh -c`…) or ordinarily changing the machine (removing a package, `kubectl
+delete`, `git reset --hard`, `rsync --delete`, `umount`…); files; servers to
+open. The list is a safety net, **not a
 guarantee**: a script, or a command written in an unusual way, gets through it.
 A command also waits while its pane is not followed or not at an empty prompt.
 SGKterm never types a password for the agent, and the report says which commands

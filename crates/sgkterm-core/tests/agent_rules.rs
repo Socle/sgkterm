@@ -463,3 +463,49 @@ fn numbers_start_again_once_nothing_is_shared() {
     assert_eq!(next_number([]), 1);
     assert_eq!(next_number([1, 4]), 5);
 }
+
+#[test]
+fn an_ordinary_change_of_the_machine_takes_a_click() {
+    for asked in [
+        "apt-get remove -y nginx",
+        "apt purge nginx",
+        "dnf -y remove nginx",
+        "pacman -Rns nginx",
+        "kubectl delete ns demo",
+        "kubectl drain node1",
+        "docker system prune -af",
+        "git reset --hard",
+        "git clean -fdx",
+        "git push --force",
+        "rsync -a --delete /tmp/e/ /srv/",
+        "cp /dev/null /etc/fstab",
+        "ln -sf /dev/null /etc/hosts",
+        "sort -o /etc/hosts /dev/null",
+        "init 0",
+        "umount /srv",
+        "swapoff -a",
+        "ip link set eth0 down",
+        "ip route del default",
+        "passwd -l root",
+        "find /srv -exec unlink {} +",
+    ] {
+        assert!(!unattended(asked), "{asked}");
+    }
+    for harmless in [
+        "apt list --installed",
+        "apt-cache policy nginx",
+        "kubectl get pods",
+        "docker ps",
+        "git log --oneline",
+        "git init",
+        "rsync -an /srv/a/ /srv/b/",
+        "sort -n sizes",
+        "cat /etc/passwd",
+        "ip -br link",
+        "ip addr show",
+        "ls /srv 2>/dev/null",
+        "cp --help 2>/dev/null",
+    ] {
+        assert!(unattended(harmless), "{harmless}");
+    }
+}
