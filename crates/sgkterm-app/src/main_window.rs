@@ -2273,6 +2273,7 @@ impl Render for MainWindow {
                     .children(self.side_column(window, cx))
                     .children(self.overlay.as_ref().map(Overlay::element)),
             )
+            .children(self.agent_card(window, cx))
             .children(self.tab_menu(window, cx))
             .children(self.others_menu(window, cx))
             .children(self.app_menu(window, cx))

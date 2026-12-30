@@ -115,6 +115,14 @@ impl MainWindow {
         });
     }
 
+    /// What is asked of several panes of the tab shown, in one card below them.
+    pub(super) fn agent_card(&self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let (_, views) = self.shareable()?;
+        views
+            .iter()
+            .find_map(|view| view.update(cx, |view, cx| view.agent_wide(window, cx)))
+    }
+
     /// What is asked above the tabs: to let a client in, or to open a server.
     pub(super) fn agent_banner(
         &self,

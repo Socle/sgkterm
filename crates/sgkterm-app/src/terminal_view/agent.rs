@@ -416,10 +416,21 @@ impl TerminalView {
                 })),
             );
         let mut lines = vec![mark.into_any_element()];
-        if let Some(proposal) = agents::pending(number, cx) {
+        // What is asked of several panes is drawn once, across the window.
+        if let Some(proposal) = agents::pending(number, cx)
+            && proposal.what.panes().len() == 1
+        {
             lines.push(self.agent_request(number, &proposal, theme, cx));
         }
         lines
+    }
+
+    /// The request waiting on this pane among several, for the window to draw.
+    pub(crate) fn agent_wide(&self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let number = self.agent_number?;
+        let proposal = agents::pending(number, cx)?;
+        let theme = appearance::interface(window.appearance(), cx);
+        (proposal.what.panes().len() > 1).then(|| self.agent_request(number, &proposal, theme, cx))
     }
 
     fn agent_request(

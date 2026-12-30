@@ -73,6 +73,7 @@ it reads. This is why nothing runs without you: read the command before you clic
 ## Proposals
 
 A proposal shows under the pane, with the whole command and the reason given.
+One made for several panes shows once, below them all, naming them.
 
 When SGKterm is not in front, a system notification says that an agent waits for
 your answer; a click on it leads to the pane. The command is not written in it,
