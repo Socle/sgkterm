@@ -35,7 +35,7 @@ signs you in, with Kerberos if you have it. In English, French and Spanish.
 ### Work with an AI agent
 
 - Share a pane, or a whole tab, with Claude Code, Codex, Cursor or another MCP
-  client: it reads it and proposes commands, which run only when you click.
+  client: it reads it and proposes commands, which run when you click.
   [How](docs/reference/agents.md).
 
 ### Work

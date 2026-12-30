@@ -1,7 +1,8 @@
 # AI agents
 
 An agent such as Claude Code, Codex or Cursor can read the panes you share and
-propose commands. Nothing it asks runs without your click. SGKterm carries no
+propose commands. Nothing it asks runs without your click, unless you choose
+otherwise for a tab, for 30 minutes (see *Without asking*). SGKterm carries no
 model and sends nothing by itself: the agent is yours, and so is what it sends to
 the provider of its model.
 
@@ -131,6 +132,27 @@ be opened says why in its pane.
 
 The agent can ask to stop a `tail`, a `watch` or a command that hangs: a click on
 **Stop it (Ctrl+C)** sends Ctrl+C to the panes it names, and nothing else.
+
+## Without asking
+
+Clicking each command gets long. On the mark of a shared pane, **Run without
+asking…** lets the agent's commands run by themselves on the shared panes of that
+tab, for 30 minutes, after you confirmed. A red band stays above the tabs, with
+**Stop**. Panes shared later are not covered.
+
+**What you accept:** the agent can then change or break those machines without you
+seeing it coming, also when a text it read, a line of a log for instance, misled
+it.
+
+These still take a click: `sudo`, `su` and the like; commands recognised as
+destroying, stopping or writing a file (`rm`, `systemctl restart`, `mv`, `>`,
+`sh -c`…); files; servers to open; Ctrl+C. The list is a safety net, **not a
+guarantee**: a script, or a command written in an unusual way, gets through it.
+A command also waits while its pane is not followed or not at an empty prompt.
+SGKterm never types a password for the agent, and the report says which commands
+ran without a click.
+
+Folders and tags never shared stay so: put production there.
 
 ## What is kept
 
