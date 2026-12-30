@@ -386,6 +386,7 @@ impl TerminalView {
             .text_color(appearance::colour(text))
             .text_size(px(11.0))
             .occlude()
+            .on_any_mouse_down(|_, window, _| window.prevent_default())
             .child(div().flex_1().min_w_0().child(SharedString::from(said)))
             .when(unfollowed && self.origin != Origin::Local, |mark| {
                 mark.child(outlined("agent-tracking", Text::SettingsMenu).on_click(
@@ -428,7 +429,9 @@ impl TerminalView {
             .bg(appearance::colour(theme.background))
             .text_color(appearance::colour(theme.foreground))
             .text_size(px(12.0))
-            .occlude();
+            .occlude()
+            // A click answers and leaves the keyboard where it is.
+            .on_any_mouse_down(|_, window, _| window.prevent_default());
         let button = |name: &'static str, label: Text| {
             ui::button(name, language.text(label), Look::Plain, false, theme)
         };

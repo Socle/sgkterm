@@ -136,6 +136,7 @@ impl MainWindow {
                 .bg(appearance::colour(background))
                 .text_color(appearance::colour(text))
                 .text_size(px(13.0))
+                .on_any_mouse_down(|_, window, _| window.prevent_default())
                 .child(div().flex_1().min_w_0().child(SharedString::from(said)))
         };
         if let Some(client) = agents::asking(cx) {
