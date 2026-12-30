@@ -14,6 +14,9 @@ use std::{
 
 use sgkterm_core::mcp::{MAX_BYTES, Session, offline};
 
+/// Tells a client to read the list of tools again.
+const CHANGED: &str = r#"{"jsonrpc":"2.0","method":"notifications/tools/list_changed"}"#;
+
 struct Link {
     reader: BufReader<UnixStream>,
     writer: UnixStream,
@@ -70,8 +73,10 @@ fn main() -> io::Result<()> {
                 if let (Some(link), Some(greeting)) = (&mut link, &greeting)
                     && *greeting != line
                     && link.send(greeting).is_ok()
+                    && link.receive().is_ok()
                 {
-                    let _ = link.receive();
+                    // It may not be the version the client read the tools of.
+                    writeln!(out, "{CHANGED}")?;
                 }
             }
             let Some(open) = &mut link else { break };

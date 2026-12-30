@@ -166,7 +166,7 @@ pub fn answer(line: &str, session: &mut Session, host: &mut dyn Host, now: Insta
                 .collect();
             json!({
                 "protocolVersion": params["protocolVersion"].as_str().unwrap_or("2025-06-18"),
-                "capabilities": {"tools": {}},
+                "capabilities": {"tools": {"listChanged": true}},
                 "serverInfo": {"name": "sgkterm", "version": env!("CARGO_PKG_VERSION")},
             })
         }
