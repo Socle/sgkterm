@@ -23,13 +23,14 @@ use sgkterm_core::{
     mcp::MAX_BYTES,
     origin::Origin,
     sftp::{Expect, Way},
+    shell_marks::Unfollowed,
     sync::Typed,
     terminal::Readiness,
     theme::Theme,
     transfers::{News, local_name},
 };
 
-use super::{TerminalView, TerminalViewEvent};
+use super::{TerminalView, TerminalViewEvent, unfollowed_text};
 use crate::{
     agents, appearance, editing,
     preferences::{self, Preferences},
@@ -575,7 +576,19 @@ impl TerminalView {
                         }
                     })
                 };
-                let unfollowed = self.terminal.readiness() == Readiness::Unfollowed;
+                // The first pane asked whose commands are not followed: none can
+                // then be run from here.
+                let mute = others.iter().find_map(|&pane| {
+                    if pane == number {
+                        self.agent_unfollowed().then(|| self.why_unfollowed(cx))
+                    } else {
+                        let view = agents::view_of(pane, cx)?;
+                        let view = view.read(cx);
+                        view.agent_unfollowed().then(|| view.why_unfollowed(cx))
+                    }
+                });
+                let unfollowed = mute.is_some();
+                let why = mute.flatten();
                 let long = command.len() > LONG;
                 let note = if unfollowed {
                     Some(Text::ProposalUnfollowed)
@@ -586,6 +599,13 @@ impl TerminalView {
                 } else {
                     None
                 };
+                // The reason first, and what to do about it.
+                if let Some(why) = why {
+                    card = card.child(said(language.text(unfollowed_text(why)).to_owned()));
+                    if why == Unfollowed::NotAsked {
+                        card = card.child(said(language.text(Text::ProposalFollow).to_owned()));
+                    }
+                }
                 if let Some(note) = note {
                     card = card.child(said(language.text(note).to_owned()));
                 }
@@ -640,6 +660,11 @@ impl TerminalView {
                                     });
                                 }),
                             ));
+                }
+                if matches!(why, Some(Unfollowed::Off | Unfollowed::NotAsked)) {
+                    buttons = buttons.child(button("agent-tracking", Text::SettingsMenu).on_click(
+                        cx.listener(|_, _, _, cx| cx.emit(TerminalViewEvent::CommandSettings)),
+                    ));
                 }
                 buttons = buttons
                     .child(

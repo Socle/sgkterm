@@ -153,11 +153,23 @@ pub fn unattended(command: &str) -> bool {
     }
     let lower = command.to_lowercase();
     // Wherever they are written: after `xargs`, between quotes, in `$(…)`.
-    let asked = lower
+    let words: Vec<&str> = lower
         .split(|c: char| c.is_whitespace() || ";|&()<>$`'\"{}=".contains(c))
         .map(|word| word.trim_start_matches('\\'))
         .map(|word| word.rsplit('/').next().unwrap_or(word))
-        .any(|word| {
+        .collect();
+    // `-i` rewrites files for these alone: `df -i` and `grep -i` only read.
+    let rewrites = words
+        .iter()
+        .any(|word| matches!(*word, "sed" | "perl" | "ruby" | "awk" | "gawk"))
+        && words.iter().any(|word| {
+            word.starts_with("--in-place")
+                || word
+                    .strip_prefix('-')
+                    .is_some_and(|flags| !flags.starts_with('-') && flags.contains('i'))
+        });
+    let asked = rewrites
+        || words.iter().any(|&word| {
             matches!(
                 word,
                 "sudo"
@@ -183,7 +195,6 @@ pub fn unattended(command: &str) -> bool {
                     | "killall"
                     | "pkill"
                     | "-delete"
-                    | "-i"
                     | "base64"
                     | "sh"
                     | "bash"

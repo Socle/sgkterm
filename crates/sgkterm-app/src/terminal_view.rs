@@ -260,6 +260,17 @@ impl Focusable for TerminalView {
     }
 }
 
+/// What says why commands are not followed.
+pub(crate) fn unfollowed_text(why: Unfollowed) -> Text {
+    match why {
+        Unfollowed::Off => Text::UnfollowedOff,
+        Unfollowed::NotAsked => Text::UnfollowedNotAsked,
+        Unfollowed::NextConnection => Text::UnfollowedNextConnection,
+        Unfollowed::Tmux => Text::UnfollowedTmux,
+        Unfollowed::Shell => Text::UnfollowedShell,
+    }
+}
+
 impl TerminalView {
     /// A view of a session, or of nothing when it has not started.
     pub fn new(
@@ -2133,20 +2144,7 @@ impl TerminalView {
         if self.terminal.mode().alternate_screen {
             return false;
         }
-        let remote = matches!(self.origin, Origin::Remote { .. });
-        let tmux = self
-            .kept
-            .as_ref()
-            .is_some_and(|request| request.tmux_session.is_some());
-        let settings = &cx.global::<Preferences>().settings;
-        let why = unfollowed(&Followed {
-            heard: self.terminal.hears_the_shell(),
-            remote,
-            tmux,
-            sent: self.sent_signals,
-            allowed: settings.shell_marks,
-            wanted: settings.signals_server_commands(),
-        });
+        let why = self.why_unfollowed(cx);
         if why.is_some() {
             self.unfollowed = why;
             cx.notify();
@@ -2154,18 +2152,30 @@ impl TerminalView {
         why.is_some()
     }
 
+    /// Why the commands of this pane are not followed, when they are not.
+    pub(crate) fn why_unfollowed(&self, cx: &gpui::App) -> Option<Unfollowed> {
+        let remote = matches!(self.origin, Origin::Remote { .. });
+        let tmux = self
+            .kept
+            .as_ref()
+            .is_some_and(|request| request.tmux_session.is_some());
+        let settings = &cx.global::<Preferences>().settings;
+        unfollowed(&Followed {
+            heard: self.terminal.hears_the_shell(),
+            remote,
+            tmux,
+            sent: self.sent_signals,
+            allowed: settings.shell_marks,
+            wanted: settings.signals_server_commands(),
+        })
+    }
+
     /// The line under the terminal saying why its commands cannot be gone
     /// through.
     fn unfollowed_line(&self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let why = self.unfollowed?;
         let language = cx.global::<Preferences>().language;
-        let said = language.text(match why {
-            Unfollowed::Off => Text::UnfollowedOff,
-            Unfollowed::NotAsked => Text::UnfollowedNotAsked,
-            Unfollowed::NextConnection => Text::UnfollowedNextConnection,
-            Unfollowed::Tmux => Text::UnfollowedTmux,
-            Unfollowed::Shell => Text::UnfollowedShell,
-        });
+        let said = language.text(unfollowed_text(why));
         let theme = appearance::interface(window.appearance(), cx);
         let (background, text) = theme.banner();
         let button = matches!(why, Unfollowed::Off | Unfollowed::NotAsked).then(|| {

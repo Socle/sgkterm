@@ -139,7 +139,13 @@ impl MainWindow {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let (panes, minutes) = agents::trusted(cx)?;
+        // Said on the tab concerned only.
+        let (_, views) = self.shareable()?;
+        let numbers: Vec<u32> = views
+            .iter()
+            .filter_map(|view| view.read(cx).agent_number)
+            .collect();
+        let (panes, minutes) = agents::trusted(&numbers, cx)?;
         let theme = appearance::interface(window.appearance(), cx);
         let language = cx.global::<Preferences>().language;
         let band = div()
@@ -168,7 +174,10 @@ impl MainWindow {
                     theme,
                 )
                 .text_color(appearance::colour(theme.foreground))
-                .on_click(cx.listener(|_, _, _, cx| cx.defer(agents::untrust))),
+                .on_click(cx.listener(move |_, _, _, cx| {
+                    let numbers = numbers.clone();
+                    cx.defer(move |cx| agents::untrust(&numbers, cx));
+                })),
             );
         Some(band.into_any_element())
     }

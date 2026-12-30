@@ -174,6 +174,8 @@ texts! {
     CopyProposed => ("Copy", "Copier", "Copiar"),
     /// Why a command cannot run now.
     PromptNotReady => ("Waiting for an empty prompt.", "En attente d’une invite vide.", "Esperando un prompt vacío."),
+    /// What makes a command of an agent runnable on a server not followed.
+    ProposalFollow => ("To run it from here, fill in “SSH: notify when a command ends after” in Settings, Terminal, then open the server again.", "Pour l’exécuter d’ici, remplissez « SSH : prévenir à la fin d’une commande » dans Réglages, Terminal, puis rouvrez le serveur.", "Para ejecutarla desde aquí, rellene «SSH: avisar al terminar un comando» en Ajustes, Terminal, y vuelva a abrir el servidor."),
     /// Why only copying is offered.
     ProposalUnfollowed => ("Commands are not followed here: copy it.", "Les commandes ne sont pas suivies ici : copiez-la.", "Aquí no se siguen las órdenes: cópiela."),
     /// Why a long command cannot be run at once.
