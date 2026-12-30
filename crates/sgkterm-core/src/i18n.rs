@@ -104,6 +104,8 @@ texts! {
     GivenToAgent => ("The agent can now read it.", "L’agent peut maintenant le lire.", "El agente ya puede leerlo."),
     /// Button handing a diagnosis to the agent.
     DiagnosisToAgent => ("Give to the agent", "Donner à l’agent", "Dar al agente"),
+    /// Body of the notification of a request made while SGKterm is not in front.
+    AgentWaits => ("An agent is waiting for your answer.", "Un agent attend votre réponse.", "Un agente espera tu respuesta."),
     /// Name of the settings category.
     CategoryAgents => ("Agents", "Agents", "Agentes"),
     /// Title of the question before agents are allowed.

@@ -31,6 +31,7 @@ use sgkterm_core::{
         mask::mask,
         proposals::{Proposal, Proposals, State, What},
     },
+    i18n::Text,
     inventory::FolderId,
     mcp::{Allowed, Host, MAX_BYTES, Outcome, PaneInfo, Session, Wait, answer, poll},
     origin::Origin,
@@ -45,6 +46,8 @@ const CLIENTS: usize = 4;
 const LOOK: Duration = Duration::from_millis(200);
 /// How long a command just sent keeps the next one from being run.
 const HOLD: Duration = Duration::from_millis(700);
+/// The tag of a notice about no pane; no pane has that number.
+const NOTICE: u64 = u64::MAX - 2;
 
 struct Shared {
     number: u32,
@@ -494,12 +497,20 @@ fn shown(cx: &App) -> (Option<u64>, Option<String>) {
     (newest, agents.asking.clone())
 }
 
-/// Marks the tabs of the panes a new request is for, and draws it.
+/// Marks the tabs of the panes a new request is for, draws it, and calls the
+/// user back when they are elsewhere.
 fn show_new(before: (Option<u64>, Option<String>), cx: &mut App) {
     let after = shown(cx);
     if before == after {
         return;
     }
+    // What is to be answered, and the pane a click on the notice leads to; what
+    // is asked above the tabs has none, and only brings the window forward.
+    let mut waiting = after
+        .1
+        .is_some()
+        .then(|| (NOTICE, "SGKterm".to_owned()))
+        .filter(|_| before.1 != after.1);
     if before.0 != after.0
         && let Some(proposal) = after.0.and_then(|id| request(id, cx))
     {
@@ -508,6 +519,21 @@ fn show_new(before: (Option<u64>, Option<String>), cx: &mut App) {
                 view.update(cx, |view, cx| view.signal_request(cx));
             }
         }
+        if proposal.state == State::Pending {
+            let pane = proposal.what.panes().first();
+            waiting = Some(pane.and_then(|&number| view_of(number, cx)).map_or_else(
+                || (NOTICE, "SGKterm".to_owned()),
+                |view| (view.entity_id().as_u64(), view.read(cx).title().to_owned()),
+            ));
+        }
+    }
+    // The command is not in the notice, which a locked screen may show.
+    if let Some((tag, title)) = waiting
+        && cx.active_window().is_none()
+    {
+        let language = cx.global::<preferences::Preferences>().language;
+        sgkterm_macos::notice::attention(preferences::EDITION.identifier());
+        sgkterm_macos::notice::show_about(tag, &title, language.text(Text::AgentWaits));
     }
     cx.refresh_windows();
 }
@@ -517,6 +543,8 @@ fn open(cx: &mut App) {
     if cx.global::<Agents>().open.is_some() {
         return;
     }
+    // Asked while the user looks: unseen, the question goes away unanswered.
+    sgkterm_macos::notice::ask_permission();
     match listen(cx) {
         Ok(open) => cx.global_mut::<Agents>().open = Some(open),
         // Said on the page of the settings, where the agents then stay unreached.
