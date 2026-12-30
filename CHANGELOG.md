@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.13.0](https://github.com/Socle/sgkterm/compare/v0.12.0...v0.13.0) (2026-12-30)
+
+
+### Features
+
+* follow the commands of servers without asking for notifications ([cef96a8](https://github.com/Socle/sgkterm/commit/cef96a8eec4cd698fa02b767c4eba6b737786f3a))
+
+
+### Bug Fixes
+
+* ask before a command of an agent that changes the machine ([cef96a8](https://github.com/Socle/sgkterm/commit/cef96a8eec4cd698fa02b767c4eba6b737786f3a))
+* end the trust of an agent when its tab or pane closes ([cef96a8](https://github.com/Socle/sgkterm/commit/cef96a8eec4cd698fa02b767c4eba6b737786f3a))
+* end the trust of an agent when its tab or pane closes ([#111](https://github.com/Socle/sgkterm/issues/111)) ([cef96a8](https://github.com/Socle/sgkterm/commit/cef96a8eec4cd698fa02b767c4eba6b737786f3a))
+* mark the tab where commands of an agent run without a click ([cef96a8](https://github.com/Socle/sgkterm/commit/cef96a8eec4cd698fa02b767c4eba6b737786f3a))
+* number shared panes from 1 again once nothing is shared ([cef96a8](https://github.com/Socle/sgkterm/commit/cef96a8eec4cd698fa02b767c4eba6b737786f3a))
+* run df -i and grep -i without a click on a trusted pane ([cef96a8](https://github.com/Socle/sgkterm/commit/cef96a8eec4cd698fa02b767c4eba6b737786f3a))
+* say above the tabs that notifications are refused ([cef96a8](https://github.com/Socle/sgkterm/commit/cef96a8eec4cd698fa02b767c4eba6b737786f3a))
+* say once why a command of an agent can only be copied ([cef96a8](https://github.com/Socle/sgkterm/commit/cef96a8eec4cd698fa02b767c4eba6b737786f3a))
+* tell apart stopping a share and asking each time again ([cef96a8](https://github.com/Socle/sgkterm/commit/cef96a8eec4cd698fa02b767c4eba6b737786f3a))
+
 ## [0.12.0](https://github.com/Socle/sgkterm/compare/v0.11.0...v0.12.0) (2026-12-30)
 
 
