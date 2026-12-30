@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.12.0](https://github.com/Socle/sgkterm/compare/v0.11.0...v0.12.0) (2026-12-30)
+
+
+### Features
+
+* let AI agents work with the terminals you share ([#109](https://github.com/Socle/sgkterm/issues/109)) ([54c72e7](https://github.com/Socle/sgkterm/commit/54c72e7f6e26d2c3ecfeda46cceea69d96a2882d))
+* let an agent ask to stop what runs with Ctrl+C ([54c72e7](https://github.com/Socle/sgkterm/commit/54c72e7f6e26d2c3ecfeda46cceea69d96a2882d))
+* let an AI agent read shared panes and propose commands (MCP) ([54c72e7](https://github.com/Socle/sgkterm/commit/54c72e7f6e26d2c3ecfeda46cceea69d96a2882d))
+* notify when an agent waits for an answer ([54c72e7](https://github.com/Socle/sgkterm/commit/54c72e7f6e26d2c3ecfeda46cceea69d96a2882d))
+* open servers, tags or folders an agent asks for, in one tab ([54c72e7](https://github.com/Socle/sgkterm/commit/54c72e7f6e26d2c3ecfeda46cceea69d96a2882d))
+* propose a command for several panes, answered in one card ([54c72e7](https://github.com/Socle/sgkterm/commit/54c72e7f6e26d2c3ecfeda46cceea69d96a2882d))
+* run all but risky commands without a click on chosen panes ([54c72e7](https://github.com/Socle/sgkterm/commit/54c72e7f6e26d2c3ecfeda46cceea69d96a2882d))
+
 ## [0.11.0](https://github.com/Socle/sgkterm/compare/v0.10.0...v0.11.0) (2026-12-30)
 
 
