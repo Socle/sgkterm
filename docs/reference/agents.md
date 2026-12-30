@@ -122,8 +122,9 @@ The agent can ask for a server by name; it never sees your inventory. SGKterm
 asks you above the tabs.
 
 One request may name several servers, tags or folders. The names do not need to
-be exact: spaces, dashes and case do not count, and else the words are searched
-as in the inventory. The banner lists what answers; **Open all and share** opens
+be exact: spaces, dashes and case do not count. Else the servers whose name holds
+every word are meant, and when none does, the words are searched as in the
+inventory, groups and tags included. The banner lists what answers; **Open all and share** opens
 them in the panes of one new tab (16 at most) and shares those panes only. When
 there are six at most, one of them can be opened instead. A server that cannot
 be opened says why in its pane.
