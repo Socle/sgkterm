@@ -622,6 +622,27 @@ impl Terminal {
         self.term.selection = None;
     }
 
+    /// The last `count` lines written, history included, wrapped lines joined.
+    pub fn last_lines(&self, count: usize) -> String {
+        let lines = self.term.screen_lines() as i32;
+        let history = self.term.grid().history_size() as i32;
+        let written = (-history..lines).rev().find(|&line| {
+            let row = &self.term.grid()[Line(line)];
+            (0..self.term.columns()).any(|column| row[Column(column)].c != ' ')
+        });
+        let Some(last) = written else {
+            return String::new();
+        };
+        let first = (last - count.saturating_sub(1) as i32).max(-history);
+        self.term
+            .bounds_to_string(
+                Point::new(Line(first), Column(0)),
+                Point::new(Line(last), Column(self.term.columns() - 1)),
+            )
+            .trim_end()
+            .to_owned()
+    }
+
     /// The selected text, if any.
     pub fn selected_text(&self) -> Option<String> {
         self.term

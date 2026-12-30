@@ -58,7 +58,7 @@ use crate::{
         self, Copy, CopyCommand, CopyOutput, Find, FindNewer, FindOlder, NextCommand, Paste,
         PreviousCommand,
     },
-    appearance,
+    agents, appearance,
     chooser_view::ChooserView,
     dialog_view::{DialogEvent, DialogView},
     editing,
@@ -2368,7 +2368,25 @@ impl TerminalView {
                     cx.notify();
                 }
             }))
-            .children(entries);
+            .children(entries)
+            .children(agents::offered().then(|| {
+                let label = if agents::is_shared(&cx.entity(), cx) {
+                    "Stop sharing with the agent"
+                } else {
+                    "Share with an agent (prototype)"
+                };
+                div()
+                    .id("menu-agent")
+                    .px_3()
+                    .py_1()
+                    .child(label)
+                    .hover(|style| style.bg(hover))
+                    .on_click(cx.listener(|view, _, _, cx| {
+                        view.menu = None;
+                        agents::toggle(&cx.entity(), cx);
+                        cx.notify();
+                    }))
+            }));
 
         deferred(
             anchored()
@@ -2445,6 +2463,22 @@ impl Render for TerminalView {
             )
             // Near the prompt, which is at the bottom.
             .children(self.fill_line(window, cx))
+            .children(agents::is_shared(&cx.entity(), cx).then(|| {
+                let theme = appearance::interface(window.appearance(), cx);
+                let (background, text) = theme.banner();
+                div()
+                    .id("agent-mark")
+                    .px_2()
+                    .bg(appearance::colour(background))
+                    .text_color(appearance::colour(text))
+                    .text_size(px(11.0))
+                    .child("Shared with an agent: it can read this pane. Click to stop.")
+                    .occlude()
+                    .on_click(cx.listener(|_, _, _, cx| {
+                        agents::toggle(&cx.entity(), cx);
+                        cx.notify();
+                    }))
+            }))
             .children(self.unfollowed_line(window, cx))
             .children(self.link_label(window, cx))
             .children(self.find.clone())

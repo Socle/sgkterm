@@ -38,6 +38,7 @@ pub mod kerberos;
 pub mod kerberos_config;
 pub mod key_files;
 pub mod links;
+pub mod mcp;
 pub mod menu;
 pub mod openings;
 pub mod origin;

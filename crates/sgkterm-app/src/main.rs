@@ -5,6 +5,7 @@
 //! SGKterm desktop application.
 
 mod actions;
+mod agents;
 mod appearance;
 mod chooser_view;
 mod diagnosis_view;
