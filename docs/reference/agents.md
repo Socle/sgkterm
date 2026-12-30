@@ -74,6 +74,10 @@ it reads. This is why nothing runs without you: read the command before you clic
 
 A proposal shows under the pane, with the whole command and the reason given.
 
+When SGKterm is not in front, a system notification says that an agent waits for
+your answer; a click on it leads to the pane. The command is not written in it,
+as a locked screen may show notifications.
+
 | Button | Effect |
 |---|---|
 | Insert | Puts it at the prompt; you press Return |
