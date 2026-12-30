@@ -205,6 +205,8 @@ struct SignedIn {
 
 /// The content of the main window.
 pub struct MainWindow {
+    /// Whether to say that the system refuses notifications.
+    notifications_refused: bool,
     tabs: Tabs<Tab>,
     /// Turns the signs of the tabs where a command runs.
     spinner: spinner::Spinner,
@@ -265,6 +267,7 @@ impl MainWindow {
         cx.subscribe_in(&home, window, Self::inventory_chosen)
             .detach();
         let mut main = Self {
+            notifications_refused: false,
             spinner: spinner::Spinner::default(),
             tabs: Tabs::default(),
             focus: cx.focus_handle(),
@@ -1837,9 +1840,15 @@ impl MainWindow {
         let about_update = waits.is_some();
         let of_ticket = cx.global::<Tickets>().notice.clone();
         let about_ticket = !about_update && of_ticket.is_some();
-        let message = waits
+        let other = waits
             .or(of_ticket)
-            .or_else(|| cx.global::<Servers>().notice.clone())?;
+            .or_else(|| cx.global::<Servers>().notice.clone());
+        // Said when nothing else is, and dismissed like the rest.
+        let about_refusal = other.is_none() && self.notifications_refused;
+        let message = other.or_else(|| {
+            let language = cx.global::<Preferences>().language;
+            about_refusal.then(|| language.text(Text::NotificationsRefused).to_owned())
+        })?;
         let theme = appearance::interface(window.appearance(), cx);
         let hover = appearance::colour(theme.selection);
         Some(
@@ -1863,7 +1872,7 @@ impl MainWindow {
                         .on_click(cx.listener(move |main, _, window, cx| {
                             if about_ticket {
                                 main.show_ticket(window, cx);
-                            } else if !about_update {
+                            } else if !about_update && !about_refusal {
                                 main.show_servers(window, cx);
                             }
                         })),
@@ -1875,8 +1884,10 @@ impl MainWindow {
                         .rounded_sm()
                         .hover(|style| style.bg(hover))
                         .child("×")
-                        .on_click(cx.listener(move |_, _, _, cx| {
-                            if about_update {
+                        .on_click(cx.listener(move |main, _, _, cx| {
+                            if about_refusal {
+                                main.notifications_refused = false;
+                            } else if about_update {
                                 cx.global_mut::<Updates>().notice = None;
                             } else if about_ticket {
                                 cx.global_mut::<Tickets>().notice = None;

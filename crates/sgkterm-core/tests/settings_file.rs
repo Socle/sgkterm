@@ -31,6 +31,7 @@ fn what_was_chosen_is_read_back() {
         kerberos_ca_file: Some("/etc/test/ca.pem".into()),
         notify_after: Some(10),
         notify_after_ssh: Some(20),
+        follow_server_commands: Some(false),
         shell_marks: false,
         lock_after: Some(30),
         highlight: vec![pattern("error", Colour::Red), pattern("ok", Colour::Green)],
@@ -307,4 +308,18 @@ fn zooming_steps_the_size_within_limits_and_zero_returns_to_the_usual() {
     assert_eq!(zoomed(USUAL_FONT_SIZE, -1), USUAL_FONT_SIZE - 1);
     assert_eq!(zoomed(LARGEST_FONT_SIZE, 1), LARGEST_FONT_SIZE);
     assert_eq!(zoomed(SMALLEST_FONT_SIZE, -1), SMALLEST_FONT_SIZE);
+}
+
+#[test]
+fn servers_are_followed_as_asked_whatever_the_notices() {
+    let followed = Settings::parse("follow_server_commands = true").unwrap();
+    assert!(followed.signals_server_commands());
+    assert_eq!(followed.notify_after(true), None);
+    let refused = Settings::parse("notify_after_ssh = 10\nfollow_server_commands = false").unwrap();
+    assert!(!refused.signals_server_commands());
+    let written = refused.rewritten("").unwrap();
+    assert!(
+        written.contains("follow_server_commands = false"),
+        "{written}"
+    );
 }

@@ -145,7 +145,12 @@ impl MainWindow {
             .iter()
             .filter_map(|view| view.read(cx).agent_number)
             .collect();
-        let (panes, minutes) = agents::trusted(&numbers, cx)?;
+        let (_, minutes) = agents::trusted(&numbers, cx)?;
+        let trusted: Vec<u32> = numbers
+            .iter()
+            .copied()
+            .filter(|&number| agents::trusts(number, cx))
+            .collect();
         let theme = appearance::interface(window.appearance(), cx);
         let language = cx.global::<Preferences>().language;
         let band = div()
@@ -163,12 +168,12 @@ impl MainWindow {
                 div()
                     .flex_1()
                     .min_w_0()
-                    .child(SharedString::from(language.runs_unasked(panes, minutes))),
+                    .child(SharedString::from(language.runs_unasked(&trusted, minutes))),
             )
             .child(
                 ui::button(
                     "agent-untrust",
-                    language.text(Text::StopSharing),
+                    language.text(Text::AskEachTime),
                     Look::Plain,
                     false,
                     theme,

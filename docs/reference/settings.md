@@ -36,6 +36,7 @@ ticket_delegation = "never"  # or "trusted-servers"
 # kerberos_ca_file = "/path/ca.crt"  # authority of the realm, for one-time codes
 notify_after = 30        # seconds: tell when a longer local command ends; 0 never
 # notify_after_ssh = 30  # the same on servers; absent by default
+# follow_server_commands = true  # type the line that follows commands on servers
 # shell_marks = false    # your shells already signal their commands: change nothing
 lock_after = 15          # minutes without activity before the vault locks; 0 never
 # font = "Menlo"       # family of the font of the terminals; JetBrains Mono NL by default
@@ -57,8 +58,9 @@ Telling when a command ends, going from one command to another and copying the
 last output need a shell that marks its commands (`OSC 133`). SGKterm makes
 local bash and zsh terminals do so, changing no file and showing nothing of it:
 it types one hidden line in bash, and nothing in zsh. On servers it does this
-only when `notify_after_ssh` is set, by typing that line, which bash then takes
-out of its history.
+only when asked, by typing that line, which bash then takes out of its history:
+tick *Follow the commands of servers* (`follow_server_commands`). Never said,
+they are followed when `notify_after_ssh` is set.
 
 `lock_after` is the time without activity in SGKterm after which the vault
 locks by itself (15 minutes by default, one day at most). `0`, or an empty field

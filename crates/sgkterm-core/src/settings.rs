@@ -63,6 +63,9 @@ pub struct Settings {
     pub notify_after: Option<u64>,
     /// The same on servers. Absent, as usual, nothing is typed in their shells.
     pub notify_after_ssh: Option<u64>,
+    /// Whether the commands of servers are followed. Never said, they are when
+    /// their end is to be told of.
+    pub follow_server_commands: Option<bool>,
     /// Whether SGKterm makes the bash and zsh shells signal their commands:
     /// local ones, and those of servers when they are to be told of. Only the
     /// file can say no, for shells that already do.
@@ -94,6 +97,7 @@ impl Default for Settings {
             kerberos_ca_file: None,
             notify_after: Some(USUAL_NOTICE),
             notify_after_ssh: None,
+            follow_server_commands: None,
             shell_marks: true,
             lock_after: Some(USUAL_LOCK),
             highlight: Vec::new(),
@@ -171,7 +175,13 @@ impl Settings {
     /// Whether SGKterm types in the shells of servers what makes them signal
     /// their commands.
     pub fn signals_server_commands(&self) -> bool {
-        self.shell_marks && self.notify_after_ssh.is_some()
+        self.shell_marks && self.follows_servers()
+    }
+
+    /// Whether the user wants the commands of servers followed.
+    pub fn follows_servers(&self) -> bool {
+        self.follow_server_commands
+            .unwrap_or(self.notify_after_ssh.is_some())
     }
 
     /// Whether Alt with a character sends Meta. Only the Option key of macOS
@@ -275,6 +285,13 @@ impl Settings {
         if self.notify_after_ssh != before.notify_after_ssh {
             let seconds = self.notify_after_ssh.map(written);
             set(&mut file, "notify_after_ssh", seconds);
+        }
+        if self.follow_server_commands != before.follow_server_commands {
+            set(
+                &mut file,
+                "follow_server_commands",
+                self.follow_server_commands,
+            );
         }
         if self.lock_after != before.lock_after {
             // Never is written, as an absent key says the usual time.

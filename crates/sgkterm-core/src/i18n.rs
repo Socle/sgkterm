@@ -175,7 +175,7 @@ texts! {
     /// Why a command cannot run now.
     PromptNotReady => ("Waiting for an empty prompt.", "En attente d’une invite vide.", "Esperando un prompt vacío."),
     /// What makes a command of an agent runnable on a server not followed.
-    ProposalFollow => ("To run it from here, fill in “SSH: notify when a command ends after” in Settings, Terminal, then open the server again.", "Pour l’exécuter d’ici, remplissez « SSH : prévenir à la fin d’une commande » dans Réglages, Terminal, puis rouvrez le serveur.", "Para ejecutarla desde aquí, rellene «SSH: avisar al terminar un comando» en Ajustes, Terminal, y vuelva a abrir el servidor."),
+    ProposalFollow => ("To run it from here, tick “Follow the commands of servers” in Settings, Terminal, then open the server again.", "Pour l’exécuter d’ici, cochez « Suivre les commandes des serveurs » dans Réglages, Terminal, puis rouvrez le serveur.", "Para ejecutarla desde aquí, marque «Seguir los comandos de los servidores» en Ajustes, Terminal, y vuelva a abrir el servidor."),
     /// Why only copying is offered.
     ProposalUnfollowed => ("Commands are not followed here: copy it.", "Les commandes ne sont pas suivies ici : copiez-la.", "Aquí no se siguen las órdenes: cópiela."),
     /// Why a long command cannot be run at once.
@@ -208,8 +208,10 @@ texts! {
     FileNotWritten => ("The file was not written. A command with sudo is proposed.", "Le fichier n’a pas été écrit. Une commande avec sudo est proposée.", "El archivo no se ha escrito. Se propone una orden con sudo."),
     /// When the sharing is shown on a pane without command tracking.
     WithoutTracking => ("without command tracking", "sans suivi des commandes", "sin seguimiento de órdenes"),
+    /// Ends what commands of agents run without a click.
+    AskEachTime => ("Ask each time again", "Redemander à chaque fois", "Volver a preguntar siempre"),
     /// Button ending a share.
-    StopSharing => ("Stop", "Arrêter", "Detener"),
+    StopSharing => ("Stop sharing", "Ne plus partager", "Dejar de compartir"),
     /// Button opening a server asked for.
     OpenAndShare => ("Open and share", "Ouvrir et partager", "Abrir y compartir"),
     /// Menu holding the commands about the application.
@@ -1060,6 +1062,18 @@ texts! {
     CategoryAdvanced => ("Advanced", "Avancé", "Avanzado"),
     /// The size of the text of the terminals, a setting.
     TextSizeSetting => ("Text size of the terminals", "Taille du texte des terminaux", "Tamaño del texto de los terminales"),
+    /// The box asking to follow the commands of servers.
+    FollowServersToggle => (
+        "Follow the commands of servers",
+        "Suivre les commandes des serveurs",
+        "Seguir los comandos de los servidores"
+    ),
+    /// What ticking it does.
+    FollowServersHint => (
+        "A hidden line is typed in their bash and zsh, which lets you go from one command to another, copy them, be told when they end, and run those of agents. bash removes it from its history, zsh only if told to ignore lines starting with a space: check your rules allow it.",
+        "Une ligne cachée est tapée dans leurs bash et zsh, qui permet de passer d’une commande à l’autre, de les copier, d’être prévenu de leur fin et d’exécuter celles des agents. bash la retire de son historique, zsh seulement s’il ignore les lignes commençant par une espace : vérifiez que vos règles l’autorisent.",
+        "Se escribe una línea oculta en sus bash y zsh, que permite pasar de un comando a otro, copiarlos, ser avisado cuando terminan y ejecutar los de los agentes. bash la quita de su historial, zsh solo si ignora las líneas que empiezan por un espacio: compruebe que sus reglas lo permiten."
+    ),
     /// Whether SGKterm makes shells signal their commands.
     ShellMarksToggle => (
         "Have bash and zsh signal their commands",
@@ -1079,11 +1093,7 @@ texts! {
     /// The wait before a command of a server is told of.
     NotifySshField => ("SSH: notify when a command ends after (seconds)", "SSH : prévenir à la fin d’une commande de plus de (secondes)", "SSH: avisar al terminar un comando de más de (segundos)"),
     /// What that field needs, and what filling it in does.
-    NotifySshHint => (
-        "Empty: nothing typed on servers, and their commands are not followed. Else a hidden line is typed in their bash and zsh, which also lets you go from one command to another and copy them. bash removes it from its history, zsh only if told to ignore lines starting with a space: check your rules allow it.",
-        "Vide : rien n’est tapé sur les serveurs, et leurs commandes ne sont pas suivies. Sinon une ligne cachée est tapée dans leurs bash et zsh, qui permet aussi de passer d’une commande à l’autre et de les copier. bash la retire de son historique, zsh seulement s’il ignore les lignes commençant par une espace : vérifiez que vos règles l’autorisent.",
-        "Vacío: no se escribe nada en los servidores y no se siguen sus comandos. Si no, se escribe una línea oculta en sus bash y zsh, que permite además pasar de un comando a otro y copiarlos. bash la quita de su historial, zsh solo si ignora las líneas que empiezan por un espacio: compruebe que sus reglas lo permiten."
-    ),
+    NotifySshHint => ("Empty: never. The commands of the server must be followed, see the box below.", "Vide : jamais. Les commandes du serveur doivent être suivies, voir la case plus bas.", "Vacío: nunca. Los comandos del servidor deben seguirse, véase la casilla de abajo."),
     /// Said when the system does not let the application notify.
     NotificationsRefused => ("SGKterm is not allowed to notify. Allow it in System Settings, Notifications, SGKterm.", "SGKterm n’a pas le droit de notifier. Autorisez-le dans Réglages Système, Notifications, SGKterm.", "SGKterm no puede enviar notificaciones. Permítalo en Ajustes del Sistema, Notificaciones, SGKterm."),
     /// The time without activity after which the vault locks.
@@ -2850,11 +2860,18 @@ impl Language {
     }
 
     /// The band shown while commands of agents run without a click.
-    pub fn runs_unasked(self, panes: usize, minutes: u64) -> String {
+    pub fn runs_unasked(self, panes: &[u32], minutes: u64) -> String {
+        let numbers: Vec<String> = panes.iter().map(u32::to_string).collect();
+        let numbers = numbers.join(", ");
+        let (en, fr, es) = if panes.len() == 1 {
+            ("Pane", "Panneau", "Panel")
+        } else {
+            ("Panes", "Panneaux", "Paneles")
+        };
         self.choose(
-            format!("Only risky commands are asked in {panes} pane(s), the others run by themselves: {minutes} min left."),
-            format!("Seules les commandes sensibles sont demandées dans {panes} panneau(x), les autres partent seules : encore {minutes} min."),
-            format!("Solo se preguntan las órdenes sensibles en {panes} panel(es), las demás salen solas: quedan {minutes} min."),
+            format!("{en} {numbers}: commands without risk run by themselves, {minutes} min left."),
+            format!("{fr} {numbers} : les commandes sans risque s’exécutent seules, encore {minutes} min."),
+            format!("{es} {numbers}: las órdenes sin riesgo se ejecutan solas, quedan {minutes} min."),
         )
     }
 

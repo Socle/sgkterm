@@ -590,8 +590,9 @@ impl TerminalView {
                 let unfollowed = mute.is_some();
                 let why = mute.flatten();
                 let long = command.len() > LONG;
+                // A reason already said says it all.
                 let note = if unfollowed {
-                    Some(Text::ProposalUnfollowed)
+                    why.is_none().then_some(Text::ProposalUnfollowed)
                 } else if long {
                     Some(Text::ProposalLong)
                 } else if !possible(true) {

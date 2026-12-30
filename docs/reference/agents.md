@@ -91,8 +91,8 @@ as a locked screen may show notifications.
 
 - **Execute** needs an empty prompt. **Insert** needs a prompt.
 - Both need the commands of the pane to be followed. Else only **Copy** is
-  offered, and the request says why. On a server, fill in **Settings → Terminal →
-  SSH: notify when a command ends after**, then open the server again.
+  offered, and the request says why. On a server, tick **Settings → Terminal →
+  Follow the commands of servers**, then open the server again.
 - A command is one line, without control or invisible characters.
 - A command of more than 1,200 bytes is not executed at once: insert it and read
   it first.
@@ -146,9 +146,9 @@ stop sharing one of them, or the whole tab, right-click a pane.
 Clicking each command gets long. Beside the answers to a request, **Ask only for
 risky commands…** lets the others run by themselves, and Ctrl+C with them, on the
 panes that request names and no other, for 30 minutes, after you confirmed. The
-question gives their numbers. A red band with **Stop** shows above the tab of
-those panes, and on that tab only: commands keep running in it while you look at
-another. Closing a pane or its tab ends what it was allowed.
+question gives their numbers. A red band with **Ask each time again** shows above
+the tab of those panes, and that tab is marked **auto**: commands keep running
+in it while you look at another. Closing a pane or its tab ends what it was allowed.
 
 A new command stops what runs in its pane first, **also what you started
 yourself**. A later step of a plan waits for the former one instead.
