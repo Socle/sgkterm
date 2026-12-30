@@ -250,3 +250,38 @@ fn a_server_said_loosely_is_found_in_the_inventory() {
     assert_eq!(catalog.meant("front 02"), ["web-front-02"]);
     assert!(catalog.meant("mail 07").is_empty());
 }
+
+#[test]
+fn a_group_said_loosely_stands_for_all_its_servers() {
+    let mut organisation = Organisation::default();
+    let folder = organisation.add_folder(FolderId::ROOT, "CRM back").unwrap();
+    let other = organisation.add_folder(FolderId::ROOT, "web").unwrap();
+    for (name, folder, tag) in [
+        ("front-b", other, "crm-front"),
+        ("front-a", other, "crm-front"),
+        ("crm-front-spare", other, "spare"),
+        ("back-a", folder, "spare"),
+    ] {
+        organisation
+            .add_server(NewServer {
+                name: name.to_owned(),
+                address: "192.0.2.1".to_owned(),
+                folder,
+                tags: vec![tag.to_owned()],
+                ..NewServer::default()
+            })
+            .unwrap();
+    }
+    let catalog = Catalog::new(&Inventory::default(), &organisation);
+    // A tag or a folder comes before what the search would find.
+    assert_eq!(catalog.meant("CRM front"), ["front-a", "front-b"]);
+    assert_eq!(catalog.meant("crm back"), ["back-a"]);
+    // A server written exactly is still that one.
+    assert_eq!(catalog.meant("front-a"), ["front-a"]);
+    // Several names at once, each server once; an unknown one stays as said.
+    let said = ["back-a", "CRM front", "front-b", "mail.example.test"].map(str::to_owned);
+    assert_eq!(
+        catalog.meant_all(&said),
+        ["back-a", "front-a", "front-b", "mail.example.test"]
+    );
+}

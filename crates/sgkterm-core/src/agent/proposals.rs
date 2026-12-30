@@ -50,8 +50,8 @@ pub enum What {
     },
     /// To open a server, which the user picks.
     Open {
-        /// What the agent calls it.
-        server: String,
+        /// The servers, tags or folders, as the agent names them.
+        servers: Vec<String>,
     },
 }
 

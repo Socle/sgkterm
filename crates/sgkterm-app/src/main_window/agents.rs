@@ -158,47 +158,45 @@ impl MainWindow {
             );
         }
         let proposal = agents::pending_open(cx)?;
-        let What::Open { server } = &proposal.what else {
+        let What::Open { servers: said } = &proposal.what else {
             return None;
         };
         let id = proposal.id;
-        // The agent says a name as the user does: the inventory is asked which
-        // server that is, and a click opens what is named here.
-        let mut found = servers::catalog(cx).meant(server);
-        if found.is_empty() {
-            found.push(server.clone());
-        }
+        // The agent says names as the user does: the inventory is asked which
+        // servers those are, and a click opens what is named here.
+        let found = servers::catalog(cx).meant_all(said);
+        let said = said.join(", ");
         let asked = |name: &str| format!("{} {}", language.asks_to_open(name), proposal.reason);
+        let open = |label: String, rank: usize, names: Vec<String>, cx: &mut Context<Self>| {
+            ui::button(("open-asked", rank), label, Look::Plain, false, theme)
+                .text_color(appearance::colour(theme.foreground))
+                .on_click(cx.listener(move |main, _, window, cx| {
+                    main.open_asked(id, &names, window, cx);
+                }))
+        };
         let mut row = match found.as_slice() {
             [only] => {
-                let only = only.clone();
-                line(asked(&only)).child(button("open-asked", Text::OpenAndShare).on_click(
-                    cx.listener(move |main, _, window, cx| main.open_asked(id, &only, window, cx)),
-                ))
+                let label = language.text(Text::OpenAndShare).to_owned();
+                line(asked(only)).child(open(label, 0, found.clone(), cx))
             }
             several => {
-                let said = format!(
+                let total = several.len();
+                let mut row = line(format!(
                     "{} {}",
-                    asked(server),
-                    language.servers_close(several.len())
-                );
-                let mut row = line(said);
-                // More than these is a name to make precise.
-                for (rank, name) in several.iter().take(CHOICES).enumerate() {
-                    let name = name.clone();
-                    row = row.child(
-                        ui::button(
-                            ("open-asked", rank),
-                            name.clone(),
-                            Look::Plain,
-                            false,
-                            theme,
-                        )
-                        .text_color(appearance::colour(theme.foreground))
-                        .on_click(cx.listener(
-                            move |main, _, window, cx| main.open_asked(id, &name, window, cx),
-                        )),
-                    );
+                    asked(&said),
+                    language.servers_match(several)
+                ))
+                .child(open(
+                    language.open_and_share_all(total),
+                    0,
+                    found.clone(),
+                    cx,
+                ));
+                // One of them only, when they are few enough to be told apart.
+                if total <= CHOICES {
+                    for (rank, name) in several.iter().enumerate() {
+                        row = row.child(open(name.clone(), rank + 1, vec![name.clone()], cx));
+                    }
                 }
                 row
             }
@@ -211,9 +209,30 @@ impl MainWindow {
         Some(row.into_any_element())
     }
 
-    fn open_asked(&mut self, id: u64, server: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let typed = Destination::new(server, "", "");
-        let opened = self.open_destination(typed, Place::NewTab, window, cx);
+    /// Opens what an agent asked, several in one tab, and shares what was
+    /// opened and nothing that was there before.
+    fn open_asked(
+        &mut self,
+        id: u64,
+        servers: &[String],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let views = |main: &Self| -> Vec<(u64, Entity<TerminalView>)> {
+            main.tabs
+                .iter()
+                .flat_map(|tab| tab.views().into_iter().map(|view| (tab.id, view)))
+                .collect()
+        };
+        let before: Vec<Entity<TerminalView>> =
+            views(self).into_iter().map(|(_, view)| view).collect();
+        let opened = match servers {
+            [only] => {
+                let typed = Destination::new(only, "", "");
+                self.open_destination(typed, Place::NewTab, window, cx)
+            }
+            several => self.open_servers(several.to_vec(), Place::NewTab, window, cx),
+        };
         let state = match opened {
             Ok(()) => State::Accepted,
             Err(problem) => {
@@ -223,11 +242,10 @@ impl MainWindow {
                 State::Failed
             }
         };
-        if state == State::Accepted
-            && let Some((tab, _)) = self.shareable()
-            && let Some(view) = self.active_view()
-        {
-            self.share(tab, &[view], cx);
+        for (tab, view) in views(self) {
+            if !before.contains(&view) {
+                self.share(tab, &[view], cx);
+            }
         }
         cx.defer(move |cx| agents::settle(id, state, cx));
     }

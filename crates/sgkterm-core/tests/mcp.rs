@@ -307,3 +307,15 @@ fn a_server_that_could_not_be_opened_is_not_said_refused() {
     assert!(status.contains("could not open"), "{status}");
     assert!(status.contains("exact name"), "{status}");
 }
+
+#[test]
+fn several_servers_are_asked_in_one_request() {
+    let mut host = host();
+    let asked = json!({"servers": ["web front", "db"], "reason": "look"});
+    assert!(!call(&mut host, "request_connection", asked).0);
+    host.proposals.settle(1, State::Accepted);
+    let (_, status) = call(&mut host, "proposal_status", json!({"id": 1}));
+    assert!(status.contains("list_terminals"), "{status}");
+    let none = json!({"servers": [], "reason": "look"});
+    assert!(call(&mut host, "request_connection", none).0);
+}

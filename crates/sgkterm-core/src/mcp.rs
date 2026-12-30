@@ -25,6 +25,8 @@ pub const MAX_BYTES: usize = 64 * 1024;
 pub const MAX_LINES: usize = 500;
 /// Most commands of a plan, and most panes of a group.
 pub const MAX_PLAN: usize = 20;
+/// Servers, tags and folders named in one request to open.
+const MAX_NAMES: usize = 16;
 const DEFAULT_LINES: usize = 200;
 const DEFAULT_COMMANDS: usize = 5;
 /// Longest wait of a call.
@@ -669,13 +671,21 @@ fn propose(
             }
         }
         _ => {
-            let server = arguments["server"].as_str().unwrap_or_default().trim();
-            if server.is_empty() || server.len() > 253 || server.chars().any(check::hides) {
-                return Err("The name of a server is needed.".into());
+            let asked = match arguments["servers"].as_array() {
+                Some(names) => names.iter().map(Value::as_str).collect(),
+                None => vec![arguments["server"].as_str()],
+            };
+            let servers: Vec<String> = asked
+                .into_iter()
+                .map(|server| server.unwrap_or_default().trim().to_owned())
+                .collect();
+            let wrong = |server: &String| {
+                server.is_empty() || server.len() > 253 || server.chars().any(check::hides)
+            };
+            if servers.is_empty() || servers.len() > MAX_NAMES || servers.iter().any(wrong) {
+                return Err(format!("1 to {MAX_NAMES} names of servers are needed."));
             }
-            What::Open {
-                server: server.to_owned(),
-            }
+            What::Open { servers }
         }
     };
     let panes = what.panes().to_vec();
@@ -726,6 +736,9 @@ fn status(host: &mut dyn Host, id: u64) -> Result<String, String> {
             found.done,
             commands.len()
         ));
+    }
+    if matches!(found.what, What::Open { .. }) && found.state == State::Accepted {
+        text.push_str(" Ask list_terminals for the panes.");
     }
     if matches!(found.what, What::Read { .. })
         && found.state == State::Accepted
@@ -805,8 +818,12 @@ fn tools() -> Value {
             json!({"terminal": terminal, "path": text, "content": text, "reason": reason}),
             &["terminal", "path", "content", "reason"]),
         tool("request_connection",
-            &format!("Asks the user to open a server and share it. {gesture}"),
-            json!({"server": text, "reason": reason}), &["server", "reason"]),
+            &format!("Asks the user to open servers, each in a pane of one tab, and to share \
+                      them. A name may be a server, a tag or a folder of the inventory: give \
+                      it as the user says it. Name everything in one request, never one \
+                      server at a time. {gesture}"),
+            json!({"servers": {"type": "array", "items": text}, "reason": reason}),
+            &["servers", "reason"]),
         tool("proposal_status",
             "Answer of the user to a request; with `seconds`, waits for it.",
             json!({"id": {"type": "integer"}, "seconds": seconds}), &["id"]),

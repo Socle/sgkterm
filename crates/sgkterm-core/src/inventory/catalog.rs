@@ -504,7 +504,8 @@ impl Catalog {
     /// The servers a name said rather than written may stand for, as they are
     /// designated. A name written exactly stands for itself; else the one that
     /// differs by case, spaces or separators only, the part before the domain
-    /// being enough; else what the search of the inventory finds.
+    /// being enough; else those of a tag or folder of that name; else what the
+    /// search of the inventory finds.
     pub fn meant(&self, text: &str) -> Vec<String> {
         let exact = self.named(text);
         if !exact.is_empty() {
@@ -526,6 +527,21 @@ impl Catalog {
         };
         let mut found: Vec<&Entry> = self.entries.iter().filter(close).collect();
         if found.is_empty() {
+            // The servers of a tag or of a folder of this name.
+            let tag = self
+                .entries
+                .iter()
+                .flat_map(tagged)
+                .find(|tag| plain(tag) == said)
+                .map(|tag| Group::Tag(tag.clone()));
+            let group = tag.or_else(|| {
+                self.folders()
+                    .find(|folder| plain(&folder.name) == said)
+                    .map(|folder| Group::Folder(folder.id))
+            });
+            if let Some(group) = group {
+                return self.members(&group);
+            }
             let query = Query::new(text, self);
             found = self
                 .entries
@@ -539,6 +555,21 @@ impl Catalog {
             .collect();
         found.sort();
         found
+    }
+
+    /// What several names said stand for together, each server once; a name
+    /// nothing answers to stays as said.
+    pub fn meant_all(&self, names: &[String]) -> Vec<String> {
+        let mut all: Vec<String> = Vec::new();
+        for name in names {
+            let mut found = self.meant(name);
+            if found.is_empty() {
+                found.push(name.clone());
+            }
+            found.retain(|server| !all.contains(server));
+            all.append(&mut found);
+        }
+        all
     }
 
     /// The shortest way to write a server so that it alone is designated.

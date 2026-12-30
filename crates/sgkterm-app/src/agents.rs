@@ -392,7 +392,7 @@ pub fn report(cx: &App) -> String {
             What::Group { panes, command } => format!("panes {panes:?}: {command}"),
             What::Read { pane, path } => format!("pane {pane}: read {path}"),
             What::File { pane, path, .. } => format!("pane {pane}: change {path}"),
-            What::Open { server } => format!("open {server}"),
+            What::Open { servers } => format!("open {}", servers.join(", ")),
         };
         text.push_str(&format!(
             "- {} — {:?}: {asked} ({})\n",

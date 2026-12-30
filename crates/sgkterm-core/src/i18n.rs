@@ -2791,12 +2791,26 @@ impl Language {
         )
     }
 
-    /// Said after what an agent asks to open, when several servers are close.
-    pub fn servers_close(self, total: usize) -> String {
+    /// Said after what an agent asks to open, when several servers answer.
+    pub fn servers_match(self, names: &[String]) -> String {
+        let total = names.len();
+        let mut listed = names[..total.min(8)].join(", ");
+        if total > 8 {
+            listed.push_str(", …");
+        }
         self.choose(
-            format!("{total} servers are close, choose one:"),
-            format!("{total} serveurs sont proches, choisissez :"),
-            format!("{total} servidores se parecen, elija uno:"),
+            format!("{total} servers match: {listed}"),
+            format!("{total} serveurs correspondent : {listed}"),
+            format!("{total} servidores coinciden: {listed}"),
+        )
+    }
+
+    /// The button opening all of them.
+    pub fn open_and_share_all(self, total: usize) -> String {
+        self.choose(
+            format!("Open all {total} and share"),
+            format!("Ouvrir les {total} et partager"),
+            format!("Abrir los {total} y compartir"),
         )
     }
 
