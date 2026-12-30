@@ -17,10 +17,14 @@ use super::{MainWindow, panes::Place};
 use crate::{
     agents, appearance,
     preferences::Preferences,
+    servers,
     settings_view::Start,
     terminal_view::TerminalView,
     ui::{self, Look},
 };
+
+/// The servers offered at most for a name several are close to.
+const CHOICES: usize = 6;
 
 impl MainWindow {
     /// The panes of the tab of the focused one, with the number of the tab.
@@ -157,24 +161,54 @@ impl MainWindow {
         let What::Open { server } = &proposal.what else {
             return None;
         };
-        let (id, server) = (proposal.id, server.clone());
-        let said = format!("{} {}", language.asks_to_open(&server), proposal.reason);
-        Some(
-            line(said)
-                .child(button("open-asked", Text::OpenAndShare).on_click(
-                    cx.listener(move |main, _, window, cx| {
-                        main.open_asked(id, &server, window, cx)
-                    }),
+        let id = proposal.id;
+        // The agent says a name as the user does: the inventory is asked which
+        // server that is, and a click opens what is named here.
+        let mut found = servers::catalog(cx).meant(server);
+        if found.is_empty() {
+            found.push(server.clone());
+        }
+        let asked = |name: &str| format!("{} {}", language.asks_to_open(name), proposal.reason);
+        let mut row = match found.as_slice() {
+            [only] => {
+                let only = only.clone();
+                line(asked(&only)).child(button("open-asked", Text::OpenAndShare).on_click(
+                    cx.listener(move |main, _, window, cx| main.open_asked(id, &only, window, cx)),
                 ))
-                .child(
-                    button("refuse-open", Text::RefuseRequest).on_click(cx.listener(
-                        move |_, _, _, cx| {
-                            cx.defer(move |cx| agents::settle(id, State::Refused, cx));
-                        },
-                    )),
-                )
-                .into_any_element(),
-        )
+            }
+            several => {
+                let said = format!(
+                    "{} {}",
+                    asked(server),
+                    language.servers_close(several.len())
+                );
+                let mut row = line(said);
+                // More than these is a name to make precise.
+                for (rank, name) in several.iter().take(CHOICES).enumerate() {
+                    let name = name.clone();
+                    row = row.child(
+                        ui::button(
+                            ("open-asked", rank),
+                            name.clone(),
+                            Look::Plain,
+                            false,
+                            theme,
+                        )
+                        .text_color(appearance::colour(theme.foreground))
+                        .on_click(cx.listener(
+                            move |main, _, window, cx| main.open_asked(id, &name, window, cx),
+                        )),
+                    );
+                }
+                row
+            }
+        };
+        row = row.child(
+            button("refuse-open", Text::RefuseRequest).on_click(cx.listener(move |_, _, _, cx| {
+                cx.defer(move |cx| agents::settle(id, State::Refused, cx));
+            })),
+        );
+        Some(row.into_any_element())
     }
 
     fn open_asked(&mut self, id: u64, server: &str, window: &mut Window, cx: &mut Context<Self>) {
@@ -182,7 +216,12 @@ impl MainWindow {
         let opened = self.open_destination(typed, Place::NewTab, window, cx);
         let state = match opened {
             Ok(()) => State::Accepted,
-            Err(_) => State::Refused,
+            Err(problem) => {
+                if let Some(view) = self.active_view() {
+                    view.update(cx, |view, cx| view.note(&problem, cx));
+                }
+                State::Failed
+            }
         };
         if state == State::Accepted
             && let Some((tab, _)) = self.shareable()

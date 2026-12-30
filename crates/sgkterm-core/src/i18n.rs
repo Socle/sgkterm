@@ -2791,6 +2791,15 @@ impl Language {
         )
     }
 
+    /// Said after what an agent asks to open, when several servers are close.
+    pub fn servers_close(self, total: usize) -> String {
+        self.choose(
+            format!("{total} servers are close, choose one:"),
+            format!("{total} serveurs sont proches, choisissez :"),
+            format!("{total} servidores se parecen, elija uno:"),
+        )
+    }
+
     /// An agent asks for a server to be opened.
     pub fn asks_to_open(self, server: &str) -> String {
         self.choose(

@@ -7,6 +7,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
+use super::Query;
 use super::{
     AlertColour, Applied, FilingRule, Folder, FolderId, Identity, IdentityError, IdentityScope,
     Inventory, Jump, Known, MethodGroup, Organisation, ServerId, ServerSettings, SmartView,
@@ -498,6 +499,46 @@ impl Catalog {
                 .map(|(name, held)| (Group::Tag(name.clone()), name, held)),
         );
         folders
+    }
+
+    /// The servers a name said rather than written may stand for, as they are
+    /// designated. A name written exactly stands for itself; else the one that
+    /// differs by case, spaces or separators only, the part before the domain
+    /// being enough; else what the search of the inventory finds.
+    pub fn meant(&self, text: &str) -> Vec<String> {
+        let exact = self.named(text);
+        if !exact.is_empty() {
+            return exact.iter().map(|entry| self.designation(entry)).collect();
+        }
+        let plain = |name: &str| -> String {
+            name.chars()
+                .filter(|letter| !letter.is_whitespace() && !"-_.".contains(*letter))
+                .flat_map(char::to_lowercase)
+                .collect()
+        };
+        let said = plain(text);
+        if said.is_empty() {
+            return Vec::new();
+        }
+        let close = |entry: &&Entry| {
+            let short = entry.name.split('.').next().unwrap_or_default();
+            plain(&entry.name) == said || plain(short) == said
+        };
+        let mut found: Vec<&Entry> = self.entries.iter().filter(close).collect();
+        if found.is_empty() {
+            let query = Query::new(text, self);
+            found = self
+                .entries
+                .iter()
+                .filter(|entry| query.matches(entry))
+                .collect();
+        }
+        let mut found: Vec<String> = found
+            .into_iter()
+            .map(|entry| self.designation(entry))
+            .collect();
+        found.sort();
+        found
     }
 
     /// The shortest way to write a server so that it alone is designated.

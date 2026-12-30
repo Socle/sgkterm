@@ -116,6 +116,11 @@ values.
 The agent can ask for a server by name; it never sees your inventory. SGKterm
 asks you above the tabs.
 
+The name does not need to be exact: spaces, dashes and case do not count, and
+else the words are searched as in the inventory. When several servers are close,
+you choose the one to open; the first six are offered. When it cannot be opened,
+the pane says why and the agent is told to ask you for the exact name.
+
 ## What is kept
 
 The requests are kept in memory, at most 200, and forgotten when SGKterm quits.

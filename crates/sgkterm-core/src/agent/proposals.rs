@@ -81,6 +81,8 @@ pub enum State {
     Accepted,
     /// The user would not.
     Refused,
+    /// The user would, and it could not be done.
+    Failed,
     /// Nobody answered in time.
     Expired,
 }

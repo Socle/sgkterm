@@ -14,6 +14,7 @@ use sgkterm_core::agent::{
     mask::mask,
     proposals::{Busy, Proposals, State, What},
 };
+use sgkterm_core::inventory::{Catalog, FolderId, Inventory, NewServer, Organisation};
 
 #[test]
 fn a_command_is_one_line_of_what_shows() {
@@ -214,4 +215,38 @@ fn some_folders_and_tags_are_never_shared() {
     // A file that cannot be read shares nothing.
     std::fs::write(folder.path().join("agents.toml"), "garbage [").expect("written");
     assert!(!Settings::load(folder.path()).enabled);
+}
+
+#[test]
+fn a_server_said_loosely_is_found_in_the_inventory() {
+    let mut organisation = Organisation::default();
+    let folder = organisation.add_folder(FolderId::ROOT, "web").unwrap();
+    for name in [
+        "web-front-01",
+        "web-front-02",
+        "db01.example.test",
+        "a-b",
+        "ab",
+    ] {
+        organisation
+            .add_server(NewServer {
+                name: name.to_owned(),
+                address: "192.0.2.1".to_owned(),
+                folder,
+                ..NewServer::default()
+            })
+            .unwrap();
+    }
+    let catalog = Catalog::new(&Inventory::default(), &organisation);
+    assert_eq!(catalog.meant("web front 01"), ["web-front-01"]);
+    assert_eq!(catalog.meant("WebFront02"), ["web-front-02"]);
+    // The name before the domain is enough.
+    assert_eq!(catalog.meant("db 01"), ["db01.example.test"]);
+    // What is written exactly is that one, however close another is.
+    assert_eq!(catalog.meant("ab"), ["ab"]);
+    assert_eq!(catalog.meant("a b"), ["a-b", "ab"]);
+    // Else what the search of the inventory finds, for the user to choose.
+    assert_eq!(catalog.meant("web front"), ["web-front-01", "web-front-02"]);
+    assert_eq!(catalog.meant("front 02"), ["web-front-02"]);
+    assert!(catalog.meant("mail 07").is_empty());
 }

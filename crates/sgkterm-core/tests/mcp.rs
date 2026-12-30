@@ -296,3 +296,14 @@ fn without_the_application_a_client_is_told_why() {
     let note = json!({"jsonrpc": "2.0", "method": "notifications/initialized"}).to_string();
     assert_eq!(sgkterm_core::mcp::offline(&note, &mut session, now), None);
 }
+
+#[test]
+fn a_server_that_could_not_be_opened_is_not_said_refused() {
+    let mut host = host();
+    let asked = json!({"server": "web front", "reason": "look"});
+    assert!(!call(&mut host, "request_connection", asked).0);
+    host.proposals.settle(1, State::Failed);
+    let (_, status) = call(&mut host, "proposal_status", json!({"id": 1}));
+    assert!(status.contains("could not open"), "{status}");
+    assert!(status.contains("exact name"), "{status}");
+}

@@ -711,6 +711,10 @@ fn status(host: &mut dyn Host, id: u64) -> Result<String, String> {
         State::Executed => "run",
         State::Accepted => "accepted",
         State::Refused => "refused",
+        State::Failed => {
+            "accepted by the user, but SGKterm could not open it: SGKterm says why. \
+             Ask the user for the exact name of the server"
+        }
         State::Expired => "expired",
     };
     let mut text = format!("Request {id}: {state}.");
