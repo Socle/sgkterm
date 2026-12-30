@@ -28,6 +28,7 @@ use std::{
 
 use alacritty_terminal::{
     event::{Event, EventListener, WindowSize},
+    grid::Grid,
     grid::{Dimensions, Scroll},
     index::{Column, Line, Point, Side},
     selection::{Selection, SelectionRange, SelectionType},
@@ -637,9 +638,29 @@ impl Terminal {
         let Some(last) = written else {
             return String::new();
         };
-        let back = i32::try_from(count.saturating_sub(1)).unwrap_or(i32::MAX);
-        let first = last.saturating_sub(back).max(-history);
-        self.visible(Line(first), 0, Line(last))
+        let first = self.back(Line(last), count, Line(-history));
+        self.visible(first, 0, Line(last))
+    }
+
+    /// The first row of the `count` lines ending at `last`, no higher than
+    /// `top`: lines as written, however many rows a narrow pane wraps them on.
+    fn back(&self, last: Line, count: usize, top: Line) -> Line {
+        let edge = Column(self.term.columns() - 1);
+        let grid: &Grid<Cell> = self.term.grid();
+        let mut left = count.max(1);
+        let mut line = last;
+        while line > top {
+            let above: Line = line - 1;
+            let goes_on = grid[above][edge].flags.contains(Flags::WRAPLINE);
+            if !goes_on {
+                left -= 1;
+                if left == 0 {
+                    break;
+                }
+            }
+            line -= 1;
+        }
+        line
     }
 
     /// The lines holding `words`, whatever their case, among the last

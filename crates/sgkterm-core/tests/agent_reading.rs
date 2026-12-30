@@ -143,3 +143,20 @@ fn a_long_output_is_given_by_its_end() {
     );
     assert!(record.output.ends_with("line 799"));
 }
+
+#[test]
+fn lines_are_counted_as_written_not_as_a_narrow_pane_wraps_them() {
+    let mut terminal = terminal(10, 2000);
+    // Each line takes three rows of the forty columns.
+    let output: String = (0..60)
+        .map(|number| format!("{number:02} {}\r\n", "x".repeat(100)))
+        .collect();
+    run(&mut terminal, "cat log", &output, None);
+    let first = |text: &str| text.lines().next().map(|line| line[..2].to_owned());
+    let last = terminal.last_lines(20);
+    assert_eq!(last.lines().count(), 20);
+    assert_eq!(first(&last).as_deref(), Some("40"));
+    let followed = terminal.follow(None, 20);
+    assert_eq!(followed.text.lines().count(), 20);
+    assert_eq!(first(&followed.text).as_deref(), Some("40"));
+}

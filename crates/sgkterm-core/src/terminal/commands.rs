@@ -40,7 +40,7 @@ const STATUS: char = '\u{10fd00}';
 const READ: char = '\u{10fc00}';
 /// Most lines of the output of a command in its record: what ends it matters,
 /// and reading it all would hold up the interface.
-const OUTPUT: i32 = 500;
+const OUTPUT: usize = 500;
 /// Marks of one kind: a status, or a reading.
 const KINDS: u32 = 256;
 /// How far up a command is looked for its prompt.
@@ -181,7 +181,7 @@ impl Terminal {
         let output = self
             .output_of(first)
             .map(|(from, to)| {
-                let kept = from.max(to - (OUTPUT - 1));
+                let kept = self.back(to, OUTPUT, from);
                 let text = self.visible(kept, 0, to);
                 if kept > from {
                     format!("[…]\n{text}")
@@ -246,7 +246,7 @@ impl Terminal {
         if from > bottom {
             return (lost, String::new(), None);
         }
-        let first = from.max(bottom - i32::try_from(count).unwrap_or(i32::MAX).saturating_sub(1));
+        let first = self.back(bottom, count, from);
         (lost, self.visible(first, 0, bottom), Some(bottom))
     }
 
