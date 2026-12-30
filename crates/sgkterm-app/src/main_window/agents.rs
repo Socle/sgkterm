@@ -182,9 +182,10 @@ impl MainWindow {
             several => {
                 let total = several.len();
                 let mut row = line(format!(
-                    "{} {}",
-                    asked(&said),
-                    language.servers_match(several)
+                    "{} {}. {}",
+                    language.asks_to_open(&said),
+                    language.servers_match(several),
+                    proposal.reason
                 ))
                 .child(open(
                     language.open_and_share_all(total),
