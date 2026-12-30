@@ -21,6 +21,7 @@ use sgkterm_core::{
     },
     i18n::{Language, Text},
     mcp::MAX_BYTES,
+    origin::Origin,
     sftp::{Expect, Way},
     sync::Typed,
     terminal::Readiness,
@@ -386,7 +387,7 @@ impl TerminalView {
             .text_size(px(11.0))
             .occlude()
             .child(div().flex_1().min_w_0().child(SharedString::from(said)))
-            .when(unfollowed, |mark| {
+            .when(unfollowed && self.origin != Origin::Local, |mark| {
                 mark.child(outlined("agent-tracking", Text::SettingsMenu).on_click(
                     cx.listener(|_, _, _, cx| cx.emit(TerminalViewEvent::CommandSettings)),
                 ))
@@ -422,7 +423,9 @@ impl TerminalView {
             .max_h(px(360.0))
             .overflow_y_scroll()
             .p_2()
-            .bg(appearance::colour(theme.chrome))
+            .border_t_1()
+            .border_color(appearance::colour(theme.border()))
+            .bg(appearance::colour(theme.background))
             .text_color(appearance::colour(theme.foreground))
             .text_size(px(12.0))
             .occlude();
