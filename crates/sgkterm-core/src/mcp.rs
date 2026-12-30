@@ -820,7 +820,8 @@ fn tools() -> Value {
         tool("request_connection",
             &format!("Asks the user to open servers, each in a pane of one tab, and to share \
                       them. A name may be a server, a tag or a folder of the inventory: give \
-                      it as the user says it. Name everything in one request, never one \
+                      it as the user says it, several words kept in one name (a folder or a tag \
+                      called \"crm front\" is one name, not two). Name everything in one request, never one \
                       server at a time. {gesture}"),
             json!({"servers": {"type": "array", "items": text}, "reason": reason}),
             &["servers", "reason"]),

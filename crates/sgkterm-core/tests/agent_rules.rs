@@ -285,3 +285,39 @@ fn a_group_said_loosely_stands_for_all_its_servers() {
         ["back-a", "front-a", "front-b", "mail.example.test"]
     );
 }
+
+#[test]
+fn a_name_of_several_words_cut_in_pieces_is_put_back_together() {
+    let mut organisation = Organisation::default();
+    let crm = organisation.add_folder(FolderId::ROOT, "CRM").unwrap();
+    let front = organisation.add_folder(crm, "front").unwrap();
+    let apps = organisation.add_folder(FolderId::ROOT, "apps").unwrap();
+    for (name, folder) in [
+        ("web-1", front),
+        ("web-2", front),
+        ("shop-pay-cart-1", apps),
+        ("shop-pay-1", apps),
+        ("shop-cart-1", apps),
+    ] {
+        organisation
+            .add_server(NewServer {
+                name: name.to_owned(),
+                address: "192.0.2.1".to_owned(),
+                folder,
+                ..NewServer::default()
+            })
+            .unwrap();
+    }
+    let catalog = Catalog::new(&Inventory::default(), &organisation);
+    let cut = |names: &[&str]| {
+        let names: Vec<String> = names.iter().map(|&name| name.to_owned()).collect();
+        catalog.meant_all(&names)
+    };
+    // A folder inside another, said in one breath.
+    assert_eq!(catalog.meant("CRM front"), ["web-1", "web-2"]);
+    assert_eq!(cut(&["crm", "front"]), ["web-1", "web-2"]);
+    // Words the names hold together.
+    assert_eq!(cut(&["pay", "cart"]), ["shop-pay-cart-1"]);
+    // Names that are each a server stay apart.
+    assert_eq!(cut(&["web-1", "shop-pay-1"]), ["web-1", "shop-pay-1"]);
+}
