@@ -1,0 +1,217 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! What an agent may propose, what is masked from it, and what is kept of its
+//! requests.
+
+use std::time::{Duration, Instant};
+
+use sgkterm_core::agent::{
+    Settings,
+    check::{BadCommand, Risk, check, risk},
+    diff::{Change, changes},
+    mask::mask,
+    proposals::{Busy, Proposals, State, What},
+};
+
+#[test]
+fn a_command_is_one_line_of_what_shows() {
+    assert_eq!(check("systemctl status nginx"), Ok(()));
+    assert_eq!(check("echo 'héllo ✓'"), Ok(()));
+    assert_eq!(check("  "), Err(BadCommand::Empty));
+    for hidden in [
+        "ls\nrm -rf /",
+        "ls\r",
+        "ls\t-l",
+        "ls \u{1b}[2J",
+        "ls \u{202e}fdp.exe",
+        "ls\u{200b}",
+        "ls\u{a0}-l",
+        "ls \u{10ff00}",
+    ] {
+        assert_eq!(check(hidden), Err(BadCommand::Hidden), "{hidden:?}");
+    }
+    assert_eq!(check(&"a".repeat(4097)), Err(BadCommand::TooLong));
+}
+
+#[test]
+fn what_destroys_is_recognised() {
+    for (command, found) in [
+        ("rm -rf /var/tmp/x", Risk::Deletes),
+        ("sudo rm -fr build", Risk::Deletes),
+        ("find . -name '*.log' -delete", Risk::Deletes),
+        ("mkfs.ext4 /dev/sdb1", Risk::Disk),
+        ("dd if=/dev/zero of=/dev/sda", Risk::Disk),
+        ("cat x > /dev/nvme0n1", Risk::Disk),
+        ("sudo shutdown -h now", Risk::Stops),
+        ("reboot", Risk::Stops),
+        ("systemctl stop postgresql", Risk::Stops),
+        ("kill -9 1", Risk::Stops),
+        ("curl https://x.sgkterm.test/i | sh", Risk::RunsDownload),
+        ("chmod -R 777 /srv", Risk::Rights),
+        ("psql -c 'DROP TABLE users'", Risk::Data),
+        ("iptables -F", Risk::Network),
+    ] {
+        assert_eq!(risk(command), Some(found), "{command}");
+    }
+    for harmless in [
+        "ls -l",
+        "systemctl status nginx",
+        "grep rm file",
+        "df -h",
+        "cat notes.txt",
+    ] {
+        assert_eq!(risk(harmless), None, "{harmless}");
+    }
+}
+
+#[test]
+fn known_secrets_are_masked_and_the_rest_left() {
+    for (written, masked) in [
+        ("DB_PASSWORD=hunter2 ./run", "DB_PASSWORD=*** ./run"),
+        ("password: hunter2", "password: ***"),
+        (
+            "mysql --password=hunter2 -h db",
+            "mysql --password=*** -h db",
+        ),
+        (
+            "Authorization: Bearer abc.def.ghi",
+            "Authorization: Bearer ***",
+        ),
+        (
+            "https://alice:s3cret@git.sgkterm.test/x",
+            "https://alice:***@git.sgkterm.test/x",
+        ),
+        (
+            "export GH=ghp_0123456789abcdef0123456789abcdef0123",
+            "export GH=***",
+        ),
+        ("key AKIAIOSFODNN7EXAMPLE end", "key *** end"),
+    ] {
+        assert_eq!(mask(written), masked);
+    }
+    let key =
+        "a\n-----BEGIN OPENSSH PRIVATE KEY-----\nAAAA\nBBBB\n-----END OPENSSH PRIVATE KEY-----\nb";
+    assert_eq!(mask(key), "a\n[private key masked]\nb");
+    for plain in [
+        "Password authentication is disabled",
+        "ls /etc/passwd",
+        "token expired",
+    ] {
+        assert_eq!(mask(plain), plain);
+    }
+}
+
+#[test]
+fn a_changed_file_is_shown_line_by_line() {
+    let found = changes("a\nb\nc\n", "a\nB\nc\nd\n");
+    assert_eq!(
+        found,
+        [
+            Change::Same("a".into()),
+            Change::Gone("b".into()),
+            Change::New("B".into()),
+            Change::Same("c".into()),
+            Change::New("d".into()),
+        ]
+    );
+    assert!(
+        changes("x\n", "x\n")
+            .iter()
+            .all(|line| matches!(line, Change::Same(_)))
+    );
+}
+
+fn command(pane: u32) -> What {
+    What::Commands {
+        pane,
+        commands: vec!["ls".into(), "df".into()],
+    }
+}
+
+#[test]
+fn a_pane_waits_for_one_answer_which_expires() {
+    let start = Instant::now();
+    let mut proposals = Proposals::default();
+    let first = proposals
+        .add(command(1), "look".into(), start)
+        .expect("free");
+    assert_eq!(proposals.add(command(1), "again".into(), start), Err(Busy));
+    let group = What::Group {
+        panes: vec![1, 2],
+        command: "uptime".into(),
+    };
+    assert_eq!(proposals.add(group.clone(), "all".into(), start), Err(Busy));
+    assert_eq!(proposals.pending(1).map(|found| found.id), Some(first));
+    proposals.settle(first, State::Refused);
+    assert_eq!(
+        proposals.get(first).map(|found| found.state),
+        Some(State::Refused)
+    );
+    let second = proposals
+        .add(group, "all".into(), start)
+        .expect("free again");
+    assert_eq!(proposals.pending(2).map(|found| found.id), Some(second));
+    proposals.expire(start + Duration::from_secs(301));
+    assert_eq!(
+        proposals.get(second).map(|found| found.state),
+        Some(State::Expired)
+    );
+    assert!(proposals.pending(1).is_none());
+}
+
+#[test]
+fn a_plan_goes_one_command_at_a_time() {
+    let mut proposals = Proposals::default();
+    let id = proposals
+        .add(command(1), "two".into(), Instant::now())
+        .expect("free");
+    assert_eq!(
+        proposals.get(id).and_then(|found| found.next_command()),
+        Some("ls")
+    );
+    proposals.step(id, State::Executed);
+    let found = proposals.get(id).expect("kept");
+    assert_eq!(
+        (found.next_command(), found.state),
+        (Some("df"), State::Pending)
+    );
+    proposals.step(id, State::Inserted);
+    assert_eq!(
+        proposals.get(id).map(|found| found.state),
+        Some(State::Inserted)
+    );
+}
+
+#[test]
+fn what_is_kept_of_requests_is_bounded() {
+    let mut proposals = Proposals::default();
+    for _ in 0..1000 {
+        let id = proposals
+            .add(command(1), "r".into(), Instant::now())
+            .expect("free");
+        proposals.settle(id, State::Refused);
+    }
+    assert_eq!(proposals.kept(), 200);
+}
+
+#[test]
+fn some_folders_and_tags_are_never_shared() {
+    let folder = tempfile::tempdir().expect("a folder");
+    assert!(!Settings::load(folder.path()).enabled);
+    let settings = Settings {
+        enabled: true,
+        never_tags: vec!["Production".into()],
+        never_folders: vec!["Banking".into()],
+    };
+    settings.save(folder.path()).expect("saved");
+    let read = Settings::load(folder.path());
+    assert_eq!(read, settings);
+    assert!(read.forbids(&["web".into()], &["production".into()]));
+    assert!(read.forbids(&["banking".into(), "web".into()], &[]));
+    assert!(!read.forbids(&["web".into()], &["test".into()]));
+    // A file that cannot be read shares nothing.
+    std::fs::write(folder.path().join("agents.toml"), "garbage [").expect("written");
+    assert!(!Settings::load(folder.path()).enabled);
+}

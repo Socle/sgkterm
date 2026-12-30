@@ -11,6 +11,7 @@ mod files;
 mod selection;
 mod server_address;
 
+pub mod agent;
 pub mod arrangement;
 pub mod bar;
 pub mod browser;
