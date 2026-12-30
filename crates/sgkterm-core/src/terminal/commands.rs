@@ -148,19 +148,41 @@ impl Terminal {
         }
     }
 
+    /// What [`Terminal::follow`] would give, without moving the position.
+    pub fn peek(&self, position: Option<u32>, count: usize) -> String {
+        self.since(position, count).1
+    }
+
     /// The complete lines written since `position`, at most `count` of them,
     /// or the last ones without a position. A line still being written waits.
     pub fn follow(&mut self, position: Option<u32>, count: usize) -> Followed {
+        let (lost, text, bottom) = self.since(position, count);
+        let Some(bottom) = bottom else {
+            return Followed {
+                text,
+                position,
+                lost,
+            };
+        };
+        let next = position.map_or(0, |number| (number + 1) % KINDS);
+        if let Some(mark) = char::from_u32(u32::from(READ) + next) {
+            self.term.grid_mut()[bottom][Column(0)].push_zerowidth(mark);
+        }
+        Followed {
+            text,
+            position: Some(next),
+            lost,
+        }
+    }
+
+    /// Whether the position was lost, the complete lines since it, and the row
+    /// of the last of them when there is any.
+    fn since(&self, position: Option<u32>, count: usize) -> (bool, String, Option<Line>) {
         let cursor = self.term.grid().cursor.point;
         let bottom: Line = cursor.line - 1;
         let top = self.term.topmost_line();
-        let none = |lost| Followed {
-            text: String::new(),
-            position,
-            lost,
-        };
         if self.full_screen() || bottom < top {
-            return none(false);
+            return (false, String::new(), None);
         }
         let mark = position.and_then(|number| char::from_u32(u32::from(READ) + number % KINDS));
         let read = mark.and_then(|mark| {
@@ -172,19 +194,10 @@ impl Terminal {
         let lost = position.is_some() && read.is_none();
         let from = read.map_or(top, |line| line + 1);
         if from > bottom {
-            return none(lost);
+            return (lost, String::new(), None);
         }
         let first = from.max(bottom - i32::try_from(count).unwrap_or(i32::MAX).saturating_sub(1));
-        let text = self.visible(first, 0, bottom);
-        let next = position.map_or(0, |number| (number + 1) % KINDS);
-        if let Some(mark) = char::from_u32(u32::from(READ) + next) {
-            self.term.grid_mut()[bottom][Column(0)].push_zerowidth(mark);
-        }
-        Followed {
-            text,
-            position: Some(next),
-            lost,
-        }
+        (lost, self.visible(first, 0, bottom), Some(bottom))
     }
 
     /// Whether the shell ever said where a prompt or a command is.
