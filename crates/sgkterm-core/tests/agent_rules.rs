@@ -12,6 +12,7 @@ use sgkterm_core::agent::{
     check::{BadCommand, Risk, check, risk, unattended},
     diff::{Change, changes},
     mask::mask,
+    next_number,
     proposals::{Proposals, State, What},
     trust::Trust,
 };
@@ -429,4 +430,82 @@ fn words_found_in_names_come_before_those_found_in_a_group() {
     assert_eq!(catalog.meant("back crm"), ["crm-back-01"]);
     // What no name holds is still searched everywhere.
     assert_eq!(catalog.meant("crm office").len(), 3);
+}
+
+#[test]
+fn an_i_option_asks_only_where_it_rewrites_files() {
+    for harmless in ["df -h; df -i /", "grep -i error app.log", "ls -i"] {
+        assert!(unattended(harmless), "{harmless}");
+    }
+    for asked in [
+        "sed -i s/a/b/ conf",
+        "sed -ni.bak /a/p conf",
+        "sed --in-place s/a/b/ conf",
+        "perl -pi -e s/a/b/ conf",
+        "gawk -i inplace 1 conf",
+    ] {
+        assert!(!unattended(asked), "{asked}");
+    }
+}
+
+#[test]
+fn a_tab_counts_its_own_trusted_panes_only() {
+    let start = Instant::now();
+    let mut trust = Trust::default();
+    trust.give(&[1, 2], start);
+    let left = Duration::from_secs(30 * 60);
+    assert_eq!(trust.held(&[2, 3], start), Some((1, left)));
+    assert_eq!(trust.held(&[3], start), None);
+}
+
+#[test]
+fn numbers_start_again_once_nothing_is_shared() {
+    assert_eq!(next_number([]), 1);
+    assert_eq!(next_number([1, 4]), 5);
+}
+
+#[test]
+fn an_ordinary_change_of_the_machine_takes_a_click() {
+    for asked in [
+        "apt-get remove -y nginx",
+        "apt purge nginx",
+        "dnf -y remove nginx",
+        "pacman -Rns nginx",
+        "kubectl delete ns demo",
+        "kubectl drain node1",
+        "docker system prune -af",
+        "git reset --hard",
+        "git clean -fdx",
+        "git push --force",
+        "rsync -a --delete /tmp/e/ /srv/",
+        "cp /dev/null /etc/fstab",
+        "ln -sf /dev/null /etc/hosts",
+        "sort -o /etc/hosts /dev/null",
+        "init 0",
+        "umount /srv",
+        "swapoff -a",
+        "ip link set eth0 down",
+        "ip route del default",
+        "passwd -l root",
+        "find /srv -exec unlink {} +",
+    ] {
+        assert!(!unattended(asked), "{asked}");
+    }
+    for harmless in [
+        "apt list --installed",
+        "apt-cache policy nginx",
+        "kubectl get pods",
+        "docker ps",
+        "git log --oneline",
+        "git init",
+        "rsync -an /srv/a/ /srv/b/",
+        "sort -n sizes",
+        "cat /etc/passwd",
+        "ip -br link",
+        "ip addr show",
+        "ls /srv 2>/dev/null",
+        "cp --help 2>/dev/null",
+    ] {
+        assert!(unattended(harmless), "{harmless}");
+    }
 }

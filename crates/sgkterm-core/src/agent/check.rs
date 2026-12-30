@@ -153,11 +153,23 @@ pub fn unattended(command: &str) -> bool {
     }
     let lower = command.to_lowercase();
     // Wherever they are written: after `xargs`, between quotes, in `$(…)`.
-    let asked = lower
+    let words: Vec<&str> = lower
         .split(|c: char| c.is_whitespace() || ";|&()<>$`'\"{}=".contains(c))
         .map(|word| word.trim_start_matches('\\'))
         .map(|word| word.rsplit('/').next().unwrap_or(word))
-        .any(|word| {
+        .collect();
+    // `-i` rewrites files for these alone: `df -i` and `grep -i` only read.
+    let rewrites = words
+        .iter()
+        .any(|word| matches!(*word, "sed" | "perl" | "ruby" | "awk" | "gawk"))
+        && words.iter().any(|word| {
+            word.starts_with("--in-place")
+                || word
+                    .strip_prefix('-')
+                    .is_some_and(|flags| !flags.starts_with('-') && flags.contains('i'))
+        });
+    let asked = rewrites
+        || words.iter().any(|&word| {
             matches!(
                 word,
                 "sudo"
@@ -183,7 +195,6 @@ pub fn unattended(command: &str) -> bool {
                     | "killall"
                     | "pkill"
                     | "-delete"
-                    | "-i"
                     | "base64"
                     | "sh"
                     | "bash"
@@ -196,5 +207,46 @@ pub fn unattended(command: &str) -> bool {
         .replace(">&2", "")
         .replace(">/dev/null", "")
         .replace("> /dev/null", "");
-    !asked && !written.contains('>')
+    !asked && !changes_the_machine(&words, &written) && !written.contains('>')
+}
+
+/// Whether an ordinary command changes the machine: what an agent may well
+/// propose in good faith, to repair or to tidy up. `written` is the command
+/// without the redirections that throw away.
+fn changes_the_machine(words: &[&str], written: &str) -> bool {
+    let words: Vec<&str> = words.iter().copied().filter(|w| !w.is_empty()).collect();
+    let has = |wanted: &[&str]| words.iter().any(|word| wanted.contains(word));
+    let flag = |letter: char| {
+        words.iter().any(|word| {
+            word.strip_prefix('-')
+                .is_some_and(|flags| !flags.starts_with('-') && flags.contains(letter))
+        })
+    };
+    let starts = |prefix: &str| words.iter().any(|word| word.starts_with(prefix));
+    let packages = has(&["apt", "apt-get", "aptitude", "dnf", "yum", "zypper", "apk"])
+        && has(&["remove", "purge", "autoremove", "autopurge", "erase", "del"]);
+    let git = has(&["git"])
+        && (has(&["clean"])
+            || has(&["reset"]) && has(&["--hard"])
+            || has(&["push"]) && (flag('f') || starts("--force")));
+    // Not `rsplit` at `/`: `/etc/passwd` is a file, `passwd` a program.
+    let password = written.split_whitespace().any(|word| word == "passwd");
+    has(&["umount", "swapoff", "unlink", "telinit"])
+        || words
+            .windows(2)
+            .any(|pair| pair[0] == "init" && matches!(pair[1], "0" | "6"))
+        || packages
+        || has(&["pacman"]) && flag('r')
+        || has(&["kubectl"]) && has(&["delete", "drain"])
+        || has(&["docker", "podman"]) && has(&["prune"])
+        || git
+        || has(&["rsync"]) && (starts("--delete") || has(&["--remove-source-files"]))
+        || has(&["cp"]) && written.contains("/dev/null")
+        || has(&["ln"]) && (flag('f') || has(&["--force"]))
+        || has(&["sort"]) && (starts("-o") || starts("--output"))
+        || has(&["ip"])
+            && (has(&["set"]) && has(&["down"])
+                || has(&["addr", "address", "route", "link", "a", "r", "l"])
+                    && has(&["del", "delete", "flush"]))
+        || password
 }

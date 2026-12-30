@@ -29,6 +29,7 @@ use sgkterm_core::{
         Settings,
         connect::Server,
         mask::mask,
+        next_number,
         proposals::{Proposal, Proposals, State, What},
         trust::Trust,
     },
@@ -62,7 +63,6 @@ struct Shared {
 struct Agents {
     settings: Settings,
     panes: Vec<Shared>,
-    last: u32,
     /// Whether the socket is open, which the accepting thread reads too.
     open: Option<Arc<Mutex<bool>>>,
     proposals: Proposals,
@@ -177,13 +177,28 @@ pub fn share(view: &Entity<TerminalView>, tab: u64, cx: &mut App) -> bool {
     agents
         .panes
         .retain(|shared| shared.view.upgrade().is_some());
-    agents.last += 1;
-    let number = agents.last;
+    // From 1 again once nothing is shared.
+    let number = next_number(agents.panes.iter().map(|shared| shared.number));
     agents.panes.push(Shared {
         number,
         tab,
         view: view.downgrade(),
     });
+    // A pane closed, or its whole tab: what it was allowed goes with it.
+    let closed = view.entity_id();
+    cx.observe_release(view, move |_, cx| {
+        let found = cx
+            .global::<Agents>()
+            .panes
+            .iter()
+            .find(|shared| shared.view.entity_id() == closed)
+            .map(|shared| shared.number);
+        if let Some(number) = found {
+            forget(number, cx);
+            cx.refresh_windows();
+        }
+    })
+    .detach();
     view.update(cx, |view, cx| {
         view.agent_number = Some(number);
         cx.notify();
@@ -395,8 +410,11 @@ pub fn trust(panes: &[u32], cx: &mut App) {
     .detach();
 }
 
-pub fn untrust(cx: &mut App) {
-    cx.global_mut::<Agents>().trust.clear();
+/// Takes back the trust of panes, those of the tab whose band was clicked.
+pub fn untrust(panes: &[u32], cx: &mut App) {
+    for &pane in panes {
+        cx.global_mut::<Agents>().trust.revoke(pane);
+    }
     cx.refresh_windows();
 }
 
@@ -404,17 +422,10 @@ pub fn trusts(pane: u32, cx: &App) -> bool {
     cx.global::<Agents>().trust.holds(pane, Instant::now())
 }
 
-/// The panes trusted and the minutes left, none when nothing is.
-pub fn trusted(cx: &App) -> Option<(usize, u64)> {
-    let agents = cx.global::<Agents>();
-    let now = Instant::now();
-    let left = agents.trust.left(now)?;
-    let panes = agents
-        .panes
-        .iter()
-        .filter(|shared| agents.trust.holds(shared.number, now))
-        .count();
-    Some((panes, left.as_secs().div_ceil(60)))
+/// How many of these panes are trusted and the minutes left, none when none is.
+pub fn trusted(panes: &[u32], cx: &App) -> Option<(usize, u64)> {
+    let (count, left) = cx.global::<Agents>().trust.held(panes, Instant::now())?;
+    Some((count, left.as_secs().div_ceil(60)))
 }
 
 /// Runs what waits on trusted panes and whose prompt is ready; false once
@@ -464,7 +475,7 @@ fn run_unasked(cx: &mut App) -> bool {
             answer_commands(id, true, cx);
         }
     }
-    if trusted(cx).is_some() {
+    if cx.global::<Agents>().trust.left(Instant::now()).is_some() {
         return true;
     }
     cx.global_mut::<Agents>().running = false;

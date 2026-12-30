@@ -15,6 +15,11 @@ pub mod mask;
 pub mod proposals;
 pub mod trust;
 
+/// The number of the next pane shared, after those shared now.
+pub fn next_number(shared: impl IntoIterator<Item = u32>) -> u32 {
+    shared.into_iter().max().map_or(1, |last| last + 1)
+}
+
 /// The file of the settings, in the folder of the application.
 const FILE: &str = "agents.toml";
 

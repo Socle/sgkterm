@@ -90,6 +90,10 @@ impl Dialog {
                 dialog
                     .toggles
                     .push(toggle(label(Text::ShellMarksToggle), settings.shell_marks));
+                let mut follow =
+                    toggle(label(Text::FollowServersToggle), settings.follows_servers());
+                follow.hint = Some(label(Text::FollowServersHint));
+                dialog.toggles.push(follow);
                 if cfg!(target_os = "macos") {
                     dialog.toggles.push(toggle(
                         label(Text::OptionMetaToggle),
@@ -182,9 +186,13 @@ impl Dialog {
                 settings.notify_after = notify_after;
                 settings.notify_after_ssh = notify_after_ssh;
                 settings.shell_marks = self.ticked(0);
+                // Left as shown, what the file says is kept.
+                if self.ticked(1) != base.follows_servers() {
+                    settings.follow_server_commands = Some(self.ticked(1));
+                }
                 // Elsewhere the page does not ask: what the file says is kept.
                 if cfg!(target_os = "macos") {
-                    settings.option_as_meta = self.ticked(1);
+                    settings.option_as_meta = self.ticked(2);
                 }
             }
             Category::Security => {

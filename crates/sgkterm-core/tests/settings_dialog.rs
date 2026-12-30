@@ -28,6 +28,7 @@ fn chosen() -> Settings {
         kerberos_ca_file: Some("/etc/test/ca.pem".into()),
         notify_after: Some(10),
         notify_after_ssh: Some(20),
+        follow_server_commands: Some(false),
         shell_marks: false,
         lock_after: Some(30),
         highlight: vec![word("error", Colour::Red), word("ok", Colour::Green)],
@@ -153,4 +154,21 @@ fn a_page_offers_to_save_only_what_was_changed() {
     write(&mut page, 1, "40");
     write(&mut page, 1, "45");
     assert!(!page.offers(&save));
+}
+
+#[test]
+fn following_servers_has_its_own_box() {
+    let base = Settings::default();
+    let mut dialog = Dialog::settings_page(Language::French, Category::Terminal, &base);
+    assert!(!dialog.toggles[1].on);
+    dialog.toggles[1].on = true;
+    let read = dialog.settings_form(&base).expect("valid");
+    assert!(read.signals_server_commands());
+    assert_eq!(read.notify_after_ssh, None);
+    // Never asked for, it follows the delay of the notices, as before.
+    let mut dialog = Dialog::settings_page(Language::French, Category::Terminal, &base);
+    write(&mut dialog, 2, "20");
+    let read = dialog.settings_form(&base).expect("valid");
+    assert!(read.signals_server_commands());
+    assert_eq!(read.follow_server_commands, None);
 }

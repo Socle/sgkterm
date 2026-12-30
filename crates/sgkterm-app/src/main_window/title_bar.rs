@@ -502,6 +502,22 @@ impl MainWindow {
                 // A question waiting where the keyboard is not.
                 let asking = tab.asks_elsewhere(active_tab, cx);
                 let synchronized = self.sync.is_on(tab);
+                // Commands of agents run by themselves there, shown or not.
+                let unasked = tab
+                    .views()
+                    .iter()
+                    .filter_map(|view| view.read(cx).agent_number)
+                    .any(|number| crate::agents::trusts(number, cx))
+                    .then(|| {
+                        div()
+                            .flex_none()
+                            .px_1()
+                            .rounded_sm()
+                            .text_size(px(11.0))
+                            .bg(appearance::colour(theme.ansi[1]))
+                            .text_color(appearance::colour(theme.background))
+                            .child("auto")
+                    });
                 let sign = tab.sign(cx).map(|sign| {
                     let colour = match sign {
                         Sign::News => theme.muted(),
@@ -557,6 +573,7 @@ impl MainWindow {
                         }
                     })
                     .children(chips)
+                    .children(unasked)
                     .children(working)
                     .children(sign)
                     .when(synchronized, |tab| tab.child("⇉"))

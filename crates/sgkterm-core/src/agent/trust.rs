@@ -47,6 +47,17 @@ impl Trust {
         self.panes.get(&pane).is_some_and(|&until| now < until)
     }
 
+    /// How many of `panes` are trusted and the time left to the last of them,
+    /// none when none is.
+    pub fn held(&self, panes: &[u32], now: Instant) -> Option<(usize, Duration)> {
+        let left: Vec<Duration> = panes
+            .iter()
+            .filter_map(|pane| self.panes.get(pane)?.checked_duration_since(now))
+            .filter(|left| !left.is_zero())
+            .collect();
+        Some((left.len(), left.iter().copied().max()?))
+    }
+
     /// The time left to the last trust given, none when nothing is trusted.
     pub fn left(&self, now: Instant) -> Option<Duration> {
         self.panes

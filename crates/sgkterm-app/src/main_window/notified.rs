@@ -29,11 +29,14 @@ pub(super) fn watch(window: &mut Window, cx: &mut Context<MainWindow>) {
         let mut said = false;
         loop {
             cx.background_executor().timer(LOOK).await;
-            // Said once in the terminal in use: each command would repeat it.
+            // Said once above the tabs: each command would repeat it.
             if sgkterm_macos::notice::take_refused() && !said {
                 said = main
-                    .update(cx, |main, cx| main.say_notifications_refused(cx))
-                    .unwrap_or_default();
+                    .update(cx, |main, cx| {
+                        main.notifications_refused = true;
+                        cx.notify();
+                    })
+                    .is_ok();
             }
             let tag = CHOSEN.swap(NONE, Ordering::SeqCst);
             if tag != NONE
