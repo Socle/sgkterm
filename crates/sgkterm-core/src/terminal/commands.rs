@@ -82,6 +82,19 @@ pub struct CommandRecord {
     pub running: bool,
 }
 
+/// Whether a command could be put at the prompt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Readiness {
+    /// The shell waits at an empty line.
+    Empty,
+    /// It waits, something already typed.
+    Typed,
+    /// A command or a full-screen program runs.
+    Busy,
+    /// The shell signals nothing: it cannot be known.
+    Unfollowed,
+}
+
 /// What was written since a position of the output.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Followed {
@@ -97,6 +110,32 @@ impl Terminal {
     /// Whether a full-screen program holds the screen.
     pub fn full_screen(&self) -> bool {
         self.term.mode().contains(TermMode::ALT_SCREEN)
+    }
+
+    /// Whether the shell waits for a command, and at an empty line.
+    pub fn readiness(&self) -> Readiness {
+        if self.full_screen() {
+            return Readiness::Busy;
+        }
+        if !self.heard {
+            return Readiness::Unfollowed;
+        }
+        if !self.at_prompt {
+            return Readiness::Busy;
+        }
+        let cursor = self.term.grid().cursor.point;
+        let prompt = (self.term.topmost_line().0..=cursor.line.0)
+            .rev()
+            .map(Line)
+            .find_map(|line| Some((line, self.marked_column(line, &[PROMPT])?)));
+        let Some((line, column)) = prompt else {
+            return Readiness::Busy;
+        };
+        if self.visible(line, column + 1, cursor.line).is_empty() {
+            Readiness::Empty
+        } else {
+            Readiness::Typed
+        }
     }
 
     /// The last `count` commands the shell delimited, the oldest first.

@@ -54,6 +54,8 @@ pub enum Allowed {
     Asking,
     /// It may not.
     No,
+    /// Nobody can be asked: the application is not there.
+    Closed,
 }
 
 /// The application, as a client reaches it.
@@ -180,10 +182,50 @@ pub fn answer(line: &str, session: &mut Session, host: &mut dyn Host, now: Insta
                 });
             }
             Allowed::No => said(true, "The user did not let this client in.".into()),
+            Allowed::Closed => said(true, CLOSED.into()),
         },
         _ => return Outcome::Reply(failure(id, -32601, "unknown method")),
     };
     Outcome::Reply(success(&id, result))
+}
+
+/// What a client is answered while SGKterm cannot be reached: the same greeting
+/// and tools, and why nothing can be done.
+pub fn offline(line: &str, session: &mut Session, now: Instant) -> Option<String> {
+    match answer(line, session, &mut Closed(Proposals::default()), now) {
+        Outcome::Reply(reply) => Some(reply),
+        Outcome::Silent | Outcome::Wait(_) => None,
+    }
+}
+
+const CLOSED: &str = "SGKterm cannot be reached: it is closed, or the user has not turned agent \
+                      access on (right-click a terminal, Share with an agent).";
+
+/// An application that is not there.
+struct Closed(Proposals);
+
+impl Host for Closed {
+    fn allowed(&mut self, _: &str) -> Allowed {
+        Allowed::Closed
+    }
+    fn panes(&self) -> Vec<PaneInfo> {
+        Vec::new()
+    }
+    fn with_terminal(&mut self, _: u32, _: &mut dyn FnMut(&mut Terminal)) -> bool {
+        false
+    }
+    fn selection(&self) -> Option<String> {
+        None
+    }
+    fn diagnosis(&self) -> Option<String> {
+        None
+    }
+    fn proposals(&mut self) -> &mut Proposals {
+        &mut self.0
+    }
+    fn file_read(&self, _: u64) -> Option<String> {
+        None
+    }
 }
 
 /// The reply of a waiting call, once it can be given.
@@ -199,6 +241,7 @@ pub fn poll(
             Allowed::Asking if !late => return None,
             Allowed::Asking => Err("The user has not answered yet: try again later.".to_owned()),
             Allowed::No => Err("The user did not let this client in.".to_owned()),
+            Allowed::Closed => Err(CLOSED.to_owned()),
             Allowed::Yes => {
                 let request: Value = serde_json::from_str(line).unwrap_or_default();
                 return match call(wait.id.clone(), &request["params"], host, now) {

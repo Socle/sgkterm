@@ -280,3 +280,17 @@ fn what_is_not_a_request_is_not_obeyed_and_floods_are_cut() {
     }
     assert!(refused >= 70);
 }
+
+#[test]
+fn without_the_application_a_client_is_told_why() {
+    let mut session = Session::default();
+    let now = Instant::now();
+    let tools = sgkterm_core::mcp::offline(&request("tools/list", json!({})), &mut session, now);
+    assert!(parsed(&tools.expect("answered"))["result"]["tools"].is_array());
+    let call = request("tools/call", json!({"name": "list_terminals"}));
+    let answered = sgkterm_core::mcp::offline(&call, &mut session, now).expect("answered");
+    let (failed, why) = text(&parsed(&answered));
+    assert!(failed && why.contains("SGKterm"), "{why}");
+    let note = json!({"jsonrpc": "2.0", "method": "notifications/initialized"}).to_string();
+    assert_eq!(sgkterm_core::mcp::offline(&note, &mut session, now), None);
+}

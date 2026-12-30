@@ -6,7 +6,7 @@
 //! what is searched.
 
 use sgkterm_core::{
-    terminal::{Terminal, TerminalSize},
+    terminal::{Readiness, Terminal, TerminalSize},
     theme::Theme,
 };
 
@@ -108,4 +108,23 @@ fn a_search_gives_the_lines_holding_the_words() {
         ["Error: disk", "another error"]
     );
     assert_eq!(terminal.matching_lines("error", 1), ["another error"]);
+}
+
+#[test]
+fn a_command_runs_only_at_an_empty_prompt() {
+    let mut terminal = terminal(6, 10);
+    assert_eq!(terminal.readiness(), Readiness::Unfollowed);
+    terminal.advance(b"\x1b]133;A\x07$ \x1b]133;B\x07");
+    assert_eq!(terminal.readiness(), Readiness::Empty);
+    terminal.advance(b"ls");
+    assert_eq!(terminal.readiness(), Readiness::Typed);
+    // Back to the start of the line, the text is still there.
+    terminal.advance(b"\x08\x08");
+    assert_eq!(terminal.readiness(), Readiness::Typed);
+    terminal.advance(b"\x1b[K\r\n\x1b]133;C\x07");
+    assert_eq!(terminal.readiness(), Readiness::Busy);
+    terminal.advance(b"\x1b]133;D;0\x07\x1b]133;A\x07$ \x1b]133;B\x07");
+    assert_eq!(terminal.readiness(), Readiness::Empty);
+    terminal.advance(b"\x1b[?1049h");
+    assert_eq!(terminal.readiness(), Readiness::Busy);
 }

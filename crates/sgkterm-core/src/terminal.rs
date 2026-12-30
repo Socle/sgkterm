@@ -19,7 +19,7 @@ pub use marks::Mark;
 pub use pictures::{LIMIT as PICTURES_LIMIT, Picture, PictureSlice};
 pub use settle::{LEAST_COLUMNS, Resizing, SETTLED};
 
-pub use commands::{CommandRecord, Followed};
+pub use commands::{CommandRecord, Followed, Readiness};
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::{Arc, Mutex, PoisonError},
