@@ -2328,6 +2328,7 @@ impl TerminalView {
             .enumerate()
             .map(|(rank, entry)| match entry {
                 Entry::Separator => div()
+                    .flex_none()
                     .my_1()
                     .h(px(1.0))
                     .bg(appearance::colour(theme.chrome))
@@ -2338,6 +2339,7 @@ impl TerminalView {
                     enabled,
                 } => div()
                     .id(("menu", rank))
+                    .flex_none()
                     .px_3()
                     .py_1()
                     .child(label)
@@ -2355,8 +2357,12 @@ impl TerminalView {
             });
 
         let list = div()
+            .id("terminal-menu")
             .flex()
             .flex_col()
+            // In a low window, what does not fit is scrolled to.
+            .max_h(window.viewport_size().height - px(16.0))
+            .overflow_y_scroll()
             .min_w(px(200.0))
             .py_1()
             .rounded_md()
