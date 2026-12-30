@@ -144,6 +144,16 @@ impl TerminalView {
         }
     }
 
+    /// Whether a command, or a program filling the screen, runs there.
+    pub(crate) fn agent_runs(&self) -> bool {
+        self.terminal.full_screen() || self.terminal.readiness() == Readiness::Busy
+    }
+
+    /// Ctrl+C, as typed.
+    pub(crate) fn agent_interrupt(&mut self, cx: &mut Context<Self>) {
+        self.send_input(vec![3], cx);
+    }
+
     /// Says in the tab that a request waits here.
     pub(crate) fn signal_request(&mut self, cx: &mut Context<Self>) {
         if self.unseen.output() {
@@ -519,6 +529,22 @@ impl TerminalView {
                     |button: gpui::Stateful<Div>, on: bool| button.when(!on, |b| b.opacity(0.4));
                 let copied = command.clone();
                 let mut buttons = buttons;
+                // What runs is in the way: one click stops it, then the command
+                // may be run.
+                let running = others.iter().any(|&pane| {
+                    if pane == number {
+                        self.agent_runs()
+                    } else {
+                        agents::view_of(pane, cx).is_some_and(|view| view.read(cx).agent_runs())
+                    }
+                });
+                if running {
+                    buttons = buttons.child(
+                        button("agent-interrupt", Text::SendInterrupt).on_click(cx.listener(
+                            move |_, _, _, cx| cx.defer(move |cx| agents::interrupt(id, cx)),
+                        )),
+                    );
+                }
                 if !unfollowed {
                     let insert = possible(false);
                     let execute = !long && possible(true);
@@ -559,6 +585,24 @@ impl TerminalView {
                     )
                     .child(refuse);
                 card.child(buttons).into_any_element()
+            }
+            What::Interrupt { panes } => {
+                let numbers: Vec<_> = panes.iter().map(u32::to_string).collect();
+                let stop = button("agent-interrupt", Text::SendInterrupt).on_click(cx.listener(
+                    move |_, _, _, cx| {
+                        cx.defer(move |cx| agents::interrupt(id, cx));
+                    },
+                ));
+                card.child(said(format!(
+                    "{} {}",
+                    language.text(Text::AgentAsksInterrupt),
+                    proposal.reason
+                )))
+                .when(numbers.len() > 1, |card| {
+                    card.child(said(language.for_panes(&numbers.join(", "))))
+                })
+                .child(buttons.child(stop).child(refuse))
+                .into_any_element()
             }
             What::Read { path, .. } => {
                 let fetching = self

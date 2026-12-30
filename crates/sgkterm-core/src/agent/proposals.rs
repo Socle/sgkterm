@@ -25,6 +25,11 @@ pub enum What {
         /// Its commands.
         commands: Vec<String>,
     },
+    /// To stop what runs in panes, as Ctrl+C does.
+    Interrupt {
+        /// The panes.
+        panes: Vec<u32>,
+    },
     /// One command for several panes at once.
     Group {
         /// The panes.
@@ -62,7 +67,7 @@ impl What {
             Self::Commands { pane, .. } | Self::Read { pane, .. } | Self::File { pane, .. } => {
                 std::slice::from_ref(pane)
             }
-            Self::Group { panes, .. } => panes,
+            Self::Group { panes, .. } | Self::Interrupt { panes } => panes,
             Self::Open { .. } => &[],
         }
     }

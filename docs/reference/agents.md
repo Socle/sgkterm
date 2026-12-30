@@ -82,6 +82,7 @@ as a locked screen may show notifications.
 |---|---|
 | Insert | Puts it at the prompt; you press Return |
 | Execute | Puts it and sends Return |
+| Stop it (Ctrl+C) | Shown while something runs there; the command then waits for the prompt |
 | Copy | To the clipboard |
 | Refuse | Tells the agent so |
 
@@ -124,6 +125,11 @@ as in the inventory. The banner lists what answers; **Open all and share** opens
 them in the panes of one new tab (16 at most) and shares those panes only. When
 there are six at most, one of them can be opened instead. A server that cannot
 be opened says why in its pane.
+
+### Stopping what runs
+
+The agent can ask to stop a `tail`, a `watch` or a command that hangs: a click on
+**Stop it (Ctrl+C)** sends Ctrl+C to the panes it names, and nothing else.
 
 ## What is kept
 

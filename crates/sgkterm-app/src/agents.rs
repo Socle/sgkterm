@@ -329,6 +329,30 @@ pub fn answer_commands(id: u64, run: bool, cx: &mut App) {
     cx.refresh_windows();
 }
 
+/// Sends Ctrl+C to the panes of a request where something may run. Only a
+/// click of the user comes here. A request to stop is then answered; one with a
+/// command goes on waiting for the prompt.
+pub fn interrupt(id: u64, cx: &mut App) {
+    if !answerable(id, cx) {
+        return;
+    }
+    let Some(proposal) = request(id, cx) else {
+        return;
+    };
+    let alone = matches!(proposal.what, What::Interrupt { .. });
+    for &number in proposal.what.panes() {
+        if let Some(view) = view_of(number, cx)
+            && (alone || view.read(cx).agent_runs())
+        {
+            view.update(cx, |view, cx| view.agent_interrupt(cx));
+        }
+    }
+    if alone {
+        settle(id, State::Accepted, cx);
+    }
+    cx.refresh_windows();
+}
+
 /// Whether a command can be put at the prompt of a pane now, or run there.
 pub fn can_type(number: u32, view: &TerminalView, run: bool, cx: &App) -> bool {
     use sgkterm_core::terminal::Readiness;
@@ -396,6 +420,7 @@ pub fn report(cx: &App) -> String {
         let asked = match &proposal.what {
             What::Commands { pane, commands } => format!("pane {pane}: {}", commands.join(" ; ")),
             What::Group { panes, command } => format!("panes {panes:?}: {command}"),
+            What::Interrupt { panes } => format!("panes {panes:?}: Ctrl+C"),
             What::Read { pane, path } => format!("pane {pane}: read {path}"),
             What::File { pane, path, .. } => format!("pane {pane}: change {path}"),
             What::Open { servers } => format!("open {}", servers.join(", ")),

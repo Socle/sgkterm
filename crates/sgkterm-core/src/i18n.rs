@@ -156,6 +156,10 @@ texts! {
     Insert => ("Insert", "Insérer", "Insertar"),
     /// Button running a command.
     Execute => ("Execute", "Exécuter", "Ejecutar"),
+    /// Stops what runs where an agent asks.
+    SendInterrupt => ("Stop it (Ctrl+C)", "L’arrêter (Ctrl+C)", "Detenerlo (Ctrl+C)"),
+    /// What an agent asks before the reason it gives.
+    AgentAsksInterrupt => ("The agent asks to stop what runs.", "L’agent demande à arrêter ce qui tourne.", "El agente pide detener lo que se ejecuta."),
     /// Second click for a command that destroys.
     ConfirmExecute => ("Confirm execution", "Confirmer l’exécution", "Confirmar la ejecución"),
     /// Button copying a command.

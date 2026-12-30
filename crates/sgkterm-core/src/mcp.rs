@@ -398,6 +398,7 @@ fn call(id: Value, params: &Value, host: &mut dyn Host, now: Instant) -> Outcome
         "propose_command"
         | "propose_plan"
         | "propose_group_command"
+        | "propose_interrupt"
         | "request_file"
         | "propose_file_change"
         | "request_connection" => propose(name, arguments, host, now),
@@ -625,6 +626,24 @@ fn propose(
                 commands: asked.iter().map(command).collect::<Result<_, _>>()?,
             }
         }
+        "propose_interrupt" => {
+            let asked = arguments["terminals"]
+                .as_array()
+                .filter(|asked| !asked.is_empty())
+                .ok_or("Terminals are needed.")?;
+            let mut panes = Vec::new();
+            for value in asked {
+                let number = value
+                    .as_u64()
+                    .and_then(|pane| u32::try_from(pane).ok())
+                    .ok_or("The numbers of terminals are needed.")?;
+                let number = shared(number, host)?;
+                if !panes.contains(&number) {
+                    panes.push(number);
+                }
+            }
+            What::Interrupt { panes }
+        }
         "propose_group_command" => {
             let asked = arguments["terminals"]
                 .as_array()
@@ -807,6 +826,12 @@ fn tools() -> Value {
             &format!("Proposes one command for several terminals. {gesture}"),
             json!({"terminals": {"type": "array", "items": {"type": "integer"}},
                    "command": text, "reason": reason}), &["terminals", "command", "reason"]),
+        tool("propose_interrupt",
+            &format!("Asks to stop what runs in terminals, as Ctrl+C does: a tail, a watch, a \
+                      command that hangs. To run another command there, propose it straight \
+                      away: the user is offered to stop what runs. {gesture}"),
+            json!({"terminals": {"type": "array", "items": {"type": "integer"}},
+                   "reason": reason}), &["terminals", "reason"]),
         tool("request_file",
             &format!("Asks to read a file of the machine of a terminal. {gesture}"),
             json!({"terminal": terminal, "path": text, "reason": reason}),

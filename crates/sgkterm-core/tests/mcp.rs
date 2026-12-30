@@ -148,6 +148,7 @@ fn a_client_is_greeted_and_told_the_tools() {
             "propose_command",
             "propose_plan",
             "propose_group_command",
+            "propose_interrupt",
             "request_file",
             "propose_file_change",
             "request_connection",
@@ -320,4 +321,18 @@ fn several_servers_are_asked_in_one_request() {
     assert!(status.contains("list_terminals"), "{status}");
     let none = json!({"servers": [], "reason": "look"});
     assert!(call(&mut host, "request_connection", none).0);
+}
+
+#[test]
+fn stopping_what_runs_is_asked_and_waits_for_the_user() {
+    let mut host = host();
+    let asked = json!({"terminals": [3], "reason": "the follow is over"});
+    let (failed, said) = call(&mut host, "propose_interrupt", asked);
+    assert!(!failed, "{said}");
+    assert!(matches!(
+        host.proposals.pending(3).map(|found| &found.what),
+        Some(What::Interrupt { panes }) if panes == &[3]
+    ));
+    let none = json!({"terminals": [], "reason": "r"});
+    assert!(call(&mut host, "propose_interrupt", none).0);
 }
