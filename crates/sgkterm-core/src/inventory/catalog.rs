@@ -546,8 +546,22 @@ impl Catalog {
         group.map_or_else(Vec::new, |group| self.members(&group))
     }
 
-    /// What the search of the inventory finds.
+    /// What the search of the inventory finds. Where the names of some servers
+    /// hold every word, those are meant: a group whose name holds one of them
+    /// would otherwise bring all its members.
     fn found_by(&self, text: &str) -> Vec<String> {
+        let words: Vec<String> = text.split_whitespace().map(str::to_lowercase).collect();
+        let by_name: Vec<&Entry> = self
+            .entries
+            .iter()
+            .filter(|entry| {
+                let name = entry.name.to_lowercase();
+                words.iter().all(|word| name.contains(word))
+            })
+            .collect();
+        if !by_name.is_empty() {
+            return self.designations(by_name);
+        }
         let query = Query::new(text, self);
         let matching = self.entries.iter().filter(|entry| query.matches(entry));
         self.designations(matching.collect())

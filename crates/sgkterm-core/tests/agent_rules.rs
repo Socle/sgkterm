@@ -407,3 +407,26 @@ fn the_question_names_the_panes_it_allows_and_no_other() {
         dialog.body[0]
     );
 }
+
+#[test]
+fn words_found_in_names_come_before_those_found_in_a_group() {
+    let mut organisation = Organisation::default();
+    let folder = organisation.add_folder(FolderId::ROOT, "apps").unwrap();
+    for name in ["crm-back-01", "crm-front-01", "crm-front-02", "shop-01"] {
+        organisation
+            .add_server(NewServer {
+                name: name.to_owned(),
+                address: "192.0.2.1".to_owned(),
+                folder,
+                // Every one of them is in a group whose name holds the word.
+                tags: vec!["backoffice".to_owned()],
+                ..NewServer::default()
+            })
+            .unwrap();
+    }
+    let catalog = Catalog::new(&Inventory::default(), &organisation);
+    assert_eq!(catalog.meant("crm back"), ["crm-back-01"]);
+    assert_eq!(catalog.meant("back crm"), ["crm-back-01"]);
+    // What no name holds is still searched everywhere.
+    assert_eq!(catalog.meant("crm office").len(), 3);
+}
