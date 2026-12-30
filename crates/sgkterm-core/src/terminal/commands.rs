@@ -38,6 +38,9 @@ const RIGHT: char = '\u{10ff07}';
 const STATUS: char = '\u{10fd00}';
 /// The first of the 256 marks left where a follower of the output read up to.
 const READ: char = '\u{10fc00}';
+/// Most lines of the output of a command in its record: what ends it matters,
+/// and reading it all would hold up the interface.
+const OUTPUT: i32 = 500;
 /// Marks of one kind: a status, or a reading.
 const KINDS: u32 = 256;
 /// How far up a command is looked for its prompt.
@@ -177,7 +180,15 @@ impl Terminal {
         });
         let output = self
             .output_of(first)
-            .map(|(from, to)| self.visible(from, 0, to))
+            .map(|(from, to)| {
+                let kept = from.max(to - (OUTPUT - 1));
+                let text = self.visible(kept, 0, to);
+                if kept > from {
+                    format!("[…]\n{text}")
+                } else {
+                    text
+                }
+            })
             .unwrap_or_default();
         CommandRecord {
             command,

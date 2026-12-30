@@ -128,3 +128,18 @@ fn a_command_runs_only_at_an_empty_prompt() {
     terminal.advance(b"\x1b[?1049h");
     assert_eq!(terminal.readiness(), Readiness::Busy);
 }
+
+#[test]
+fn a_long_output_is_given_by_its_end() {
+    let mut terminal = terminal(5, 2000);
+    let output: String = (0..800).map(|n| format!("line {n}\r\n")).collect();
+    run(&mut terminal, "seq", &output, Some(0));
+    let record = terminal.command_records(1).pop().expect("a record");
+    assert_eq!(record.command, "seq");
+    assert!(
+        record.output.starts_with("[…]\nline 300\n"),
+        "{}",
+        &record.output[..40]
+    );
+    assert!(record.output.ends_with("line 799"));
+}

@@ -119,7 +119,8 @@ masked as above.
 
 ## Limits
 
-4 clients at once, 500 lines read at once, 64 KiB an answer, 20 commands in a
+4 clients at once, 500 lines read at once (of the output of a command too), the
+last 10,000 lines searched, 64 KiB an answer, 20 commands in a
 plan, 20 panes in a group.
 
 The access is a socket of your computer, in a folder only your account enters. No

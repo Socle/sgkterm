@@ -46,6 +46,9 @@ use crate::{
     theme::{Rgb, Theme},
 };
 
+/// The lines of history a search for an agent goes through.
+const SEARCHED: usize = 10_000;
+
 /// Size of a terminal, in cells.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TerminalSize {
@@ -639,12 +642,12 @@ impl Terminal {
         self.visible(Line(first), 0, Line(last))
     }
 
-    /// The lines holding `words`, whatever their case: at most the last
-    /// `count`, the oldest first.
+    /// The lines holding `words`, whatever their case, among the last
+    /// [`SEARCHED`] ones: at most the last `count`, the oldest first.
     pub fn matching_lines(&self, words: &str, count: usize) -> Vec<String> {
         let words = words.to_lowercase();
         let mut found: Vec<_> = self
-            .last_lines(usize::MAX)
+            .last_lines(SEARCHED)
             .lines()
             .rev()
             .filter(|line| line.to_lowercase().contains(&words))
