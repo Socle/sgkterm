@@ -31,6 +31,7 @@ russh = "0.67.0"
 # Names of files as the server gives them, which need not be UTF-8.
 russh-sftp = { version = "4.0.0", features = ["raw-string"] }
 serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
 sha1 = "0.11"
 sha2 = "0.11"
 tokio = { version = "1", features = ["rt-multi-thread", "net", "time", "sync", "macros", "io-util", "fs"] }

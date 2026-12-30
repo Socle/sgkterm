@@ -220,6 +220,9 @@ impl MainWindow {
                 main.typed(view, typed.clone(), window, cx);
             }
             TerminalViewEvent::Reconnect => main.reconnect(view, window, cx),
+            TerminalViewEvent::AgentTrust(panes) => {
+                main.ask_agent_trust(panes.clone(), window, cx);
+            }
             TerminalViewEvent::CommandSettings => {
                 main.open_settings(Start::Category(Category::Terminal), window, cx);
             }
@@ -1067,8 +1070,17 @@ impl MainWindow {
             return;
         };
         let shared = tab.panes.len() > 1;
+        let agent_tab = tab
+            .views()
+            .iter()
+            .map(|view| view.read(cx))
+            .filter(|view| !view.is_empty_pane())
+            .all(|view| view.agent_number.is_some());
         for view in tab.views() {
-            view.update(cx, |view, _| view.shared = shared);
+            view.update(cx, |view, _| {
+                view.shared = shared;
+                view.agent_tab = agent_tab;
+            });
         }
     }
 

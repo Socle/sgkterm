@@ -21,6 +21,7 @@ use sgkterm_core::{
 
 use crate::{
     Preferences,
+    agents_view::AgentsView,
     appearance::{self, Themes},
     dialog_view::{DialogEvent, DialogView},
     font_view::{FontEvent, FontView},
@@ -79,6 +80,7 @@ pub struct SettingsView {
     form: Option<Entity<DialogView>>,
     appearance: Appearance,
     shortcuts: Option<Entity<ShortcutsView>>,
+    agents: Option<Entity<AgentsView>>,
     focus: FocusHandle,
     /// The subscriptions to what the lists tell.
     _heard: Vec<Subscription>,
@@ -106,6 +108,7 @@ impl SettingsView {
             form: None,
             appearance: Appearance::Summary,
             shortcuts: None,
+            agents: None,
             focus: cx.focus_handle(),
             _heard: Vec::new(),
         };
@@ -190,6 +193,7 @@ impl SettingsView {
         self.category = category;
         self.appearance = Appearance::Summary;
         self.shortcuts = None;
+        self.agents = None;
         self.form = None;
         self._heard.clear();
         let language = cx.global::<Preferences>().language;
@@ -209,6 +213,7 @@ impl SettingsView {
                 self.shortcuts = Some(shortcuts);
             }
             Category::Appearance => {}
+            Category::Agents => self.agents = Some(cx.new(|_| AgentsView::new())),
             _ => {
                 let dialog = Dialog::settings_page(language, category, &self.settings);
                 let form = cx.new(|cx| {
@@ -534,6 +539,10 @@ impl SettingsView {
                     .min_h_0()
                     .child(view.clone())
                     .into_any_element(),
+                None => div().into_any_element(),
+            },
+            Category::Agents => match &self.agents {
+                Some(view) => view.clone().into_any_element(),
                 None => div().into_any_element(),
             },
             Category::Appearance => match &self.appearance {

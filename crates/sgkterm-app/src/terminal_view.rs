@@ -4,6 +4,7 @@
 
 //! A terminal on screen, with its session.
 
+mod agent;
 mod scrollbar;
 
 use std::{
@@ -95,6 +96,8 @@ pub enum TerminalViewEvent {
     AddSudoPassword(String),
     /// The settings that have shells signal their commands are asked for.
     CommandSettings,
+    /// The user asks to let agents run without a click here.
+    AgentTrust(Vec<u32>),
     /// Its session is no longer opening: it reached its shell, or it is over.
     Settled,
     /// The program ended successfully: the view has nothing left to show.
@@ -230,6 +233,11 @@ pub struct TerminalView {
     /// Where the pointer of a selection was last: kept when it leaves the
     /// terminal, which forgets the pointer itself.
     dragged_to: Option<Point<Pixels>>,
+    /// Its number when shared with agents.
+    pub agent_number: Option<u32>,
+    /// Whether every pane of its tab is shared.
+    pub agent_tab: bool,
+    agent_files: agent::AgentFiles,
     /// The pictures on the screen, ready for the display.
     images: std::collections::HashMap<u32, Arc<gpui::RenderImage>>,
 }
@@ -359,6 +367,9 @@ impl TerminalView {
             settling: None,
             dragging: None,
             dragged_to: None,
+            agent_number: None,
+            agent_tab: false,
+            agent_files: Default::default(),
             images: std::collections::HashMap::new(),
         }
     }
@@ -484,6 +495,8 @@ impl TerminalView {
             ready: self.is_ready(),
             synchronized: self.tab_synchronized.then_some(self.synchronized),
             ended: self.has_ended(),
+            agent: self.agent_number.is_some(),
+            agent_tab: self.agent_tab,
         }
     }
 
@@ -1512,6 +1525,7 @@ impl TerminalView {
     }
 
     fn transfer_told(&mut self, id: u64, news: News, cx: &mut Context<Self>) {
+        self.agent_told(id, &news, cx);
         let events = self.edits.told(id, &news, &editing::stamp);
         self.edited(events, cx);
         // A folder shown that a sending changed is read anew.
@@ -2316,6 +2330,7 @@ impl TerminalView {
             .enumerate()
             .map(|(rank, entry)| match entry {
                 Entry::Separator => div()
+                    .flex_none()
                     .my_1()
                     .h(px(1.0))
                     .bg(appearance::colour(theme.chrome))
@@ -2326,6 +2341,7 @@ impl TerminalView {
                     enabled,
                 } => div()
                     .id(("menu", rank))
+                    .flex_none()
                     .px_3()
                     .py_1()
                     .child(label)
@@ -2343,8 +2359,12 @@ impl TerminalView {
             });
 
         let list = div()
+            .id("terminal-menu")
             .flex()
             .flex_col()
+            // In a low window, what does not fit is scrolled to.
+            .max_h(window.viewport_size().height - px(16.0))
+            .overflow_y_scroll()
             .min_w(px(200.0))
             .py_1()
             .rounded_md()
@@ -2441,10 +2461,12 @@ impl Render for TerminalView {
                     // Under the summary, so that it covers neither it nor, the
                     // time of a line, what is being typed.
                     .children(self.sync_mark(window, cx))
-                    .children(self.clipboard_mark(window, cx)),
+                    .children(self.clipboard_mark(window, cx))
+                    .children(self.agent_badge(window, cx)),
             )
             // Near the prompt, which is at the bottom.
             .children(self.fill_line(window, cx))
+            .children(self.agent_lines(window, cx))
             .children(self.unfollowed_line(window, cx))
             .children(self.link_label(window, cx))
             .children(self.find.clone())

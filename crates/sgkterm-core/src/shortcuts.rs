@@ -237,6 +237,8 @@ fn defaults(command: Command, system: System) -> &'static [&'static str] {
         C::ShowServers => (&["cmd-o"], &["ctrl-shift-o"]),
         C::ShowWorkspaces => (&["shift-cmd-o"], &["ctrl-alt-shift-o"]),
         C::ShowSnippets => (&["shift-cmd-s"], &["ctrl-shift-s"]),
+        // Chosen from a menu, or given a shortcut by the user.
+        C::ShareWithAgent | C::ShareTabWithAgent | C::SelectionToAgent => (&[], &[]),
         C::ShowTunnels => (&["shift-cmd-t"], &["ctrl-alt-shift-t"]),
         C::ShowFiles => (&["shift-cmd-f"], &["ctrl-alt-shift-f"]),
         C::Copy => (&["cmd-c"], &["ctrl-shift-c"]),

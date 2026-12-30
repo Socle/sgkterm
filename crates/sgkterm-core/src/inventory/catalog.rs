@@ -7,6 +7,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
+use super::Query;
 use super::{
     AlertColour, Applied, FilingRule, Folder, FolderId, Identity, IdentityError, IdentityScope,
     Inventory, Jump, Known, MethodGroup, Organisation, ServerId, ServerSettings, SmartView,
@@ -498,6 +499,105 @@ impl Catalog {
                 .map(|(name, held)| (Group::Tag(name.clone()), name, held)),
         );
         folders
+    }
+
+    /// The servers a name said rather than written may stand for, as they are
+    /// designated. A name written exactly stands for itself; else the one that
+    /// differs by case, spaces or separators only, the part before the domain
+    /// being enough; else those of a tag or folder of that name; else what the
+    /// search of the inventory finds.
+    pub fn meant(&self, text: &str) -> Vec<String> {
+        let mut found = self.called(text);
+        if found.is_empty() && !plain(text).is_empty() {
+            found = self.found_by(text);
+        }
+        found
+    }
+
+    /// The servers, or the group, going by this name.
+    fn called(&self, text: &str) -> Vec<String> {
+        let exact = self.named(text);
+        if !exact.is_empty() {
+            return exact.iter().map(|entry| self.designation(entry)).collect();
+        }
+        let said = plain(text);
+        if said.is_empty() {
+            return Vec::new();
+        }
+        let close = |entry: &&Entry| {
+            let short = entry.name.split('.').next().unwrap_or_default();
+            plain(&entry.name) == said || plain(short) == said
+        };
+        let found: Vec<&Entry> = self.entries.iter().filter(close).collect();
+        if !found.is_empty() {
+            return self.designations(found);
+        }
+        let tag = self
+            .entries
+            .iter()
+            .flat_map(tagged)
+            .find(|tag| plain(tag) == said)
+            .map(|tag| Group::Tag(tag.clone()));
+        let group = tag.or_else(|| {
+            self.folders()
+                .find(|folder| plain(&folder.name) == said || plain(&self.path(folder.id)) == said)
+                .map(|folder| Group::Folder(folder.id))
+        });
+        group.map_or_else(Vec::new, |group| self.members(&group))
+    }
+
+    /// What the search of the inventory finds. Where the names of some servers
+    /// hold every word, those are meant: a group whose name holds one of them
+    /// would otherwise bring all its members.
+    fn found_by(&self, text: &str) -> Vec<String> {
+        let words: Vec<String> = text.split_whitespace().map(str::to_lowercase).collect();
+        let by_name: Vec<&Entry> = self
+            .entries
+            .iter()
+            .filter(|entry| {
+                let name = entry.name.to_lowercase();
+                words.iter().all(|word| name.contains(word))
+            })
+            .collect();
+        if !by_name.is_empty() {
+            return self.designations(by_name);
+        }
+        let query = Query::new(text, self);
+        let matching = self.entries.iter().filter(|entry| query.matches(entry));
+        self.designations(matching.collect())
+    }
+
+    fn designations(&self, entries: Vec<&Entry>) -> Vec<String> {
+        let mut found: Vec<String> = entries
+            .into_iter()
+            .map(|entry| self.designation(entry))
+            .collect();
+        found.sort();
+        found
+    }
+
+    /// What several names said stand for together, each server once; a name
+    /// nothing answers to stays as said.
+    ///
+    /// A name of several words may come cut in pieces: unless one of them is a
+    /// server written exactly, what they stand for together comes first.
+    pub fn meant_all(&self, names: &[String]) -> Vec<String> {
+        if names.len() > 1 && names.iter().all(|name| self.named(name).is_empty()) {
+            let together = self.meant(&names.join(" "));
+            if !together.is_empty() {
+                return together;
+            }
+        }
+        let mut all: Vec<String> = Vec::new();
+        for name in names {
+            let mut found = self.meant(name);
+            if found.is_empty() {
+                found.push(name.clone());
+            }
+            found.retain(|server| !all.contains(server));
+            all.append(&mut found);
+        }
+        all
     }
 
     /// The shortest way to write a server so that it alone is designated.
@@ -1089,4 +1189,12 @@ pub(crate) fn identity_place(id: u64) -> String {
 /// How a folder is designated by the passwords kept for it.
 pub(crate) fn folder_place(folder: FolderId) -> String {
     format!("folder:{}", folder.0)
+}
+
+/// A name without its case, spaces and separators, to compare what is said.
+fn plain(name: &str) -> String {
+    name.chars()
+        .filter(|letter| !letter.is_whitespace() && !"-_./".contains(*letter))
+        .flat_map(char::to_lowercase)
+        .collect()
 }

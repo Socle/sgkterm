@@ -11,6 +11,7 @@ mod files;
 mod selection;
 mod server_address;
 
+pub mod agent;
 pub mod arrangement;
 pub mod bar;
 pub mod browser;
@@ -38,6 +39,7 @@ pub mod kerberos;
 pub mod kerberos_config;
 pub mod key_files;
 pub mod links;
+pub mod mcp;
 pub mod menu;
 pub mod openings;
 pub mod origin;

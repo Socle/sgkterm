@@ -34,6 +34,15 @@ const TEXT_END: char = '\u{10ff05}';
 const CONTINUED: char = '\u{10ff06}';
 /// Before the prompt of the right side.
 const RIGHT: char = '\u{10ff07}';
+/// The first of the 256 marks giving the status a command ended with.
+const STATUS: char = '\u{10fd00}';
+/// The first of the 256 marks left where a follower of the output read up to.
+const READ: char = '\u{10fc00}';
+/// Most lines of the output of a command in its record: what ends it matters,
+/// and reading it all would hold up the interface.
+const OUTPUT: usize = 500;
+/// Marks of one kind: a status, or a reading.
+const KINDS: u32 = 256;
 /// How far up a command is looked for its prompt.
 const TALLEST: i32 = 200;
 
@@ -41,6 +50,8 @@ const TALLEST: i32 = 200;
 /// first of them in a cell shows.
 pub(super) fn is_mark(character: char) -> bool {
     (STARTED..=RIGHT).contains(&character)
+        || numbered(STATUS, character).is_some()
+        || numbered(READ, character).is_some()
 }
 
 /// `text` without what was left on its lines, nor the cells of the pictures.
@@ -54,7 +65,191 @@ pub(super) fn without_marks(text: &str) -> String {
     clean
 }
 
+/// The number a mark of the kind beginning at `first` stands for.
+fn numbered(first: char, character: char) -> Option<u32> {
+    u32::from(character)
+        .checked_sub(u32::from(first))
+        .filter(|&number| number < KINDS)
+}
+
+/// A command the shell delimited, as it shows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommandRecord {
+    /// What was typed.
+    pub command: String,
+    /// What it wrote.
+    pub output: String,
+    /// The status it ended with, when the shell said it.
+    pub status: Option<i32>,
+    /// Whether it still runs.
+    pub running: bool,
+}
+
+/// Whether a command could be put at the prompt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Readiness {
+    /// The shell waits at an empty line.
+    Empty,
+    /// It waits, something already typed.
+    Typed,
+    /// A command or a full-screen program runs.
+    Busy,
+    /// The shell signals nothing: it cannot be known.
+    Unfollowed,
+}
+
+/// What was written since a position of the output.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Followed {
+    /// The complete lines since.
+    pub text: String,
+    /// Where the next reading starts from.
+    pub position: Option<u32>,
+    /// Whether lines went missing: the position left the history.
+    pub lost: bool,
+}
+
 impl Terminal {
+    /// Whether a full-screen program holds the screen.
+    pub fn full_screen(&self) -> bool {
+        self.term.mode().contains(TermMode::ALT_SCREEN)
+    }
+
+    /// Whether the shell waits for a command, and at an empty line.
+    pub fn readiness(&self) -> Readiness {
+        if self.full_screen() {
+            return Readiness::Busy;
+        }
+        if !self.heard {
+            return Readiness::Unfollowed;
+        }
+        if !self.at_prompt {
+            return Readiness::Busy;
+        }
+        let cursor = self.term.grid().cursor.point;
+        let prompt = (self.term.topmost_line().0..=cursor.line.0)
+            .rev()
+            .map(Line)
+            .find_map(|line| Some((line, self.marked_column(line, &[PROMPT])?)));
+        let Some((line, column)) = prompt else {
+            return Readiness::Busy;
+        };
+        if self.visible(line, column + 1, cursor.line).is_empty() {
+            Readiness::Empty
+        } else {
+            Readiness::Typed
+        }
+    }
+
+    /// The last `count` commands the shell delimited, the oldest first.
+    pub fn command_records(&self, count: usize) -> Vec<CommandRecord> {
+        if !self.marked || self.full_screen() {
+            return Vec::new();
+        }
+        let mut records: Vec<_> = self
+            .commands_above(self.term.bottommost_line())
+            .take(count)
+            .map(|first| self.record(first))
+            .collect();
+        records.reverse();
+        records
+    }
+
+    fn record(&self, first: Line) -> CommandRecord {
+        let last = self.command_end(first);
+        // Read from the screen: the text the shell says is not shown.
+        let prompt = (first.0..=last.0)
+            .map(Line)
+            .find_map(|line| Some((line, self.marked_column(line, &[PROMPT])?)));
+        let command = match prompt {
+            Some((line, column)) => self.visible(line, column + 1, last),
+            None => self.visible(first, 0, last),
+        };
+        let next = self.next_command(first);
+        let below = next.unwrap_or(self.term.bottommost_line() + 1);
+        let ended = (first.0..below.0)
+            .map(Line)
+            .find(|&line| self.bears(line, ENDED));
+        let status = ended.and_then(|line| {
+            let marks = self.term.grid()[line][Column(0)].zerowidth()?;
+            let number = marks
+                .iter()
+                .rev()
+                .find_map(|&mark| numbered(STATUS, mark))?;
+            i32::try_from(number).ok()
+        });
+        let output = self
+            .output_of(first)
+            .map(|(from, to)| {
+                let kept = self.back(to, OUTPUT, from);
+                let text = self.visible(kept, 0, to);
+                if kept > from {
+                    format!("[…]\n{text}")
+                } else {
+                    text
+                }
+            })
+            .unwrap_or_default();
+        CommandRecord {
+            command,
+            output,
+            status,
+            running: ended.is_none() && next.is_none() && !self.at_prompt,
+        }
+    }
+
+    /// What [`Terminal::follow`] would give, without moving the position.
+    pub fn peek(&self, position: Option<u32>, count: usize) -> String {
+        self.since(position, count).1
+    }
+
+    /// The complete lines written since `position`, at most `count` of them,
+    /// or the last ones without a position. A line still being written waits.
+    pub fn follow(&mut self, position: Option<u32>, count: usize) -> Followed {
+        let (lost, text, bottom) = self.since(position, count);
+        let Some(bottom) = bottom else {
+            return Followed {
+                text,
+                position,
+                lost,
+            };
+        };
+        let next = position.map_or(0, |number| (number + 1) % KINDS);
+        if let Some(mark) = char::from_u32(u32::from(READ) + next) {
+            self.term.grid_mut()[bottom][Column(0)].push_zerowidth(mark);
+        }
+        Followed {
+            text,
+            position: Some(next),
+            lost,
+        }
+    }
+
+    /// Whether the position was lost, the complete lines since it, and the row
+    /// of the last of them when there is any.
+    fn since(&self, position: Option<u32>, count: usize) -> (bool, String, Option<Line>) {
+        let cursor = self.term.grid().cursor.point;
+        let bottom: Line = cursor.line - 1;
+        let top = self.term.topmost_line();
+        if self.full_screen() || bottom < top {
+            return (false, String::new(), None);
+        }
+        let mark = position.and_then(|number| char::from_u32(u32::from(READ) + number % KINDS));
+        let read = mark.and_then(|mark| {
+            (top.0..=bottom.0)
+                .rev()
+                .map(Line)
+                .find(|&line| self.bears(line, mark))
+        });
+        let lost = position.is_some() && read.is_none();
+        let from = read.map_or(top, |line| line + 1);
+        if from > bottom {
+            return (lost, String::new(), None);
+        }
+        let first = self.back(bottom, count, from);
+        (lost, self.visible(first, 0, bottom), Some(bottom))
+    }
+
     /// Whether the shell ever said where a prompt or a command is.
     pub fn hears_the_shell(&self) -> bool {
         self.heard
@@ -114,8 +309,15 @@ impl Terminal {
             return;
         }
         self.marked = true;
-        if let Mark::Ended(_) = mark {
+        if let Mark::Ended(status) = mark {
             self.leave(line, ENDED);
+            let status = status
+                .and_then(|status| u32::try_from(status).ok())
+                .filter(|&status| status < KINDS)
+                .and_then(|status| char::from_u32(u32::from(STATUS) + status));
+            if let Some(status) = status {
+                self.term.grid_mut()[line][Column(0)].push_zerowidth(status);
+            }
             return;
         }
         self.chosen = None;

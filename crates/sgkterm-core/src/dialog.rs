@@ -362,6 +362,8 @@ enum Kind {
     EndTmux,
     EditWay,
     OpenGroup,
+    AllowAgents,
+    TrustAgent,
     About,
     CopyData,
     SyncSensitive,
@@ -1462,6 +1464,46 @@ impl Dialog {
         // A stray Return does not open many of them.
         let usual = if servers > MANY { 2 } else { 0 };
         dialog.focus(Target::Button(usual));
+        dialog
+    }
+
+    /// What sharing with an agent means, before it is allowed the first time.
+    pub fn allow_agents(language: Language) -> Self {
+        let mut dialog = Self::new(Kind::AllowAgents, language.text(Text::AllowAgentsTitle))
+            .buttons(
+                language,
+                &[
+                    (Text::AllowAgents, Role::Accept),
+                    (Text::Cancel, Role::Cancel),
+                ],
+            );
+        dialog.body = [
+            Text::AllowAgentsReads,
+            Text::AllowAgentsActs,
+            Text::AllowAgentsProvider,
+        ]
+        .map(|text| language.text(text).to_owned())
+        .into();
+        // Allowing is a choice, not a stray Return.
+        dialog.focus(Target::Button(1));
+        dialog
+    }
+
+    /// What letting an agent run without a click means, each time.
+    pub fn trust_agent(language: Language, panes: &[u32]) -> Self {
+        let mut dialog = Self::new(Kind::TrustAgent, language.text(Text::RunUnaskedTitle)).buttons(
+            language,
+            &[
+                (Text::AllowAgents, Role::Accept),
+                (Text::Cancel, Role::Cancel),
+            ],
+        );
+        dialog.body = vec![
+            language.runs_unasked_what(panes),
+            language.text(Text::RunUnaskedHarm).to_owned(),
+            language.text(Text::RunUnaskedStill).to_owned(),
+        ];
+        dialog.focus(Target::Button(1));
         dialog
     }
 

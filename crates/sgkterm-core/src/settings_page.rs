@@ -25,19 +25,22 @@ pub enum Category {
     Security,
     /// The authority of the realm, the configuration and the ticket.
     Kerberos,
+    /// What agents may do, and which are connected.
+    Agents,
     /// What few need to change.
     Advanced,
 }
 
 impl Category {
     /// Every category, in the order of the page.
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::General,
         Self::Appearance,
         Self::Terminal,
         Self::Keyboard,
         Self::Security,
         Self::Kerberos,
+        Self::Agents,
         Self::Advanced,
     ];
 
@@ -50,6 +53,7 @@ impl Category {
             Self::Keyboard => Text::CategoryKeyboard,
             Self::Security => Text::CategorySecurity,
             Self::Kerberos => Text::CategoryKerberos,
+            Self::Agents => Text::CategoryAgents,
             Self::Advanced => Text::CategoryAdvanced,
         }
     }
@@ -89,6 +93,7 @@ impl Category {
                 Text::OptionMetaToggle,
             ],
             Self::Keyboard => &[Text::ShortcutsTitle],
+            Self::Agents => &[Text::AgentsAllowed, Text::NeverShared, Text::AgentConnect],
             Self::Security => &[Text::LockField, Text::DelegationChoice],
             Self::Kerberos => &[Text::AuthorityField],
             Self::Advanced => &[Text::AgentField],

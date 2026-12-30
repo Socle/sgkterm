@@ -9,6 +9,7 @@ The exact behaviour and limits of each feature. To get started, read the
 | [Servers](servers.md) | Home page, folders and tags, settings, search, filing, import and export, discovery |
 | [Terminals](terminals.md) | Window, tabs and panes, synchronized input, palette, search, themes, shortcuts |
 | [Tools](tools.md) | Snippets, tunnels, files, commands on several servers |
+| [AI agents](agents.md) | Sharing panes with an agent, proposals, limits |
 | [Security and privacy](security.md) | Vault, keys, what a server cannot do, log, updates |
 | [Settings and files](settings.md) | `settings.toml`, what is kept where, synchronization |
 

@@ -19,6 +19,7 @@ pub use marks::Mark;
 pub use pictures::{LIMIT as PICTURES_LIMIT, Picture, PictureSlice};
 pub use settle::{LEAST_COLUMNS, Resizing, SETTLED};
 
+pub use commands::{CommandRecord, Followed, Readiness};
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::{Arc, Mutex, PoisonError},
@@ -27,6 +28,7 @@ use std::{
 
 use alacritty_terminal::{
     event::{Event, EventListener, WindowSize},
+    grid::Grid,
     grid::{Dimensions, Scroll},
     index::{Column, Line, Point, Side},
     selection::{Selection, SelectionRange, SelectionType},
@@ -44,6 +46,9 @@ use crate::{
     ssh::printable,
     theme::{Rgb, Theme},
 };
+
+/// The lines of history a search for an agent goes through.
+const SEARCHED: usize = 10_000;
 
 /// Size of a terminal, in cells.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -620,6 +625,89 @@ impl Terminal {
     /// Drops the selection.
     pub fn clear_selection(&mut self) {
         self.term.selection = None;
+    }
+
+    /// The last `count` lines written, history included, wrapped lines joined.
+    pub fn last_lines(&self, count: usize) -> String {
+        let lines = self.term.screen_lines() as i32;
+        let history = self.term.grid().history_size() as i32;
+        let written = (-history..lines).rev().find(|&line| {
+            let row = &self.term.grid()[Line(line)];
+            (0..self.term.columns()).any(|column| row[Column(column)].c != ' ')
+        });
+        let Some(last) = written else {
+            return String::new();
+        };
+        let first = self.back(Line(last), count, Line(-history));
+        self.visible(first, 0, Line(last))
+    }
+
+    /// The first row of the `count` lines ending at `last`, no higher than
+    /// `top`: lines as written, however many rows a narrow pane wraps them on.
+    fn back(&self, last: Line, count: usize, top: Line) -> Line {
+        let edge = Column(self.term.columns() - 1);
+        let grid: &Grid<Cell> = self.term.grid();
+        let mut left = count.max(1);
+        let mut line = last;
+        while line > top {
+            let above: Line = line - 1;
+            let goes_on = grid[above][edge].flags.contains(Flags::WRAPLINE);
+            if !goes_on {
+                left -= 1;
+                if left == 0 {
+                    break;
+                }
+            }
+            line -= 1;
+        }
+        line
+    }
+
+    /// The lines holding `words`, whatever their case, among the last
+    /// [`SEARCHED`] ones: at most the last `count`, the oldest first.
+    pub fn matching_lines(&self, words: &str, count: usize) -> Vec<String> {
+        let words = words.to_lowercase();
+        let mut found: Vec<_> = self
+            .last_lines(SEARCHED)
+            .lines()
+            .rev()
+            .filter(|line| line.to_lowercase().contains(&words))
+            .take(count)
+            .map(str::to_owned)
+            .collect();
+        found.reverse();
+        found
+    }
+
+    /// What shows from a column of a row to the end of another, wrapped lines
+    /// joined: neither what was left on them nor what is shown hidden.
+    fn visible(&self, first: Line, from: usize, last: Line) -> String {
+        let edge = Column(self.term.columns() - 1);
+        let mut text = String::new();
+        let mut line = first;
+        while line <= last {
+            let row = &self.term.grid()[line];
+            let from = if line == first { from } else { 0 };
+            for column in from..self.term.columns() {
+                let cell = &row[Column(column)];
+                if cell
+                    .flags
+                    .intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER)
+                {
+                    continue;
+                }
+                // What the user is not shown is not read.
+                let shown = !cell.flags.contains(Flags::HIDDEN) && cell.c != '\t';
+                text.push(if shown { cell.c } else { ' ' });
+                text.extend(cell.zerowidth().into_iter().flatten());
+            }
+            if !row[edge].flags.contains(Flags::WRAPLINE) {
+                text.truncate(text.trim_end_matches(' ').len());
+                text.push('\n');
+            }
+            line += 1;
+        }
+        commands::without_marks(&text).trim_end().to_owned()
     }
 
     /// The selected text, if any.
