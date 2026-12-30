@@ -2244,6 +2244,7 @@ impl Render for MainWindow {
             }))
             .child(self.tab_bar(window, cx))
             .children(self.notice(window, cx))
+            .children(self.agent_trust_band(window, cx))
             .children(self.agent_banner(window, cx))
             .children(self.sync_banner(window, cx))
             .children((!self.at_home).then(|| self.band(cx)).flatten())

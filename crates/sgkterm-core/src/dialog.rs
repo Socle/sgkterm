@@ -363,6 +363,7 @@ enum Kind {
     EditWay,
     OpenGroup,
     AllowAgents,
+    TrustAgent,
     About,
     CopyData,
     SyncSensitive,
@@ -1484,6 +1485,26 @@ impl Dialog {
         .map(|text| language.text(text).to_owned())
         .into();
         // Allowing is a choice, not a stray Return.
+        dialog.focus(Target::Button(1));
+        dialog
+    }
+
+    /// What letting an agent run without a click means, each time.
+    pub fn trust_agent(language: Language) -> Self {
+        let mut dialog = Self::new(Kind::TrustAgent, language.text(Text::RunUnaskedTitle)).buttons(
+            language,
+            &[
+                (Text::AllowAgents, Role::Accept),
+                (Text::Cancel, Role::Cancel),
+            ],
+        );
+        dialog.body = [
+            Text::RunUnaskedWhat,
+            Text::RunUnaskedHarm,
+            Text::RunUnaskedStill,
+        ]
+        .map(|text| language.text(text).to_owned())
+        .into();
         dialog.focus(Target::Button(1));
         dialog
     }

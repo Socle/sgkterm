@@ -409,6 +409,13 @@ impl TerminalView {
                     cx.listener(|_, _, _, cx| cx.emit(TerminalViewEvent::CommandSettings)),
                 ))
             })
+            .when(!unfollowed && !agents::trusts(number, cx), |mark| {
+                mark.child(
+                    outlined("agent-trust", Text::RunUnasked).on_click(
+                        cx.listener(|_, _, _, cx| cx.emit(TerminalViewEvent::AgentTrust)),
+                    ),
+                )
+            })
             .child(
                 outlined("agent-stop", Text::StopSharing).on_click(cx.listener(|_, _, _, cx| {
                     let view = cx.entity();

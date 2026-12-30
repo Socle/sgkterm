@@ -109,6 +109,8 @@ pub struct Proposal {
     pub done: usize,
     /// Whether it took the place of one still waiting.
     pub replaces: bool,
+    /// Whether it ran without a click, the user having said so for its panes.
+    pub unattended: bool,
     since: Instant,
 }
 
@@ -168,6 +170,7 @@ impl Proposals {
             state: State::Pending,
             done: 0,
             replaces,
+            unattended: false,
             since: now,
         });
         self.last
@@ -190,6 +193,13 @@ impl Proposals {
         self.all.iter().find(|proposal| {
             proposal.state == State::Pending && matches!(proposal.what, What::Open { .. })
         })
+    }
+
+    /// Records that a request is run without a click.
+    pub fn mark_unattended(&mut self, id: u64) {
+        if let Some(found) = self.all.iter_mut().find(|proposal| proposal.id == id) {
+            found.unattended = true;
+        }
     }
 
     /// Ends a request.

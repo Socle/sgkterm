@@ -96,6 +96,8 @@ pub enum TerminalViewEvent {
     AddSudoPassword(String),
     /// The settings that have shells signal their commands are asked for.
     CommandSettings,
+    /// The user asks to let agents run without a click here.
+    AgentTrust,
     /// Its session is no longer opening: it reached its shell, or it is over.
     Settled,
     /// The program ended successfully: the view has nothing left to show.

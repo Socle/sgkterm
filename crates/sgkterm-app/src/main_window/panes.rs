@@ -220,6 +220,7 @@ impl MainWindow {
                 main.typed(view, typed.clone(), window, cx);
             }
             TerminalViewEvent::Reconnect => main.reconnect(view, window, cx),
+            TerminalViewEvent::AgentTrust => main.ask_agent_trust(view, window, cx),
             TerminalViewEvent::CommandSettings => {
                 main.open_settings(Start::Category(Category::Terminal), window, cx);
             }

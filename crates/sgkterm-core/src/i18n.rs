@@ -106,6 +106,16 @@ texts! {
     DiagnosisToAgent => ("Give to the agent", "Donner à l’agent", "Dar al agente"),
     /// Body of the notification of a request made while SGKterm is not in front.
     AgentWaits => ("An agent is waiting for your answer.", "Un agent attend votre réponse.", "Un agente espera tu respuesta."),
+    /// On the mark of a shared pane, to let commands run without a click.
+    RunUnasked => ("Run without asking…", "Exécuter sans demander…", "Ejecutar sin preguntar…"),
+    /// Title of the question before.
+    RunUnaskedTitle => ("Run the agent’s commands without asking?", "Exécuter les commandes de l’agent sans demander ?", "¿Ejecutar las órdenes del agente sin preguntar?"),
+    /// What then runs alone, and for how long.
+    RunUnaskedWhat => ("For 30 minutes, on the shared panes of this tab, its commands run as soon as the prompt is ready.", "Pendant 30 minutes, sur les panneaux partagés de cet onglet, ses commandes partent dès que l’invite est prête.", "Durante 30 minutos, en los paneles compartidos de esta pestaña, sus órdenes salen en cuanto el indicador esté listo."),
+    /// What may happen.
+    RunUnaskedHarm => ("It can then change or break these machines without you seeing it coming, also if a text it read misled it.", "Il peut alors modifier ou casser ces machines sans que vous le voyiez venir, y compris trompé par un texte qu’il a lu.", "Puede entonces modificar o dañar estas máquinas sin que usted lo vea venir, también si un texto leído lo engaña."),
+    /// What still takes a click.
+    RunUnaskedStill => ("sudo, commands known to destroy or write a file, files, servers to open and Ctrl+C still take a click. That list is not complete.", "sudo, les commandes reconnues comme destructrices ou écrivant un fichier, les fichiers, les serveurs à ouvrir et Ctrl+C demandent toujours un clic. Cette liste n’est pas complète.", "sudo, las órdenes reconocidas como destructivas o que escriben un archivo, los archivos, los servidores por abrir y Ctrl+C siguen pidiendo un clic. La lista no es completa."),
     /// Name of the settings category.
     CategoryAgents => ("Agents", "Agents", "Agentes"),
     /// Title of the question before agents are allowed.
@@ -113,7 +123,7 @@ texts! {
     /// What an agent reads.
     AllowAgentsReads => ("It reads only the panes you share, one by one or a whole tab.", "Il ne lit que les panneaux que vous partagez, un par un ou tout un onglet.", "Solo lee los paneles que usted comparte, uno a uno o toda una pestaña."),
     /// What an agent cannot do alone.
-    AllowAgentsActs => ("It proposes commands; nothing runs until you click.", "Il propose des commandes ; rien ne s’exécute sans votre clic.", "Propone órdenes; nada se ejecuta sin su clic."),
+    AllowAgentsActs => ("It proposes commands; nothing runs until you click, unless you say so for a tab.", "Il propose des commandes ; rien ne s’exécute sans votre clic, sauf si vous le décidez pour un onglet.", "Propone órdenes; nada se ejecuta sin su clic, salvo si usted lo decide para una pestaña."),
     /// Where what it reads goes.
     AllowAgentsProvider => ("What it reads is sent to the provider of its model. Known secrets are masked, without any guarantee.", "Ce qu’il lit est envoyé au fournisseur de son modèle. Les secrets reconnus sont masqués, sans garantie.", "Lo que lee se envía al proveedor de su modelo. Los secretos reconocidos se ocultan, sin garantía."),
     /// Button allowing agents.
@@ -2815,6 +2825,15 @@ impl Language {
             format!("Open all {total} and share"),
             format!("Ouvrir les {total} et partager"),
             format!("Abrir los {total} y compartir"),
+        )
+    }
+
+    /// The band shown while commands of agents run without a click.
+    pub fn runs_unasked(self, panes: usize, minutes: u64) -> String {
+        self.choose(
+            format!("Agent commands run without asking in {panes} pane(s), {minutes} min left."),
+            format!("Les commandes de l’agent s’exécutent sans demander dans {panes} panneau(x), encore {minutes} min."),
+            format!("Las órdenes del agente se ejecutan sin preguntar en {panes} panel(es), quedan {minutes} min."),
         )
     }
 

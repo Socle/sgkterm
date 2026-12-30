@@ -30,6 +30,7 @@ use sgkterm_core::{
         connect::Server,
         mask::mask,
         proposals::{Proposal, Proposals, State, What},
+        trust::Trust,
     },
     i18n::Text,
     inventory::FolderId,
@@ -46,6 +47,8 @@ const CLIENTS: usize = 4;
 const LOOK: Duration = Duration::from_millis(200);
 /// How long a command just sent keeps the next one from being run.
 const HOLD: Duration = Duration::from_millis(700);
+/// Between two looks for what may run without a click.
+const RUN_EVERY: Duration = Duration::from_millis(300);
 /// The tag of a notice about no pane; no pane has that number.
 const NOTICE: u64 = u64::MAX - 2;
 
@@ -72,6 +75,10 @@ struct Agents {
     reads: HashMap<u64, String>,
     /// The request whose execution a second click confirms.
     armed: Option<u64>,
+    /// Where commands run without a click, as the user said.
+    trust: Trust,
+    /// Whether the thread of those runs is going.
+    running: bool,
     held: HashMap<u32, Instant>,
 }
 
@@ -198,6 +205,7 @@ pub fn unshare(view: &Entity<TerminalView>, cx: &mut App) {
 fn forget(number: u32, cx: &mut App) {
     let agents = cx.global_mut::<Agents>();
     agents.panes.retain(|shared| shared.number != number);
+    agents.trust.revoke(number);
     agents.proposals.withdraw(number);
     if agents.panes.is_empty() {
         agents.selection = None;
@@ -353,6 +361,88 @@ pub fn interrupt(id: u64, cx: &mut App) {
     cx.refresh_windows();
 }
 
+/// The user lets the commands of agents run without a click, for a while, on
+/// the shared panes of a tab. Only their answer to the question comes here.
+pub fn trust(tab: u64, cx: &mut App) {
+    let agents = cx.global_mut::<Agents>();
+    let panes: Vec<u32> = agents
+        .panes
+        .iter()
+        .filter(|shared| shared.tab == tab)
+        .map(|shared| shared.number)
+        .collect();
+    agents.trust.give(&panes, Instant::now());
+    cx.refresh_windows();
+    if std::mem::replace(&mut cx.global_mut::<Agents>().running, true) {
+        return;
+    }
+    cx.spawn(async move |cx| {
+        loop {
+            cx.background_executor().timer(RUN_EVERY).await;
+            if !cx.update(run_unasked) {
+                break;
+            }
+        }
+    })
+    .detach();
+}
+
+pub fn untrust(cx: &mut App) {
+    cx.global_mut::<Agents>().trust.clear();
+    cx.refresh_windows();
+}
+
+pub fn trusts(pane: u32, cx: &App) -> bool {
+    cx.global::<Agents>().trust.holds(pane, Instant::now())
+}
+
+/// The panes trusted and the minutes left, none when nothing is.
+pub fn trusted(cx: &App) -> Option<(usize, u64)> {
+    let agents = cx.global::<Agents>();
+    let now = Instant::now();
+    let left = agents.trust.left(now)?;
+    let panes = agents
+        .panes
+        .iter()
+        .filter(|shared| agents.trust.holds(shared.number, now))
+        .count();
+    Some((panes, left.as_secs().div_ceil(60)))
+}
+
+/// Runs what waits on trusted panes and whose prompt is ready; false once
+/// nothing is trusted any more.
+fn run_unasked(cx: &mut App) -> bool {
+    let now = Instant::now();
+    let waiting: Vec<u64> = {
+        let agents = cx.global::<Agents>();
+        agents
+            .proposals
+            .all()
+            .filter(|proposal| agents.trust.allows(proposal, now))
+            .map(|proposal| proposal.id)
+            .collect()
+    };
+    for id in waiting {
+        let ready = request(id, cx).is_some_and(|proposal| {
+            !proposal.settling(now)
+                && proposal.what.panes().iter().all(|&number| {
+                    view_of(number, cx).is_some_and(|v| can_type(number, v.read(cx), true, cx))
+                })
+        });
+        if ready {
+            cx.global_mut::<Agents>().proposals.mark_unattended(id);
+            answer_commands(id, true, cx);
+        }
+    }
+    if trusted(cx).is_some() {
+        return true;
+    }
+    cx.global_mut::<Agents>().running = false;
+    // The band goes.
+    cx.refresh_windows();
+    false
+}
+
 /// Whether a command can be put at the prompt of a pane now, or run there.
 pub fn can_type(number: u32, view: &TerminalView, run: bool, cx: &App) -> bool {
     use sgkterm_core::terminal::Readiness;
@@ -426,8 +516,15 @@ pub fn report(cx: &App) -> String {
             What::Open { servers } => format!("open {}", servers.join(", ")),
         };
         text.push_str(&format!(
-            "- {} — {:?}: {asked} ({})\n",
-            proposal.id, proposal.state, proposal.reason
+            "- {} — {:?}{}: {asked} ({})\n",
+            proposal.id,
+            proposal.state,
+            if proposal.unattended {
+                ", without a click"
+            } else {
+                ""
+            },
+            proposal.reason
         ));
     }
     for (number, view) in shared(cx) {
@@ -504,6 +601,14 @@ impl Host for Bridge<'_> {
         self.0.global::<Agents>().diagnosis.clone()
     }
 
+    fn unattended(&mut self, id: u64) -> bool {
+        let agents = self.0.global::<Agents>();
+        agents
+            .proposals
+            .get(id)
+            .is_some_and(|proposal| agents.trust.allows(proposal, Instant::now()))
+    }
+
     fn proposals(&mut self) -> &mut Proposals {
         &mut self.0.global_mut::<Agents>().proposals
     }
@@ -550,7 +655,11 @@ fn show_new(before: (Option<u64>, Option<String>), cx: &mut App) {
                 view.update(cx, |view, cx| view.signal_request(cx));
             }
         }
-        if proposal.state == State::Pending && !proposal.replaces {
+        let alone = cx
+            .global::<Agents>()
+            .trust
+            .allows(&proposal, Instant::now());
+        if proposal.state == State::Pending && !proposal.replaces && !alone {
             let pane = proposal.what.panes().first();
             waiting = Some(pane.and_then(|&number| view_of(number, cx)).map_or_else(
                 || (NOTICE, "SGKterm".to_owned()),

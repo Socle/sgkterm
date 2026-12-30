@@ -74,6 +74,10 @@ pub trait Host {
     fn diagnosis(&self) -> Option<String>;
     /// The requests waiting for the user.
     fn proposals(&mut self) -> &mut Proposals;
+    /// Whether a request runs without a click of the user.
+    fn unattended(&mut self, _id: u64) -> bool {
+        false
+    }
     /// The content of the file the user let be read.
     fn file_read(&self, id: u64) -> Option<String>;
 }
@@ -720,6 +724,12 @@ fn propose(
     } else {
         ""
     };
+    if host.unattended(id) {
+        return Ok(format!(
+            "Request {id} runs without a click, as the user allowed for those panes. Ask \
+             proposal_status for the result."
+        ));
+    }
     Ok(format!(
         "Request {id} is shown in the SGKterm window. Tell the user now, in your reply, \
          what you ask and that they are to answer it in SGKterm, then ask proposal_status \
@@ -744,7 +754,12 @@ fn status(host: &mut dyn Host, id: u64) -> Result<String, String> {
         State::Expired => "expired",
         State::Replaced => "replaced by a later request, never answered",
     };
-    let mut text = format!("Request {id}: {state}.");
+    let how = if found.unattended {
+        " without a click"
+    } else {
+        ""
+    };
+    let mut text = format!("Request {id}: {state}{how}.");
     if let What::Commands { commands, .. } = &found.what
         && commands.len() > 1
     {

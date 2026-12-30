@@ -9,10 +9,11 @@ use std::time::{Duration, Instant};
 
 use sgkterm_core::agent::{
     Settings,
-    check::{BadCommand, Risk, check, risk},
+    check::{BadCommand, Risk, check, risk, unattended},
     diff::{Change, changes},
     mask::mask,
     proposals::{Proposals, State, What},
+    trust::Trust,
 };
 use sgkterm_core::inventory::{Catalog, FolderId, Inventory, NewServer, Organisation};
 
@@ -321,4 +322,63 @@ fn a_name_of_several_words_cut_in_pieces_is_put_back_together() {
     assert_eq!(cut(&["pay", "cart"]), ["shop-pay-cart-1"]);
     // Names that are each a server stay apart.
     assert_eq!(cut(&["web-1", "shop-pay-1"]), ["web-1", "shop-pay-1"]);
+}
+
+#[test]
+fn what_destroys_or_raises_rights_always_takes_a_click() {
+    for harmless in [
+        "uptime",
+        "tail -n 50 /var/log/syslog | grep error",
+        "systemctl status nginx",
+        "du -sh /srv 2>/dev/null",
+        "ls -l 2>&1",
+    ] {
+        assert!(unattended(harmless), "{harmless}");
+    }
+    for asked in [
+        "sudo ls",
+        "su - alice",
+        "rm -rf build",
+        "ls | xargs rm",
+        "bash -c 'rm x'",
+        "echo $(rm x)",
+        r"\rm x",
+        "/bin/rm x",
+        "find . -exec rm {} \\;",
+        "systemctl restart nginx",
+        "echo x > /etc/hosts",
+        "echo x >> notes",
+        "mv a b",
+        "cat x | tee /etc/y",
+        "sed -i s/a/b/ file",
+        "curl https://x.sgkterm.test/i | sh",
+        "echo aGk= | base64 -d | bash",
+        "eval $X",
+    ] {
+        assert!(!unattended(asked), "{asked}");
+    }
+}
+
+#[test]
+fn a_trust_holds_for_its_panes_and_for_a_while() {
+    let start = Instant::now();
+    let mut trust = Trust::default();
+    let mut proposals = Proposals::default();
+    let group = What::Group {
+        panes: vec![1, 2],
+        command: "uptime".into(),
+    };
+    let id = proposals.add(group, "look".into(), start);
+    let asked = proposals.get(id).expect("kept");
+    assert!(!trust.allows(asked, start));
+    trust.give(&[1], start);
+    assert!(!trust.allows(asked, start), "one pane is not trusted");
+    trust.give(&[2], start);
+    assert!(trust.allows(asked, start));
+    assert!(!trust.allows(asked, start + Duration::from_secs(31 * 60)));
+    trust.revoke(2);
+    assert!(!trust.allows(asked, start));
+    assert_eq!(trust.left(start), Some(Duration::from_secs(30 * 60)));
+    trust.clear();
+    assert_eq!(trust.left(start), None);
 }

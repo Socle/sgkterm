@@ -13,6 +13,7 @@ pub mod connect;
 pub mod diff;
 pub mod mask;
 pub mod proposals;
+pub mod trust;
 
 /// The file of the settings, in the folder of the application.
 const FILE: &str = "agents.toml";

@@ -115,6 +115,70 @@ impl MainWindow {
         });
     }
 
+    /// Asks before commands of agents run without a click in the tab of a pane.
+    pub(super) fn ask_agent_trust(
+        &mut self,
+        view: &Entity<TerminalView>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(tab) = self
+            .tabs
+            .iter()
+            .find(|tab| tab.views().contains(view))
+            .map(|tab| tab.id)
+        else {
+            return;
+        };
+        let dialog = Dialog::trust_agent(cx.global::<Preferences>().language);
+        self.show_draft(dialog, window, cx, move |main, _, role, window, cx| {
+            main.dismiss(window, cx);
+            if role == Role::Accept {
+                cx.defer(move |cx| agents::trust(tab, cx));
+            }
+        });
+    }
+
+    /// Said above the tabs as long as commands run without a click.
+    pub(super) fn agent_trust_band(
+        &self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let (panes, minutes) = agents::trusted(cx)?;
+        let theme = appearance::interface(window.appearance(), cx);
+        let language = cx.global::<Preferences>().language;
+        let band = div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap_2()
+            .px_3()
+            .py_1()
+            .bg(appearance::colour(theme.ansi[1]))
+            .text_color(appearance::colour(theme.background))
+            .text_size(px(13.0))
+            .on_any_mouse_down(|_, window, _| window.prevent_default())
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(SharedString::from(language.runs_unasked(panes, minutes))),
+            )
+            .child(
+                ui::button(
+                    "agent-untrust",
+                    language.text(Text::StopSharing),
+                    Look::Plain,
+                    false,
+                    theme,
+                )
+                .text_color(appearance::colour(theme.foreground))
+                .on_click(cx.listener(|_, _, _, cx| cx.defer(agents::untrust))),
+            );
+        Some(band.into_any_element())
+    }
+
     /// What is asked of several panes of the tab shown, in one card below them.
     pub(super) fn agent_card(&self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let (_, views) = self.shareable()?;

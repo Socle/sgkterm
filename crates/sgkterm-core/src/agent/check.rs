@@ -140,3 +140,61 @@ pub fn risk(command: &str) -> Option<Risk> {
     .any(|words| lower.contains(words))
     .then_some(Risk::Data)
 }
+
+/// Longest command that may run without a click: one that is read at a glance.
+const UNATTENDED: usize = 1200;
+
+/// Whether a command may run without a click where the user said so: none that
+/// raises rights, that is recognised as destroying, or that writes a file.
+/// The list never is complete.
+pub fn unattended(command: &str) -> bool {
+    if check(command).is_err() || command.len() > UNATTENDED || risk(command).is_some() {
+        return false;
+    }
+    let lower = command.to_lowercase();
+    // Wherever they are written: after `xargs`, between quotes, in `$(…)`.
+    let asked = lower
+        .split(|c: char| c.is_whitespace() || ";|&()<>$`'\"{}=".contains(c))
+        .map(|word| word.trim_start_matches('\\'))
+        .map(|word| word.rsplit('/').next().unwrap_or(word))
+        .any(|word| {
+            matches!(
+                word,
+                "sudo"
+                    | "su"
+                    | "doas"
+                    | "pkexec"
+                    | "eval"
+                    | "rm"
+                    | "rmdir"
+                    | "shred"
+                    | "dd"
+                    | "mv"
+                    | "tee"
+                    | "truncate"
+                    | "crontab"
+                    | "userdel"
+                    | "groupdel"
+                    | "shutdown"
+                    | "reboot"
+                    | "halt"
+                    | "poweroff"
+                    | "kill"
+                    | "killall"
+                    | "pkill"
+                    | "-delete"
+                    | "-i"
+                    | "base64"
+                    | "sh"
+                    | "bash"
+                    | "zsh"
+            ) || word.starts_with("mkfs")
+        });
+    // A redirection that writes, the streams joined or thrown away aside.
+    let written = lower
+        .replace(">&1", "")
+        .replace(">&2", "")
+        .replace(">/dev/null", "")
+        .replace("> /dev/null", "");
+    !asked && !written.contains('>')
+}
