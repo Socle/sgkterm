@@ -133,9 +133,12 @@ be opened says why in its pane.
 The agent can ask to stop a `tail`, a `watch` or a command that hangs: a click on
 **Stop it (Ctrl+C)** sends Ctrl+C to the panes it names, and nothing else.
 
+When several panes of a tab are shared, each shows only its number in a corner. To
+stop sharing one of them, or the whole tab, right-click a pane.
+
 ## Without asking
 
-Clicking each command gets long. On the mark of a shared pane, **Ask only for
+Clicking each command gets long. Beside the answers to a request, **Ask only for
 risky commands…** lets the others run by themselves, and Ctrl+C with them, on the
 shared panes of that tab, for 30 minutes, after you confirmed. A red band stays
 above the tabs, with **Stop**. Panes shared later are not covered.

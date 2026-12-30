@@ -2461,7 +2461,8 @@ impl Render for TerminalView {
                     // Under the summary, so that it covers neither it nor, the
                     // time of a line, what is being typed.
                     .children(self.sync_mark(window, cx))
-                    .children(self.clipboard_mark(window, cx)),
+                    .children(self.clipboard_mark(window, cx))
+                    .children(self.agent_badge(window, cx)),
             )
             // Near the prompt, which is at the bottom.
             .children(self.fill_line(window, cx))

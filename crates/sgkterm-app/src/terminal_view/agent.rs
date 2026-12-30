@@ -409,20 +409,16 @@ impl TerminalView {
                     cx.listener(|_, _, _, cx| cx.emit(TerminalViewEvent::CommandSettings)),
                 ))
             })
-            .when(!unfollowed && !agents::trusts(number, cx), |mark| {
-                mark.child(
-                    outlined("agent-trust", Text::RunUnasked).on_click(
-                        cx.listener(|_, _, _, cx| cx.emit(TerminalViewEvent::AgentTrust)),
-                    ),
-                )
-            })
             .child(
                 outlined("agent-stop", Text::StopSharing).on_click(cx.listener(|_, _, _, cx| {
                     let view = cx.entity();
                     cx.defer(move |cx| agents::unshare(&view, cx));
                 })),
             );
-        let mut lines = vec![mark.into_any_element()];
+        let mut lines = Vec::new();
+        if !agents::shares_tab(number, cx) {
+            lines.push(mark.into_any_element());
+        }
         // What is asked of several panes is drawn once, across the window.
         if let Some(proposal) = agents::pending(number, cx)
             && proposal.what.panes().len() == 1
@@ -430,6 +426,40 @@ impl TerminalView {
             lines.push(self.agent_request(number, &proposal, theme, cx));
         }
         lines
+    }
+
+    pub(crate) fn agent_unfollowed(&self) -> bool {
+        self.terminal.readiness() == Readiness::Unfollowed
+    }
+
+    /// The number of the pane in its corner, where several panes of a tab are
+    /// shared and a mark on each would repeat the same.
+    pub(super) fn agent_badge(&self, window: &Window, cx: &gpui::App) -> Option<AnyElement> {
+        let number = self.agent_number?;
+        if !agents::shares_tab(number, cx) {
+            return None;
+        }
+        let theme = appearance::interface(window.appearance(), cx);
+        let (background, text) = theme.banner();
+        let badge = div()
+            .absolute()
+            .right_0()
+            .bottom_0()
+            .px_1()
+            .rounded_sm()
+            .bg(appearance::colour(background))
+            .text_color(appearance::colour(text))
+            .text_size(px(11.0))
+            .child(SharedString::from(if self.agent_unfollowed() {
+                let without = cx
+                    .global::<Preferences>()
+                    .language
+                    .text(Text::WithoutTracking);
+                format!("{number} — {without}")
+            } else {
+                number.to_string()
+            }));
+        Some(badge.into_any_element())
     }
 
     /// The request waiting on this pane among several, for the window to draw.
@@ -477,6 +507,20 @@ impl TerminalView {
         let said = |text: String| div().child(SharedString::from(text));
         let danger = appearance::colour(theme.ansi[1]);
         let buttons = div().flex().flex_wrap().gap_2();
+        // Offered where the clicks are: beside the answers, while a pane asked
+        // is followed and not yet trusted.
+        let trustable = proposal.what.panes().iter().any(|&pane| {
+            let followed = if pane == number {
+                !self.agent_unfollowed()
+            } else {
+                agents::view_of(pane, cx).is_some_and(|view| !view.read(cx).agent_unfollowed())
+            };
+            followed && !agents::trusts(pane, cx)
+        });
+        let trust = trustable.then(|| {
+            button("agent-trust", Text::RunUnasked)
+                .on_click(cx.listener(|_, _, _, cx| cx.emit(TerminalViewEvent::AgentTrust)))
+        });
         match &proposal.what {
             What::Commands { .. } | What::Group { .. } => {
                 let Some(command) = proposal.next_command() else {
@@ -601,7 +645,8 @@ impl TerminalView {
                             },
                         )),
                     )
-                    .child(refuse);
+                    .child(refuse)
+                    .children(trust);
                 card.child(buttons).into_any_element()
             }
             What::Interrupt { panes } => {
@@ -619,7 +664,7 @@ impl TerminalView {
                 .when(numbers.len() > 1, |card| {
                     card.child(said(language.for_panes(&numbers.join(", "))))
                 })
-                .child(buttons.child(stop).child(refuse))
+                .child(buttons.child(stop).child(refuse).children(trust))
                 .into_any_element()
             }
             What::Read { path, .. } => {

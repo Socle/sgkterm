@@ -233,6 +233,19 @@ fn drop_forbidden(cx: &mut App) {
     }
 }
 
+/// Whether other panes of its tab are shared too: one band then says it for all.
+pub fn shares_tab(number: u32, cx: &App) -> bool {
+    let panes = &cx.global::<Agents>().panes;
+    panes
+        .iter()
+        .find(|shared| shared.number == number)
+        .is_some_and(|found| {
+            panes.iter().any(|other| {
+                other.number != number && other.tab == found.tab && other.view.upgrade().is_some()
+            })
+        })
+}
+
 /// The shared panes still there, with their numbers.
 pub fn shared(cx: &App) -> Vec<(u32, Entity<TerminalView>)> {
     cx.global::<Agents>()
