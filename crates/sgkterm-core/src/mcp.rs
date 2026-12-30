@@ -695,7 +695,9 @@ fn propose(
         ""
     };
     Ok(format!(
-        "Request {id} shown to the user. Ask proposal_status for the answer.{note}"
+        "Request {id} is shown in the SGKterm window. Tell the user now, in your reply, \
+         what you ask and that they are to answer it in SGKterm, then ask proposal_status \
+         for the answer.{note}"
     ))
 }
 

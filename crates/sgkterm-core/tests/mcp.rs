@@ -204,6 +204,8 @@ fn a_command_waits_for_the_user() {
     let asked = json!({"terminal": 3, "command": "df -h", "reason": "disk"});
     let (failed, said) = call(&mut host, "propose_command", asked.clone());
     assert!(!failed && said.contains("1"), "{said}");
+    // The user is in another window: the agent is to say where to answer.
+    assert!(said.contains("Tell the user"), "{said}");
     assert!(call(&mut host, "propose_command", asked).0, "one at a time");
     let hidden = json!({"terminal": 3, "command": "df\nrm x", "reason": "r"});
     host.proposals.settle(1, State::Refused);
