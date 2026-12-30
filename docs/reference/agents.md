@@ -135,10 +135,13 @@ The agent can ask to stop a `tail`, a `watch` or a command that hangs: a click o
 
 ## Without asking
 
-Clicking each command gets long. On the mark of a shared pane, **Run without
-asking…** lets the agent's commands run by themselves on the shared panes of that
-tab, for 30 minutes, after you confirmed. A red band stays above the tabs, with
-**Stop**. Panes shared later are not covered.
+Clicking each command gets long. On the mark of a shared pane, **Ask only for
+risky commands…** lets the others run by themselves, and Ctrl+C with them, on the
+shared panes of that tab, for 30 minutes, after you confirmed. A red band stays
+above the tabs, with **Stop**. Panes shared later are not covered.
+
+A new command stops what runs in its pane first, **also what you started
+yourself**. A later step of a plan waits for the former one instead.
 
 **What you accept:** the agent can then change or break those machines without you
 seeing it coming, also when a text it read, a line of a log for instance, misled
@@ -146,7 +149,7 @@ it.
 
 These still take a click: `sudo`, `su` and the like; commands recognised as
 destroying, stopping or writing a file (`rm`, `systemctl restart`, `mv`, `>`,
-`sh -c`…); files; servers to open; Ctrl+C. The list is a safety net, **not a
+`sh -c`…); files; servers to open. The list is a safety net, **not a
 guarantee**: a script, or a command written in an unusual way, gets through it.
 A command also waits while its pane is not followed or not at an empty prompt.
 SGKterm never types a password for the agent, and the report says which commands

@@ -56,12 +56,19 @@ impl Trust {
             .max()
     }
 
-    /// Whether a request runs without a click: a command waiting, that needs
-    /// none, for panes all trusted. Files, servers and Ctrl+C always take one.
+    /// Whether a request runs without a click: Ctrl+C, or a command that
+    /// needs none, waiting for panes all trusted. Files and servers always take
+    /// one.
     pub fn allows(&self, proposal: &Proposal, now: Instant) -> bool {
-        matches!(proposal.what, What::Commands { .. } | What::Group { .. })
+        let asked = match proposal.what {
+            What::Interrupt { .. } => true,
+            What::Commands { .. } | What::Group { .. } => {
+                proposal.next_command().is_some_and(unattended)
+            }
+            _ => false,
+        };
+        asked
             && proposal.state == State::Pending
-            && proposal.next_command().is_some_and(unattended)
             && proposal
                 .what
                 .panes()

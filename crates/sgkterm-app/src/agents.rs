@@ -6,7 +6,7 @@
 //! local socket they come by. Nothing listens until the user allows it.
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     fs,
     io::{self, BufRead, BufReader, Read, Write},
     os::unix::{
@@ -77,6 +77,8 @@ struct Agents {
     armed: Option<u64>,
     /// Where commands run without a click, as the user said.
     trust: Trust,
+    /// The requests whose panes were sent Ctrl+C without a click, once each.
+    stopped: HashSet<u64>,
     /// Whether the thread of those runs is going.
     running: bool,
     held: HashMap<u32, Instant>,
@@ -423,6 +425,28 @@ fn run_unasked(cx: &mut App) -> bool {
             .collect()
     };
     for id in waiting {
+        let Some(proposal) = request(id, cx) else {
+            continue;
+        };
+        if proposal.settling(now) {
+            continue;
+        }
+        if matches!(proposal.what, What::Interrupt { .. }) {
+            cx.global_mut::<Agents>().proposals.mark_unattended(id);
+            interrupt(id, cx);
+            continue;
+        }
+        // What runs is in the way of a new command: it is stopped, as the user
+        // would. Never for a later step of a plan, which waits for the former.
+        let running = proposal
+            .what
+            .panes()
+            .iter()
+            .any(|&number| view_of(number, cx).is_some_and(|view| view.read(cx).agent_runs()));
+        if running && proposal.done == 0 && cx.global_mut::<Agents>().stopped.insert(id) {
+            interrupt(id, cx);
+            continue;
+        }
         let ready = request(id, cx).is_some_and(|proposal| {
             !proposal.settling(now)
                 && proposal.what.panes().iter().all(|&number| {

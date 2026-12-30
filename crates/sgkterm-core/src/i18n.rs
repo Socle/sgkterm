@@ -107,15 +107,15 @@ texts! {
     /// Body of the notification of a request made while SGKterm is not in front.
     AgentWaits => ("An agent is waiting for your answer.", "Un agent attend votre réponse.", "Un agente espera tu respuesta."),
     /// On the mark of a shared pane, to let commands run without a click.
-    RunUnasked => ("Run without asking…", "Exécuter sans demander…", "Ejecutar sin preguntar…"),
+    RunUnasked => ("Ask only for risky commands…", "Ne demander que pour les commandes sensibles…", "Preguntar solo por órdenes sensibles…"),
     /// Title of the question before.
-    RunUnaskedTitle => ("Run the agent’s commands without asking?", "Exécuter les commandes de l’agent sans demander ?", "¿Ejecutar las órdenes del agente sin preguntar?"),
+    RunUnaskedTitle => ("Ask you only for risky commands?", "Ne vous demander que pour les commandes sensibles ?", "¿Preguntarle solo por las órdenes sensibles?"),
     /// What then runs alone, and for how long.
-    RunUnaskedWhat => ("For 30 minutes, on the shared panes of this tab, its commands run as soon as the prompt is ready.", "Pendant 30 minutes, sur les panneaux partagés de cet onglet, ses commandes partent dès que l’invite est prête.", "Durante 30 minutos, en los paneles compartidos de esta pestaña, sus órdenes salen en cuanto el indicador esté listo."),
+    RunUnaskedWhat => ("For 30 minutes, on the shared panes of this tab, the agent’s other commands and Ctrl+C run by themselves, stopping what runs there, also what you started.", "Pendant 30 minutes, sur les panneaux partagés de cet onglet, les autres commandes de l’agent et Ctrl+C partent seuls, en arrêtant ce qui tourne, même ce que vous avez lancé.", "Durante 30 minutos, en los paneles compartidos de esta pestaña, las demás órdenes del agente y Ctrl+C salen solos, deteniendo lo que se ejecuta, también lo que usted lanzó."),
     /// What may happen.
     RunUnaskedHarm => ("It can then change or break these machines without you seeing it coming, also if a text it read misled it.", "Il peut alors modifier ou casser ces machines sans que vous le voyiez venir, y compris trompé par un texte qu’il a lu.", "Puede entonces modificar o dañar estas máquinas sin que usted lo vea venir, también si un texto leído lo engaña."),
     /// What still takes a click.
-    RunUnaskedStill => ("sudo, commands known to destroy or write a file, files, servers to open and Ctrl+C still take a click. That list is not complete.", "sudo, les commandes reconnues comme destructrices ou écrivant un fichier, les fichiers, les serveurs à ouvrir et Ctrl+C demandent toujours un clic. Cette liste n’est pas complète.", "sudo, las órdenes reconocidas como destructivas o que escriben un archivo, los archivos, los servidores por abrir y Ctrl+C siguen pidiendo un clic. La lista no es completa."),
+    RunUnaskedStill => ("Still asked: sudo, commands known to destroy or write a file, files and servers to open. That list is not complete.", "Toujours demandés : sudo, les commandes reconnues comme destructrices ou écrivant un fichier, les fichiers et les serveurs à ouvrir. Cette liste n’est pas complète.", "Se siguen preguntando: sudo, las órdenes reconocidas como destructivas o que escriben un archivo, los archivos y los servidores por abrir. La lista no es completa."),
     /// Name of the settings category.
     CategoryAgents => ("Agents", "Agents", "Agentes"),
     /// Title of the question before agents are allowed.
@@ -2831,9 +2831,9 @@ impl Language {
     /// The band shown while commands of agents run without a click.
     pub fn runs_unasked(self, panes: usize, minutes: u64) -> String {
         self.choose(
-            format!("Agent commands run without asking in {panes} pane(s), {minutes} min left."),
-            format!("Les commandes de l’agent s’exécutent sans demander dans {panes} panneau(x), encore {minutes} min."),
-            format!("Las órdenes del agente se ejecutan sin preguntar en {panes} panel(es), quedan {minutes} min."),
+            format!("Only risky commands are asked in {panes} pane(s), the others run by themselves: {minutes} min left."),
+            format!("Seules les commandes sensibles sont demandées dans {panes} panneau(x), les autres partent seules : encore {minutes} min."),
+            format!("Solo se preguntan las órdenes sensibles en {panes} panel(es), las demás salen solas: quedan {minutes} min."),
         )
     }
 

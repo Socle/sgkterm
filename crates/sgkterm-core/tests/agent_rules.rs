@@ -376,6 +376,11 @@ fn a_trust_holds_for_its_panes_and_for_a_while() {
     trust.give(&[2], start);
     assert!(trust.allows(asked, start));
     assert!(!trust.allows(asked, start + Duration::from_secs(31 * 60)));
+    // Ctrl+C is part of what the user let go without a click.
+    let stop = proposals.add(What::Interrupt { panes: vec![1] }, "enough".into(), start);
+    let stop = proposals.get(stop).expect("kept");
+    assert!(trust.allows(stop, start));
+    let asked = proposals.get(id).expect("kept");
     trust.revoke(2);
     assert!(!trust.allows(asked, start));
     assert_eq!(trust.left(start), Some(Duration::from_secs(30 * 60)));
