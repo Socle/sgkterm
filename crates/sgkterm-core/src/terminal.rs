@@ -19,6 +19,7 @@ pub use marks::Mark;
 pub use pictures::{LIMIT as PICTURES_LIMIT, Picture, PictureSlice};
 pub use settle::{LEAST_COLUMNS, Resizing, SETTLED};
 
+pub use commands::{CommandRecord, Followed};
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::{Arc, Mutex, PoisonError},
@@ -633,12 +634,37 @@ impl Terminal {
         let Some(last) = written else {
             return String::new();
         };
-        let first = (last - count.saturating_sub(1) as i32).max(-history);
+        let back = i32::try_from(count.saturating_sub(1)).unwrap_or(i32::MAX);
+        let first = last.saturating_sub(back).max(-history);
+        self.visible(Line(first), 0, Line(last))
+    }
+
+    /// The lines holding `words`, whatever their case: at most the last
+    /// `count`, the oldest first.
+    pub fn matching_lines(&self, words: &str, count: usize) -> Vec<String> {
+        let words = words.to_lowercase();
+        let mut found: Vec<_> = self
+            .last_lines(usize::MAX)
+            .lines()
+            .rev()
+            .filter(|line| line.to_lowercase().contains(&words))
+            .take(count)
+            .map(str::to_owned)
+            .collect();
+        found.reverse();
+        found
+    }
+
+    /// What shows from a column of a row to the end of another, wrapped lines
+    /// joined: neither what was left on them nor what is shown hidden.
+    fn visible(&self, first: Line, from: usize, last: Line) -> String {
         let edge = Column(self.term.columns() - 1);
         let mut text = String::new();
-        for line in first..=last {
-            let row = &self.term.grid()[Line(line)];
-            for column in 0..self.term.columns() {
+        let mut line = first;
+        while line <= last {
+            let row = &self.term.grid()[line];
+            let from = if line == first { from } else { 0 };
+            for column in from..self.term.columns() {
                 let cell = &row[Column(column)];
                 if cell
                     .flags
@@ -655,6 +681,7 @@ impl Terminal {
                 text.truncate(text.trim_end_matches(' ').len());
                 text.push('\n');
             }
+            line += 1;
         }
         commands::without_marks(&text).trim_end().to_owned()
     }

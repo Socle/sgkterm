@@ -1,0 +1,111 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! What a shared pane gives an agent: command by command, what is new, and
+//! what is searched.
+
+use sgkterm_core::{
+    terminal::{Terminal, TerminalSize},
+    theme::Theme,
+};
+
+fn terminal(rows: u16, history: usize) -> Terminal {
+    Terminal::new(TerminalSize::new(40, rows), history, Theme::dark())
+}
+
+/// A command as a shell signalling them writes it, ended with a status.
+fn run(terminal: &mut Terminal, command: &str, output: &str, status: Option<i32>) {
+    let text = format!("\x1b]133;A\x07$ \x1b]133;B\x07{command}\r\n\x1b]133;C\x07{output}");
+    terminal.advance(text.as_bytes());
+    if let Some(status) = status {
+        terminal.advance(format!("\x1b]133;D;{status}\x07").as_bytes());
+    }
+}
+
+#[test]
+fn each_command_comes_with_its_output_and_status() {
+    let mut terminal = terminal(10, 100);
+    run(&mut terminal, "true", "", Some(0));
+    run(&mut terminal, "ls /nowhere", "no such file\r\n", Some(2));
+    run(&mut terminal, "tail -f log", "one\r\n", None);
+    let records = terminal.command_records(10);
+    let seen: Vec<_> = records
+        .iter()
+        .map(|record| {
+            (
+                record.command.as_str(),
+                record.output.as_str(),
+                record.status,
+                record.running,
+            )
+        })
+        .collect();
+    assert_eq!(
+        seen,
+        [
+            ("true", "", Some(0), false),
+            ("ls /nowhere", "no such file", Some(2), false),
+            ("tail -f log", "one", None, true),
+        ]
+    );
+    assert_eq!(terminal.command_records(1).len(), 1);
+    assert_eq!(terminal.command_records(1)[0].command, "tail -f log");
+}
+
+#[test]
+fn a_shell_that_says_nothing_gives_no_record() {
+    let mut terminal = terminal(5, 10);
+    terminal.advance(b"$ ls\r\nfile\r\n$ ");
+    assert!(terminal.command_records(10).is_empty());
+}
+
+#[test]
+fn only_what_is_new_is_followed() {
+    let mut terminal = terminal(4, 100);
+    terminal.advance(b"one\r\ntwo\r\n");
+    let first = terminal.follow(None, 500);
+    assert_eq!((first.text.as_str(), first.lost), ("one\ntwo", false));
+    let same = terminal.follow(first.position, 500);
+    assert_eq!(same.text, "");
+    assert_eq!(same.position, first.position);
+    // A line being written waits for its end.
+    terminal.advance(b"three\r\nfour");
+    let next = terminal.follow(first.position, 500);
+    assert_eq!((next.text.as_str(), next.lost), ("three", false));
+    terminal.advance(b"\r\n");
+    assert_eq!(terminal.follow(next.position, 500).text, "four");
+}
+
+#[test]
+fn lines_gone_from_the_history_are_told() {
+    let mut terminal = terminal(3, 5);
+    terminal.advance(b"start\r\n");
+    let first = terminal.follow(None, 500);
+    for number in 0..50 {
+        terminal.advance(format!("line {number}\r\n").as_bytes());
+    }
+    let next = terminal.follow(first.position, 500);
+    assert!(next.lost);
+    assert!(next.text.ends_with("line 49"));
+}
+
+#[test]
+fn the_screen_of_a_full_screen_program_is_given_as_it_is() {
+    let mut terminal = terminal(4, 100);
+    terminal.advance(b"before\r\n\x1b[?1049h\x1b[Htop: 3 tasks");
+    assert!(terminal.full_screen());
+    assert_eq!(terminal.last_lines(500), "top: 3 tasks");
+    assert!(terminal.command_records(5).is_empty());
+}
+
+#[test]
+fn a_search_gives_the_lines_holding_the_words() {
+    let mut terminal = terminal(4, 100);
+    terminal.advance(b"ok\r\nError: disk\r\nfine\r\nanother error\r\n");
+    assert_eq!(
+        terminal.matching_lines("ERROR", 10),
+        ["Error: disk", "another error"]
+    );
+    assert_eq!(terminal.matching_lines("error", 1), ["another error"]);
+}
