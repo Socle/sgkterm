@@ -60,6 +60,9 @@ lay() {
     binary=$2
     install -D -m 0755 "$binary" "$stage/usr/bin/sgkterm"
     strip --strip-unneeded "$stage/usr/bin/sgkterm"
+    # What an agent runs to reach the application, built beside it.
+    install -D -m 0755 "$(dirname "$binary")/sgkterm-mcp" "$stage/usr/bin/sgkterm-mcp"
+    strip --strip-unneeded "$stage/usr/bin/sgkterm-mcp"
     install -D -m 0644 packaging/linux/com.sgkterm.desktop.desktop \
         "$stage/usr/share/applications/com.sgkterm.desktop.desktop"
     install -D -m 0644 crates/sgkterm-app/assets/icon/mark-light.svg \
@@ -135,6 +138,7 @@ cp -a $work/rpm/. %{buildroot}/
 %files
 %defattr(-,root,root,-)
 /usr/bin/sgkterm
+/usr/bin/sgkterm-mcp
 /usr/share/applications/com.sgkterm.desktop.desktop
 /usr/share/icons/hicolor/scalable/apps/com.sgkterm.desktop.svg
 /usr/share/doc/sgkterm

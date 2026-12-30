@@ -136,6 +136,8 @@ contents=$app/Contents
 rm -rf "$app"
 mkdir -p "$contents/MacOS" "$contents/Frameworks" "$contents/Resources/Licenses"
 cp "$target/$profile/sgkterm" "$contents/MacOS/sgkterm"
+# What an agent runs to reach the application: it sits beside it.
+cp "$target/$profile/sgkterm-mcp" "$contents/MacOS/sgkterm-mcp"
 cp "$prefix"/licenses/* "$contents/Resources/Licenses/"
 cp LICENSE "$contents/Resources/Licenses/SGKterm.txt"
 cp crates/sgkterm-app/assets/fonts/OFL.txt "$contents/Resources/Licenses/JetBrains-Mono.txt"
@@ -175,6 +177,7 @@ carry() {
 code() {
     find "$contents/Frameworks" "$contents/PlugIns" -type f ! -path '*.framework/*'
     echo "$contents/MacOS/sgkterm"
+    echo "$contents/MacOS/sgkterm-mcp"
 }
 case $root in
 *[[:space:]]*)

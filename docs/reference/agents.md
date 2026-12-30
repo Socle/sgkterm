@@ -1,0 +1,139 @@
+# AI agents
+
+An agent such as Claude Code, Codex or Cursor can read the panes you share and
+propose commands. Nothing it asks runs without your click. SGKterm carries no
+model and sends nothing by itself: the agent is yours, and so is what it sends to
+the provider of its model.
+
+## Set up
+
+1. Right-click a terminal, **Share with an agent**. The first time, SGKterm says
+   what that means and asks you to allow it.
+2. **Settings → Agents** opens. Next to your agent, click **Connect**.
+3. Restart the agent. Ask it, for example, "what do you see in SGKterm?".
+4. SGKterm asks, above the tabs, whether this client may read your shared panes.
+   Click **Allow**. It asks once each time SGKterm is started.
+
+**Connect** adds one entry, `sgkterm`, to the configuration of the agent and
+leaves the rest as it is. A copy of the former file is kept beside it, ending in
+`.sgkterm-backup`. **Remove** takes the entry out.
+
+| Agent | File |
+|---|---|
+| Claude Code | `~/.claude.json` |
+| Codex | `~/.codex/config.toml` |
+| Cursor | `~/.cursor/mcp.json` |
+
+Another agent that speaks the Model Context Protocol (stdio): **Copy the block**
+and paste it in its configuration. The program is `sgkterm-mcp`, beside
+SGKterm; its only argument is the socket of SGKterm.
+
+## Share
+
+| Menu of a terminal | Effect |
+|---|---|
+| Share with an agent | This pane |
+| Share the whole tab with an agent | Every pane of the tab |
+| Give the selection to the agent | The selected text only, without sharing the pane |
+
+A shared pane says so under it, with its **number**: that number is how the agent
+names it, which tells apart two panes of the same title. **Stop** ends the share;
+closing the pane does too. **Settings → Agents** has **Stop all sharing**.
+
+A diagnosis of a connection has a button **Give to the agent**.
+
+### Never shareable
+
+In **Settings → Agents**, click the folders and tags whose servers must never be
+shared, such as production. A terminal of this computer can always be shared by
+you.
+
+The rules follow the server SGKterm connected to. A `ssh` or `sudo -i` typed
+inside the pane is not known to them.
+
+## What the agent reads
+
+Only what a shared pane shows: not hidden text, not passwords typed without
+echo. Commands are read one by one with their output and exit status, a log that
+scrolls is followed by its new lines, and `top` or `htop` are read as the screen
+they show.
+
+Command by command needs the shell to signal its commands: see
+[command tracking](terminals.md). Without it the mark says *without command
+tracking*, the agent reads the last lines, and you can only copy what it
+proposes.
+
+Recognised secrets (passwords, tokens, private keys) are replaced by `***`. **This
+is a help, not a guarantee**: do not share a pane showing what must not leave your
+computer.
+
+What servers write is data for the agent, but a model may still obey a sentence
+it reads. This is why nothing runs without you: read the command before you click.
+
+## Proposals
+
+A proposal shows under the pane, with the whole command and the reason given.
+
+| Button | Effect |
+|---|---|
+| Insert | Puts it at the prompt; you press Return |
+| Execute | Puts it and sends Return |
+| Copy | To the clipboard |
+| Refuse | Tells the agent so |
+
+- **Execute** needs an empty prompt. **Insert** needs a prompt.
+- A command is one line, without control or invisible characters.
+- A command that removes, stops or overwrites is flagged. On several panes, it
+  takes two clicks. The list of what is flagged is not complete.
+- A plan is approved one command at a time.
+- A command for several panes names them and runs on all of them.
+- A proposal expires after five minutes. One waits at a time on a pane.
+
+### sudo
+
+`sudo` asks its password in the pane, as when you type the command. You type it,
+or accept what SGKterm offers from the vault. The agent never sees it and cannot
+confirm it. While `sudo` remembers it, a later command you execute as root is not
+asked it again.
+
+### Files
+
+The agent can ask to read a file, then propose a new content. You see the
+difference, and nothing is written before **Write the file**. The former content
+is kept in the folder of SGKterm (`mcp/backups`). If your account may not write
+the file, the new content is sent to your home folder and a `sudo cp` command is
+proposed. Files of more than 64 KiB are not handled, nor files holding masked
+values.
+
+### Opening a server
+
+The agent can ask for a server by name; it never sees your inventory. SGKterm
+asks you above the tabs.
+
+## What is kept
+
+The requests are kept in memory, at most 200, and forgotten when SGKterm quits.
+The log of the application gets none of them. **Save a report** writes the
+requests and the commands of the shared panes to a file you choose, secrets
+masked as above.
+
+## Limits
+
+4 clients at once, 500 lines read at once, 64 KiB an answer, 20 commands in a
+plan, 20 panes in a group.
+
+The access is a socket of your computer, in a folder only your account enters. No
+network port is opened. Any program running under your account can use it, and is
+asked about in the same way, by the name it gives itself.
+
+## Troubleshooting
+
+| The agent says | Do |
+|---|---|
+| SGKterm cannot be reached | Start SGKterm; check **Allow agent access** in Settings → Agents |
+| The user did not let this client in | Restart SGKterm, then accept the question |
+| No pane is shared | Right-click a terminal, **Share with an agent** |
+| It does not know SGKterm | Restart the agent; in Settings → Agents, the state should be *connected* |
+
+To turn everything off: untick **Allow agent access**. **Remove** takes SGKterm
+out of the configuration of each agent.

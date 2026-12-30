@@ -130,6 +130,14 @@ templates for FreeIPA and Active Directory (replace the example names).
 - **Run one command on many servers:** right click a folder or a tag, then
   *Run a command*.
 
+## Work with an AI agent
+
+Right-click a terminal, **Share with an agent**: your agent (Claude Code, Codex,
+Cursor, or another speaking MCP) reads that pane and proposes commands you insert
+or execute. **Share the whole tab** does it for every pane. The first time,
+SGKterm asks, then **Settings → Agents** connects your agent in one click. See
+[AI agents](reference/agents.md).
+
 ## Pictures
 
 SGKterm shows the PNG, JPEG and GIF pictures that a program sends it with the

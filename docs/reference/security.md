@@ -102,6 +102,12 @@ secure input keeps other programs from reading the keyboard.
 The key list copies a public key, or creates an Ed25519 key. It never replaces a
 file.
 
+## AI agents
+
+Off until allowed. An agent reads only the panes shared with it and acts only
+through a proposal you click. It reaches SGKterm by a local socket, without any
+network port. See [AI agents](agents.md).
+
 ## Log
 
 A small local log, in `~/Library/Logs/SGKterm` (macOS) or
