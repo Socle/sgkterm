@@ -8,6 +8,7 @@ use std::{
     cell::Cell,
     rc::Rc,
     sync::atomic::{AtomicU64, Ordering},
+    time::SystemTime,
 };
 
 use gpui::{
@@ -23,8 +24,9 @@ use sgkterm_core::{
     pane_choice::{PaneChoice, PaneChooser},
     recent::Destination,
     session::{LocalShell, spawn_local},
+    settings_page::Category,
     sftp::Way,
-    ssh::{Opening, SshRequest, destination_as},
+    ssh::{Opening, SshRequest, answers, destination_as},
     tabs,
     terminal::TerminalSize,
     theme::alert_colours,
@@ -38,9 +40,10 @@ use crate::{
     dialog_view::{DialogEvent, DialogView},
     preferences,
     secrets::Secrets,
-    servers,
+    servers::{self, Servers},
+    settings_view::Start,
     terminal_view::{TerminalView, TerminalViewEvent},
-    tickets::Tickets,
+    tickets::{self, Tickets},
 };
 
 /// Width of a cell assumed before any terminal is drawn.
@@ -217,6 +220,9 @@ impl MainWindow {
                 main.typed(view, typed.clone(), window, cx);
             }
             TerminalViewEvent::Reconnect => main.reconnect(view, window, cx),
+            TerminalViewEvent::CommandSettings => {
+                main.open_settings(Start::Category(Category::Terminal), window, cx);
+            }
             TerminalViewEvent::FillEach => main.fill_each(view, cx),
             TerminalViewEvent::AddSudoPassword(account) => {
                 main.write_password(None, Some(account), window, cx);
@@ -404,8 +410,166 @@ impl MainWindow {
         }
     }
 
-    /// Has the connections of new panes open in turn.
+    /// Has the connections of new panes open in turn. Those that call for a
+    /// Kerberos ticket there is none of wait for the user to say first.
     pub(super) fn queue(
+        &mut self,
+        views: &[Entity<TerminalView>],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if cx.global::<Tickets>().status.holds(SystemTime::now()) {
+            return self.queue_now(views, window, cx);
+        }
+        let directory = cx.global::<Servers>().inventory.keys();
+        let (waiting, ready): (Vec<_>, Vec<_>) = views
+            .iter()
+            .cloned()
+            .partition(|view| view.read(cx).needs_ticket(&directory));
+        self.queue_now(&ready, window, cx);
+        if !waiting.is_empty() {
+            self.hold(waiting, window, cx);
+        }
+    }
+
+    /// Keeps connections until the ticket they call for is there, or done
+    /// without.
+    fn hold(
+        &mut self,
+        views: Vec<Entity<TerminalView>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let waiting = cx
+            .global::<Preferences>()
+            .language
+            .text(Text::WaitingForTicket);
+        for view in &views {
+            view.update(cx, |view, cx| view.note(waiting, cx));
+        }
+        self.held.extend(views);
+        // What was last seen may be old: nothing is asked before looking again.
+        let look = tickets::look(cx);
+        let requests: Vec<_> = self
+            .held
+            .iter()
+            .filter_map(|view| Some((view.clone(), view.read(cx).waiting_request()?)))
+            .collect();
+        cx.spawn_in(window, async move |main, cx| {
+            look.await;
+            // Looked for together: a password is not asked for a server that
+            // does not answer.
+            let probes: Vec<_> = requests
+                .into_iter()
+                .map(|(view, request)| {
+                    let probe = cx.background_executor().spawn(async move {
+                        let server = request.route.first().map(|hop| hop.address.to_string());
+                        (!answers(&request)).then_some(server).flatten()
+                    });
+                    (view, probe)
+                })
+                .collect();
+            let mut silent = Vec::new();
+            for (view, probe) in probes {
+                if let Some(server) = probe.await {
+                    silent.push((view, server));
+                }
+            }
+            let _ = main.update_in(cx, |main, window, cx| {
+                main.drop_silent(silent, window, cx);
+                main.ask_for_held(window, cx);
+            });
+        })
+        .detach();
+    }
+
+    /// Leaves unopened the connections kept whose server does not answer. With a
+    /// ticket there meanwhile, they go on with the others.
+    fn drop_silent(
+        &mut self,
+        silent: Vec<(Entity<TerminalView>, String)>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if cx.global::<Tickets>().status.holds(SystemTime::now()) {
+            return;
+        }
+        let language = cx.global::<Preferences>().language;
+        for (view, server) in silent {
+            let Some(rank) = self.held.iter().position(|held| *held == view) else {
+                continue;
+            };
+            self.held.remove(rank);
+            let why = language.unanswered(&server);
+            view.update(cx, |view, cx| view.not_connected(&why, cx));
+        }
+        // None is left to ask a ticket for.
+        if self.held.is_empty() && self.held_dialog.take().is_some() {
+            self.dismiss(window, cx);
+        }
+    }
+
+    /// Asks for the ticket the connections kept call for.
+    fn ask_for_held(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.held.is_empty() {
+            return;
+        }
+        if cx.global::<Tickets>().status.holds(SystemTime::now()) {
+            return self.release_held(window, cx);
+        }
+        let shown = matches!((&self.overlay, &self.held_dialog),
+            (Some(Overlay::Ticket(shown)), Some(held)) if shown == held);
+        if !shown {
+            self.show_ticket(window, cx);
+        }
+        let Some(Overlay::Ticket(dialog)) = &self.overlay else {
+            return self.give_up_held(cx);
+        };
+        let (language, count) = (cx.global::<Preferences>().language, self.held.len());
+        dialog.update(cx, |view, cx| {
+            view.dialog.holding(language, count);
+            cx.notify();
+        });
+        self.held_dialog = Some(dialog.clone());
+    }
+
+    /// Opens the connections kept, with the ticket there is now.
+    pub(super) fn release_held(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.held_dialog = None;
+        let mut views = std::mem::take(&mut self.held);
+        // A pane closed meanwhile is left alone.
+        views.retain(|view| {
+            self.tabs
+                .iter()
+                .flat_map(Tab::views)
+                .any(|own| own == *view)
+        });
+        for view in &views {
+            let Origin::Remote { typed, .. } = view.read(cx).origin.clone() else {
+                continue;
+            };
+            // Made again: the account and the cache may follow the new ticket.
+            if let Ok((request, _)) = self.connection(&typed, cx) {
+                view.update(cx, |view, _| view.connect_later(request));
+            }
+        }
+        self.queue_now(&views, window, cx);
+    }
+
+    /// Leaves unopened the connections kept.
+    pub(super) fn give_up_held(&mut self, cx: &mut Context<Self>) {
+        self.held_dialog = None;
+        let why = cx
+            .global::<Preferences>()
+            .language
+            .text(Text::TicketNotObtained);
+        for view in std::mem::take(&mut self.held) {
+            view.update(cx, |view, cx| view.not_connected(why, cx));
+        }
+    }
+
+    /// Has connections open in turn.
+    fn queue_now(
         &mut self,
         views: &[Entity<TerminalView>],
         window: &mut Window,

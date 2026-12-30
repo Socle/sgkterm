@@ -8,7 +8,12 @@
 //! interface answers them through [`Session::answer`](crate::session::Session::answer).
 
 use crate::vault::SecretId;
-use std::{fmt, path::PathBuf, time::Duration};
+use std::{
+    fmt,
+    net::{TcpStream, ToSocketAddrs},
+    path::PathBuf,
+    time::Duration,
+};
 
 use zeroize::Zeroizing;
 
@@ -39,7 +44,7 @@ pub use known_hosts::{HostKeyVerdict, KnownHosts, KnownHostsError};
 pub use proxy::{BadProxy, ProxyError, ProxyKind, ProxySpec, proxy_tunnel};
 pub use route::{
     Applied, Defaults, Opening, RouteError, Setting, SettingOrigin, agent_socket, applied,
-    destination, destination_as, route,
+    destination, destination_as, needs_ticket, route,
 };
 pub(crate) use route::{ordered_groups, split_port};
 pub use turns::PasswordTurns;
@@ -485,6 +490,25 @@ pub enum Answer {
     Skip,
     /// Give up the connection.
     Cancel,
+}
+
+/// How long a server is looked for before nothing is asked of the user for it.
+const LOOKED_FOR: Duration = Duration::from_secs(3);
+
+/// Whether the first server on the way takes a connection, on which nothing is
+/// sent. Behind a proxy that cannot be told, and it is taken to.
+pub fn answers(request: &SshRequest) -> bool {
+    let Some(hop) = request.route.first() else {
+        return true;
+    };
+    if request.proxy.is_some() {
+        return true;
+    }
+    (hop.address.host(), hop.address.port())
+        .to_socket_addrs()
+        .is_ok_and(|mut found| {
+            found.any(|address| TcpStream::connect_timeout(&address, LOOKED_FOR).is_ok())
+        })
 }
 
 /// Why a session could not be opened, or was lost.

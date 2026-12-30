@@ -7,6 +7,7 @@
 mod scrollbar;
 
 use std::{
+    collections::BTreeMap,
     fs::File,
     ops::Range,
     sync::Arc,
@@ -39,7 +40,8 @@ use sgkterm_core::{
     recording,
     session::{Batch, Progress, Session, SessionEnd, SessionEvent, gather},
     sftp::{Kind, Way},
-    ssh::{Answer, Hop, Question, Secret, SshError, SshRequest, connect, printable},
+    shell_marks::{Followed, Unfollowed, unfollowed},
+    ssh::{Answer, Hop, Question, Secret, SshError, SshRequest, connect, needs_ticket, printable},
     summary,
     sync::{Typed, mark_on_top},
     terminal::{CellPoint, Resizing, SelectionKind, Step, Terminal, TerminalEvent, TerminalSize},
@@ -91,6 +93,8 @@ pub enum TerminalViewEvent {
     FillEach,
     /// The user wants to keep a password for sudo, for this account name.
     AddSudoPassword(String),
+    /// The settings that have shells signal their commands are asked for.
+    CommandSettings,
     /// Its session is no longer opening: it reached its shell, or it is over.
     Settled,
     /// The program ended successfully: the view has nothing left to show.
@@ -122,6 +126,10 @@ pub struct TerminalView {
     session: Option<Session>,
     /// A connection waiting for its turn to open.
     pending: Option<Box<SshRequest>>,
+    /// Why the commands cannot be gone through, once it was tried.
+    unfollowed: Option<Unfollowed>,
+    /// Whether the server was asked to signal its commands when opened.
+    sent_signals: bool,
     /// What the session was opened with, to open it again once it ended.
     kept: Option<Box<SshRequest>>,
     /// Where the session comes from, to open it again.
@@ -297,6 +305,8 @@ impl TerminalView {
             terminal,
             session,
             pending: None,
+            unfollowed: None,
+            sent_signals: false,
             kept: None,
             origin,
             sensitive: false,
@@ -378,6 +388,31 @@ impl TerminalView {
         })
     }
 
+    /// Whether the connection waiting to be opened calls for a Kerberos ticket.
+    pub fn needs_ticket(&self, directory: &BTreeMap<String, Vec<String>>) -> bool {
+        self.pending
+            .as_ref()
+            .is_some_and(|request| needs_ticket(&request.route, directory))
+    }
+
+    /// The connection waiting to be opened.
+    pub fn waiting_request(&self) -> Option<SshRequest> {
+        self.pending.as_deref().cloned()
+    }
+
+    /// Gives up the connection waiting to be opened, saying why. It can still
+    /// be asked again.
+    pub fn not_connected(&mut self, why: &str, cx: &mut Context<Self>) {
+        if self.pending.take().is_none() {
+            return;
+        }
+        let language = cx.global::<Preferences>().language;
+        self.announce(why, cx);
+        self.note(language.text(Text::PressToReconnect), cx);
+        cx.emit(TerminalViewEvent::Changed);
+        cx.notify();
+    }
+
     /// Keeps a connection until its turn to open.
     pub fn connect_later(&mut self, request: SshRequest) {
         self.hop = request.route.last().cloned();
@@ -418,6 +453,8 @@ impl TerminalView {
                 .global::<Preferences>()
                 .settings
                 .signals_server_commands();
+            self.sent_signals = request.signal_commands;
+            self.unfollowed = None;
             self.started = Instant::now();
             let session = connect(*request, self.terminal.size());
             self.reading = Some(Self::read(&session, window, cx));
@@ -1101,6 +1138,7 @@ impl TerminalView {
     /// Sends what the user typed or pasted, showing the live screen again.
     fn send_input(&mut self, bytes: Vec<u8>, cx: &mut Context<Self>) {
         self.typed = true;
+        self.unfollowed = None;
         self.clipboard_written = false;
         self.menu = None;
         self.terminal.clear_selection();
@@ -2039,27 +2077,120 @@ impl TerminalView {
     }
 
     fn previous_command(&mut self, _: &PreviousCommand, _: &mut Window, cx: &mut Context<Self>) {
+        if self.say_unfollowed(cx) {
+            return;
+        }
         if self.terminal.jump_to_command(true) {
             cx.notify();
         }
     }
 
     fn next_command(&mut self, _: &NextCommand, _: &mut Window, cx: &mut Context<Self>) {
+        if self.say_unfollowed(cx) {
+            return;
+        }
         if self.terminal.jump_to_command(false) {
             cx.notify();
         }
     }
 
     fn copy_output(&mut self, _: &CopyOutput, _: &mut Window, cx: &mut Context<Self>) {
+        if self.say_unfollowed(cx) {
+            return;
+        }
         if let Some(text) = self.terminal.last_output() {
             cx.write_to_clipboard(ClipboardItem::new_string(text));
         }
     }
 
     fn copy_command(&mut self, _: &CopyCommand, _: &mut Window, cx: &mut Context<Self>) {
+        if self.say_unfollowed(cx) {
+            return;
+        }
         if let Some(text) = self.terminal.command() {
             cx.write_to_clipboard(ClipboardItem::new_string(text));
         }
+    }
+
+    /// Says why the commands cannot be gone through, when they cannot, and
+    /// whether that was so.
+    fn say_unfollowed(&mut self, cx: &mut Context<Self>) -> bool {
+        // A full-screen program has no commands to go through.
+        if self.terminal.mode().alternate_screen {
+            return false;
+        }
+        let remote = matches!(self.origin, Origin::Remote { .. });
+        let tmux = self
+            .kept
+            .as_ref()
+            .is_some_and(|request| request.tmux_session.is_some());
+        let settings = &cx.global::<Preferences>().settings;
+        let why = unfollowed(&Followed {
+            heard: self.terminal.hears_the_shell(),
+            remote,
+            tmux,
+            sent: self.sent_signals,
+            allowed: settings.shell_marks,
+            wanted: settings.signals_server_commands(),
+        });
+        if why.is_some() {
+            self.unfollowed = why;
+            cx.notify();
+        }
+        why.is_some()
+    }
+
+    /// The line under the terminal saying why its commands cannot be gone
+    /// through.
+    fn unfollowed_line(&self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let why = self.unfollowed?;
+        let language = cx.global::<Preferences>().language;
+        let said = language.text(match why {
+            Unfollowed::Off => Text::UnfollowedOff,
+            Unfollowed::NotAsked => Text::UnfollowedNotAsked,
+            Unfollowed::NextConnection => Text::UnfollowedNextConnection,
+            Unfollowed::Tmux => Text::UnfollowedTmux,
+            Unfollowed::Shell => Text::UnfollowedShell,
+        });
+        let theme = appearance::interface(window.appearance(), cx);
+        let (background, text) = theme.banner();
+        let button = matches!(why, Unfollowed::Off | Unfollowed::NotAsked).then(|| {
+            div()
+                .id("command-settings")
+                .flex_none()
+                .px_2()
+                .rounded_sm()
+                .border_1()
+                .border_color(appearance::colour(text))
+                .child(SharedString::from(language.text(Text::SettingsMenu)))
+                .on_click(cx.listener(|view, _, _, cx| {
+                    view.unfollowed = None;
+                    cx.emit(TerminalViewEvent::CommandSettings);
+                    cx.notify();
+                }))
+        });
+        Some(
+            div()
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap_2()
+                .mx(px(-4.0))
+                .mt(px(4.0))
+                .px_3()
+                .py_1()
+                .bg(appearance::colour(background))
+                .text_color(appearance::colour(text))
+                .text_size(px(13.0))
+                .font_weight(gpui::FontWeight::BOLD)
+                .on_any_mouse_down(|_, window, cx| {
+                    window.prevent_default();
+                    cx.stop_propagation();
+                })
+                .child(div().flex_1().min_w_0().child(SharedString::from(said)))
+                .children(button)
+                .into_any_element(),
+        )
     }
 
     /// Where the link under the pointer really leads.
@@ -2314,6 +2445,7 @@ impl Render for TerminalView {
             )
             // Near the prompt, which is at the bottom.
             .children(self.fill_line(window, cx))
+            .children(self.unfollowed_line(window, cx))
             .children(self.link_label(window, cx))
             .children(self.find.clone())
             // The gate takes the place of the question it serves.

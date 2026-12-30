@@ -1254,6 +1254,15 @@ impl SshConfig {
     }
 }
 
+/// Whether opening `route` calls for a Kerberos ticket: a server on the way is
+/// one of the `directory`, and Kerberos is among its methods.
+pub fn needs_ticket(route: &[Hop], directory: &BTreeMap<String, Vec<String>>) -> bool {
+    route.iter().any(|hop| {
+        hop.methods.contains(&Method::Kerberos)
+            && directory.contains_key(&in_directory(hop.address.host()))
+    })
+}
+
 /// A host name as the directory records are looked up by.
 fn in_directory(host: &str) -> String {
     host.trim_end_matches('.').to_ascii_lowercase()

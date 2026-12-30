@@ -1918,6 +1918,21 @@ impl Dialog {
         self.error = Some(language.text(Text::DirectoryNeedsTicket).to_owned());
     }
 
+    /// Says that `count` connections wait for this ticket, which they may do
+    /// without.
+    pub fn holding(&mut self, language: Language, count: usize) {
+        self.error = Some(language.ticket_awaited(count));
+        self.set_buttons(
+            language,
+            &[
+                (Text::GetTicket, Role::Accept),
+                (Text::WithoutTicket, Role::Skip),
+                (Text::KerberosMenu, Role::KerberosSetup),
+                (Text::Close, Role::Cancel),
+            ],
+        );
+    }
+
     /// Says that the answer of the realm is awaited.
     pub fn waiting(&mut self, language: Language) {
         self.error = None;
