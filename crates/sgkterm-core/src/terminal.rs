@@ -634,13 +634,29 @@ impl Terminal {
             return String::new();
         };
         let first = (last - count.saturating_sub(1) as i32).max(-history);
-        self.term
-            .bounds_to_string(
-                Point::new(Line(first), Column(0)),
-                Point::new(Line(last), Column(self.term.columns() - 1)),
-            )
-            .trim_end()
-            .to_owned()
+        let edge = Column(self.term.columns() - 1);
+        let mut text = String::new();
+        for line in first..=last {
+            let row = &self.term.grid()[Line(line)];
+            for column in 0..self.term.columns() {
+                let cell = &row[Column(column)];
+                if cell
+                    .flags
+                    .intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER)
+                {
+                    continue;
+                }
+                // What the user is not shown is not read.
+                let shown = !cell.flags.contains(Flags::HIDDEN) && cell.c != '\t';
+                text.push(if shown { cell.c } else { ' ' });
+                text.extend(cell.zerowidth().into_iter().flatten());
+            }
+            if !row[edge].flags.contains(Flags::WRAPLINE) {
+                text.truncate(text.trim_end_matches(' ').len());
+                text.push('\n');
+            }
+        }
+        commands::without_marks(&text).trim_end().to_owned()
     }
 
     /// The selected text, if any.

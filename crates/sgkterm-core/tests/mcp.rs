@@ -92,3 +92,21 @@ fn the_last_lines_of_a_terminal_are_given_history_included() {
     assert_eq!(terminal.last_lines(4), "line 7\nline 8\nline 9\nline 10");
     assert!(terminal.last_lines(500).starts_with("line 1\n"));
 }
+
+#[test]
+fn what_the_shell_signals_is_not_read_with_the_lines() {
+    let mut terminal = Terminal::new(TerminalSize::new(40, 6), 100, Theme::dark());
+    // A prompt, a command whose text the shell also says, and its output.
+    terminal.advance(b"\x1b]133;A\x07$ \x1b]133;B\x07ls\r\n");
+    terminal.advance(b"\x1b]133;C;cmdline_url=told%20apart\x07out\r\n\x1b]133;D;0\x07");
+    terminal.advance(b"\x1b]133;A\x07$ ");
+    assert_eq!(terminal.last_lines(10), "$ ls\nout\n$");
+}
+
+#[test]
+fn what_is_shown_hidden_is_not_read_either() {
+    let mut terminal = Terminal::new(TerminalSize::new(10, 4), 100, Theme::dark());
+    terminal.advance(b"seen \x1b[8msecret\x1b[28m end\r\n");
+    // Wrapped lines are one, the hidden cells blank.
+    assert_eq!(terminal.last_lines(10), "seen        end");
+}
