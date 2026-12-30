@@ -12,7 +12,7 @@ use sgkterm_core::agent::{
     check::{BadCommand, Risk, check, risk},
     diff::{Change, changes},
     mask::mask,
-    proposals::{Busy, Proposals, State, What},
+    proposals::{Proposals, State, What},
 };
 use sgkterm_core::inventory::{Catalog, FolderId, Inventory, NewServer, Organisation};
 
@@ -135,24 +135,29 @@ fn command(pane: u32) -> What {
 fn a_pane_waits_for_one_answer_which_expires() {
     let start = Instant::now();
     let mut proposals = Proposals::default();
-    let first = proposals
-        .add(command(1), "look".into(), start)
-        .expect("free");
-    assert_eq!(proposals.add(command(1), "again".into(), start), Err(Busy));
+    let first = proposals.add(command(1), "look".into(), start);
+    // A later request takes the place of the one nobody answered.
+    let again = proposals.add(command(1), "again".into(), start);
+    assert_eq!(
+        proposals.get(first).map(|found| found.state),
+        Some(State::Replaced)
+    );
+    // A click aimed at the former one must not answer the new one.
+    let replaced = proposals.get(again).expect("kept");
+    assert!(replaced.settling(start));
+    assert!(!replaced.settling(start + Duration::from_secs(2)));
     let group = What::Group {
         panes: vec![1, 2],
         command: "uptime".into(),
     };
-    assert_eq!(proposals.add(group.clone(), "all".into(), start), Err(Busy));
-    assert_eq!(proposals.pending(1).map(|found| found.id), Some(first));
+    assert_eq!(proposals.pending(1).map(|found| found.id), Some(again));
+    let first = again;
     proposals.settle(first, State::Refused);
     assert_eq!(
         proposals.get(first).map(|found| found.state),
         Some(State::Refused)
     );
-    let second = proposals
-        .add(group, "all".into(), start)
-        .expect("free again");
+    let second = proposals.add(group, "all".into(), start);
     assert_eq!(proposals.pending(2).map(|found| found.id), Some(second));
     proposals.expire(start + Duration::from_secs(301));
     assert_eq!(
@@ -165,9 +170,7 @@ fn a_pane_waits_for_one_answer_which_expires() {
 #[test]
 fn a_plan_goes_one_command_at_a_time() {
     let mut proposals = Proposals::default();
-    let id = proposals
-        .add(command(1), "two".into(), Instant::now())
-        .expect("free");
+    let id = proposals.add(command(1), "two".into(), Instant::now());
     assert_eq!(
         proposals.get(id).and_then(|found| found.next_command()),
         Some("ls")
@@ -189,9 +192,7 @@ fn a_plan_goes_one_command_at_a_time() {
 fn what_is_kept_of_requests_is_bounded() {
     let mut proposals = Proposals::default();
     for _ in 0..1000 {
-        let id = proposals
-            .add(command(1), "r".into(), Instant::now())
-            .expect("free");
+        let id = proposals.add(command(1), "r".into(), Instant::now());
         proposals.settle(id, State::Refused);
     }
     assert_eq!(proposals.kept(), 200);

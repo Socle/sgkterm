@@ -160,6 +160,9 @@ impl TerminalView {
 
     /// Reads a file the user let be read or changed.
     fn agent_read(&mut self, request: u64, path: &str, cx: &mut Context<Self>) {
+        if !agents::answerable(request, cx) {
+            return;
+        }
         if self.origin == Origin::Local {
             // A terminal of this computer: the file is here.
             let content = small_text(Path::new(path));
@@ -296,6 +299,9 @@ impl TerminalView {
 
     /// Writes the content the user approved, the former one kept.
     fn agent_write(&mut self, request: u64, path: &str, content: &str, cx: &mut Context<Self>) {
+        if !agents::answerable(request, cx) {
+            return;
+        }
         let language = cx.global::<Preferences>().language;
         let Some(former) = self
             .agent_files

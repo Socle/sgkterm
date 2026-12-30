@@ -219,6 +219,9 @@ impl MainWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if !agents::answerable(id, cx) {
+            return;
+        }
         let views = |main: &Self| -> Vec<(u64, Entity<TerminalView>)> {
             main.tabs
                 .iter()

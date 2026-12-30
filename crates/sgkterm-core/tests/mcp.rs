@@ -206,11 +206,13 @@ fn a_command_waits_for_the_user() {
     assert!(!failed && said.contains("1"), "{said}");
     // The user is in another window: the agent is to say where to answer.
     assert!(said.contains("Tell the user"), "{said}");
-    assert!(call(&mut host, "propose_command", asked).0, "one at a time");
+    assert!(!call(&mut host, "propose_command", asked).0);
+    let (_, former) = call(&mut host, "proposal_status", json!({"id": 1}));
+    assert!(former.contains("replaced"), "{former}");
     let hidden = json!({"terminal": 3, "command": "df\nrm x", "reason": "r"});
-    host.proposals.settle(1, State::Refused);
+    host.proposals.settle(2, State::Refused);
     assert!(call(&mut host, "propose_command", hidden).0);
-    let (_, status) = call(&mut host, "proposal_status", json!({"id": 1, "seconds": 0}));
+    let (_, status) = call(&mut host, "proposal_status", json!({"id": 2, "seconds": 0}));
     assert!(status.contains("refused"), "{status}");
     let plan = json!({"terminal": 3, "commands": ["ls", "df"], "reason": "r"});
     assert!(!call(&mut host, "propose_plan", plan).0);

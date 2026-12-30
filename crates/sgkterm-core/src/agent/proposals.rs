@@ -85,6 +85,8 @@ pub enum State {
     Failed,
     /// Nobody answered in time.
     Expired,
+    /// A later request took its place.
+    Replaced,
 }
 
 /// A request.
@@ -100,10 +102,18 @@ pub struct Proposal {
     pub state: State,
     /// The commands of a plan already answered.
     pub done: usize,
+    /// Whether it took the place of one still waiting.
+    pub replaces: bool,
     since: Instant,
 }
 
 impl Proposal {
+    /// Whether it just took the place of another, when a click may still have
+    /// been aimed at that one.
+    pub fn settling(&self, now: Instant) -> bool {
+        self.replaces && now.saturating_duration_since(self.since) < SETTLE
+    }
+
     /// The command waiting for an answer.
     pub fn next_command(&self) -> Option<&str> {
         match &self.what {
@@ -114,9 +124,8 @@ impl Proposal {
     }
 }
 
-/// A pane already waits for an answer.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Busy;
+/// How long after a replacement clicks are not taken.
+const SETTLE: Duration = Duration::from_secs(1);
 
 /// The requests of agents.
 #[derive(Debug, Default)]
@@ -126,21 +135,22 @@ pub struct Proposals {
 }
 
 impl Proposals {
-    /// Takes a request, one pending a pane and one to open a server.
-    pub fn add(&mut self, what: What, reason: String, now: Instant) -> Result<u64, Busy> {
+    /// Takes a request. One waits on a pane and one to open servers: the
+    /// latest takes the place of the former.
+    pub fn add(&mut self, what: What, reason: String, now: Instant) -> u64 {
         self.expire(now);
-        let busy = self.all.iter().any(|other| {
-            other.state == State::Pending
-                && (other
-                    .what
-                    .panes()
-                    .iter()
-                    .any(|pane| what.panes().contains(pane))
-                    || (matches!(what, What::Open { .. })
-                        && matches!(other.what, What::Open { .. })))
-        });
-        if busy {
-            return Err(Busy);
+        let mut replaces = false;
+        for other in &mut self.all {
+            let same = other
+                .what
+                .panes()
+                .iter()
+                .any(|pane| what.panes().contains(pane))
+                || (matches!(what, What::Open { .. }) && matches!(other.what, What::Open { .. }));
+            if other.state == State::Pending && same {
+                other.state = State::Replaced;
+                replaces = true;
+            }
         }
         self.last += 1;
         if self.all.len() == KEPT {
@@ -152,9 +162,10 @@ impl Proposals {
             reason,
             state: State::Pending,
             done: 0,
+            replaces,
             since: now,
         });
-        Ok(self.last)
+        self.last
     }
 
     /// The request of a number.

@@ -93,7 +93,9 @@ as a locked screen may show notifications.
   takes two clicks. The list of what is flagged is not complete.
 - A plan is approved one command at a time.
 - A command for several panes names them and runs on all of them.
-- A proposal expires after five minutes. One waits at a time on a pane.
+- A proposal expires after five minutes. One waits at a time on a pane: a new
+  one takes its place, and its buttons answer after a second only, so that a click
+  aimed at the former one does nothing.
 
 ### sudo
 

@@ -252,6 +252,13 @@ pub fn request(id: u64, cx: &App) -> Option<Proposal> {
     cx.global::<Agents>().proposals.get(id).cloned()
 }
 
+/// Whether a click on a request can be taken: it still waits, and did not
+/// just take the place of another.
+pub fn answerable(id: u64, cx: &App) -> bool {
+    request(id, cx)
+        .is_some_and(|found| found.state == State::Pending && !found.settling(Instant::now()))
+}
+
 pub fn settle(id: u64, state: State, cx: &mut App) {
     let agents = cx.global_mut::<Agents>();
     agents.proposals.settle(id, state);
@@ -270,8 +277,7 @@ pub fn give_read(id: u64, content: String, cx: &mut App) {
 
 /// A command of SGKterm itself asking to be run, as when a file needs rights.
 pub fn propose(what: What, reason: String, cx: &mut App) {
-    let _ = cx
-        .global_mut::<Agents>()
+    cx.global_mut::<Agents>()
         .proposals
         .add(what, reason, Instant::now());
     cx.refresh_windows();
@@ -286,7 +292,7 @@ pub fn answer_commands(id: u64, run: bool, cx: &mut App) {
     let Some(command) = proposal.next_command().map(str::to_owned) else {
         return;
     };
-    if proposal.state != State::Pending {
+    if proposal.state != State::Pending || proposal.settling(Instant::now()) {
         return;
     }
     let views: Vec<_> = proposal
@@ -519,7 +525,7 @@ fn show_new(before: (Option<u64>, Option<String>), cx: &mut App) {
                 view.update(cx, |view, cx| view.signal_request(cx));
             }
         }
-        if proposal.state == State::Pending {
+        if proposal.state == State::Pending && !proposal.replaces {
             let pane = proposal.what.panes().first();
             waiting = Some(pane.and_then(|&number| view_of(number, cx)).map_or_else(
                 || (NOTICE, "SGKterm".to_owned()),
