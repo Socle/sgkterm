@@ -160,7 +160,7 @@ impl TerminalView {
 
     /// Reads a file the user let be read or changed.
     fn agent_read(&mut self, request: u64, path: &str, cx: &mut Context<Self>) {
-        if self.session.is_none() {
+        if self.origin == Origin::Local {
             // A terminal of this computer: the file is here.
             let content = small_text(Path::new(path));
             self.agent_got(request, content, None, cx);
@@ -307,7 +307,7 @@ impl TerminalView {
         };
         let (directory, name) = split(path);
         let kept = keep_former(name, &former.content);
-        if self.session.is_none() {
+        if self.origin == Origin::Local {
             // The file must still be the one whose difference was shown.
             let unchanged = small_text(Path::new(path)).as_deref() == Some(&former.content);
             let written = kept.is_some() && unchanged && fs::write(path, content).is_ok();
