@@ -83,6 +83,8 @@ A proposal shows under the pane, with the whole command and the reason given.
 
 - **Execute** needs an empty prompt. **Insert** needs a prompt.
 - A command is one line, without control or invisible characters.
+- A command of more than 1,200 bytes is not executed at once: insert it and read
+  it first.
 - A command that removes, stops or overwrites is flagged. On several panes, it
   takes two clicks. The list of what is flagged is not complete.
 - A plan is approved one command at a time.
