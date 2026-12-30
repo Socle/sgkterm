@@ -128,13 +128,19 @@ impl Dialog {
                 dialog.write_field(0, settings.ssh_agent.as_deref().unwrap_or_default());
                 dialog.fields[0].hint = Some(label(Text::AgentHint));
             }
-            Category::Appearance | Category::Keyboard => {}
+            Category::Appearance | Category::Keyboard | Category::Agents => {}
         }
-        if !matches!(category, Category::Appearance | Category::Keyboard) {
+        if !matches!(
+            category,
+            Category::Appearance | Category::Keyboard | Category::Agents
+        ) {
             dialog = dialog.buttons(language, &[(Text::Save, Role::Accept)]);
         }
         dialog.language = Some(language);
-        if !matches!(category, Category::Appearance | Category::Keyboard) {
+        if !matches!(
+            category,
+            Category::Appearance | Category::Keyboard | Category::Agents
+        ) {
             dialog.kept();
         }
         dialog
@@ -212,7 +218,7 @@ impl Dialog {
                 }
                 settings.ssh_agent = Some(agent).filter(|agent| !agent.is_empty());
             }
-            Category::Appearance | Category::Keyboard => {}
+            Category::Appearance | Category::Keyboard | Category::Agents => {}
         }
         Some(settings)
     }

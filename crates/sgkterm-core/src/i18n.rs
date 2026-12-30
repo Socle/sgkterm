@@ -90,6 +90,112 @@ macro_rules! texts {
 }
 
 texts! {
+    /// Menu entry sharing a pane.
+    ShareWithAgent => ("Share with an agent", "Partager avec un agent", "Compartir con un agente"),
+    /// Menu entry ending the share of a pane.
+    StopSharingWithAgent => ("Stop sharing with the agent", "Ne plus partager avec l’agent", "Dejar de compartir con el agente"),
+    /// Menu entry sharing every pane of the tab.
+    ShareTabWithAgent => ("Share the whole tab with an agent", "Partager tout l’onglet avec un agent", "Compartir toda la pestaña con un agente"),
+    /// Menu entry ending the share of the tab.
+    StopSharingTab => ("Stop sharing the whole tab", "Ne plus partager tout l’onglet", "Dejar de compartir toda la pestaña"),
+    /// Menu entry handing over the selection.
+    SelectionToAgent => ("Give the selection to the agent", "Donner la sélection à l’agent", "Dar la selección al agente"),
+    /// Said once the agent has a text.
+    GivenToAgent => ("The agent can now read it.", "L’agent peut maintenant le lire.", "El agente ya puede leerlo."),
+    /// Button handing a diagnosis to the agent.
+    DiagnosisToAgent => ("Give to the agent", "Donner à l’agent", "Dar al agente"),
+    /// Name of the settings category.
+    CategoryAgents => ("Agents", "Agents", "Agentes"),
+    /// Title of the question before agents are allowed.
+    AllowAgentsTitle => ("Let an AI agent work with your terminals?", "Laisser un agent d’IA travailler avec vos terminaux ?", "¿Dejar que un agente de IA trabaje con sus terminales?"),
+    /// What an agent reads.
+    AllowAgentsReads => ("It reads only the panes you share, one by one or a whole tab.", "Il ne lit que les panneaux que vous partagez, un par un ou tout un onglet.", "Solo lee los paneles que usted comparte, uno a uno o toda una pestaña."),
+    /// What an agent cannot do alone.
+    AllowAgentsActs => ("It proposes commands; nothing runs until you click.", "Il propose des commandes ; rien ne s’exécute sans votre clic.", "Propone órdenes; nada se ejecuta sin su clic."),
+    /// Where what it reads goes.
+    AllowAgentsProvider => ("What it reads is sent to the provider of its model. Known secrets are masked, without any guarantee.", "Ce qu’il lit est envoyé au fournisseur de son modèle. Les secrets reconnus sont masqués, sans garantie.", "Lo que lee se envía al proveedor de su modelo. Los secretos reconocidos se ocultan, sin garantía."),
+    /// Button allowing agents.
+    AllowAgents => ("Allow", "Autoriser", "Permitir"),
+    /// Setting turning agent access on.
+    AgentsAllowed => ("Allow agent access", "Autoriser l’accès des agents", "Permitir el acceso de agentes"),
+    /// Button ending every share.
+    StopAllSharing => ("Stop all sharing", "Arrêter tous les partages", "Dejar de compartir todo"),
+    /// Heading of the folders and tags never shared.
+    NeverShared => ("Never shareable: click a folder or a tag", "Jamais partageable : cliquez un dossier ou une étiquette", "Nunca compartible: pulse una carpeta o una etiqueta"),
+    /// Said when the inventory has neither folder nor tag.
+    NothingToForbid => ("The inventory has no folder nor tag yet.", "L’inventaire n’a encore ni dossier ni étiquette.", "El inventario aún no tiene carpetas ni etiquetas."),
+    /// Said when a pane may not be shared.
+    NeverShareable => ("This server is never shareable: see Settings, Agents.", "Ce serveur n’est jamais partageable : voir Réglages, Agents.", "Este servidor nunca se puede compartir: vea Ajustes, Agentes."),
+    /// Heading of the agents found on the computer.
+    AgentConnect => ("Connect your agent", "Connecter votre agent", "Conectar su agente"),
+    /// Button writing the configuration.
+    AgentAdd => ("Connect", "Connecter", "Conectar"),
+    /// State of an agent configured.
+    AgentConnected => ("connected", "connecté", "conectado"),
+    /// State of an agent not installed.
+    AgentNotFound => ("not found on this computer", "introuvable sur cet ordinateur", "no encontrado en este equipo"),
+    /// State of an agent whose entry is stale.
+    AgentOutdated => ("to connect again", "à reconnecter", "volver a conectar"),
+    /// State of an agent whose file cannot be read.
+    AgentUnreadable => ("its file cannot be read: copy the block by hand", "son fichier est illisible : copiez le bloc à la main", "su archivo no se puede leer: copie el bloque a mano"),
+    /// Button removing SGKterm from an agent.
+    AgentRemove => ("Remove", "Retirer", "Quitar"),
+    /// Button copying the configuration block.
+    CopyBlock => ("Copy the block", "Copier le bloc", "Copiar el bloque"),
+    /// Said after an agent is connected.
+    AgentRestart => ("Restart the agent for it to see SGKterm.", "Redémarrez l’agent pour qu’il voie SGKterm.", "Reinicie el agente para que vea SGKterm."),
+    /// Said when the configuration could not be written.
+    AgentWriteFailed => ("The file was not changed.", "Le fichier n’a pas été modifié.", "El archivo no se ha modificado."),
+    /// Button saving the report of what agents asked.
+    SaveReport => ("Save a report…", "Enregistrer un compte rendu…", "Guardar un informe…"),
+    /// Button refusing.
+    RefuseRequest => ("Refuse", "Refuser", "Rechazar"),
+    /// Button putting a command at the prompt.
+    Insert => ("Insert", "Insérer", "Insertar"),
+    /// Button running a command.
+    Execute => ("Execute", "Exécuter", "Ejecutar"),
+    /// Second click for a command that destroys.
+    ConfirmExecute => ("Confirm execution", "Confirmer l’exécution", "Confirmar la ejecución"),
+    /// Button copying a command.
+    CopyProposed => ("Copy", "Copier", "Copiar"),
+    /// Why a command cannot run now.
+    PromptNotReady => ("Waiting for an empty prompt.", "En attente d’une invite vide.", "Esperando un prompt vacío."),
+    /// Why only copying is offered.
+    ProposalUnfollowed => ("Commands are not followed here: copy it.", "Les commandes ne sont pas suivies ici : copiez-la.", "Aquí no se siguen las órdenes: cópiela."),
+    /// Why a long command cannot be run at once.
+    ProposalLong => ("Long command: insert it and read it before running it.", "Commande longue : insérez-la et relisez-la avant de l’exécuter.", "Orden larga: insértela y revísela antes de ejecutarla."),
+    /// Warning of a command removing files.
+    RiskDeletes => ("Warning: this removes files.", "Attention : supprime des fichiers.", "Atención: borra archivos."),
+    /// Warning of a command writing over a disk.
+    RiskDisk => ("Warning: this writes over a disk.", "Attention : écrit sur un disque.", "Atención: escribe en un disco."),
+    /// Warning of a command stopping something.
+    RiskStops => ("Warning: this stops the machine, a service or a process.", "Attention : arrête la machine, un service ou un processus.", "Atención: detiene la máquina, un servicio o un proceso."),
+    /// Warning of a command running a download.
+    RiskRunsDownload => ("Warning: this runs what it downloads.", "Attention : exécute ce qu’elle télécharge.", "Atención: ejecuta lo que descarga."),
+    /// Warning of a command changing many rights.
+    RiskRights => ("Warning: this changes the rights of many files.", "Attention : change les droits de nombreux fichiers.", "Atención: cambia los permisos de muchos archivos."),
+    /// Warning of a command removing data.
+    RiskData => ("Warning: this removes data.", "Attention : supprime des données.", "Atención: borra datos."),
+    /// Warning of a command changing the network.
+    RiskNetwork => ("Warning: this changes what the network lets through.", "Attention : modifie ce que le réseau laisse passer.", "Atención: cambia lo que la red deja pasar."),
+    /// Button letting a file be read.
+    LetRead => ("Let it read", "Laisser lire", "Dejar leer"),
+    /// Button showing the difference of a file.
+    ShowDifference => ("Show the difference", "Voir la différence", "Ver la diferencia"),
+    /// Button writing a file.
+    WriteFile => ("Write the file", "Écrire le fichier", "Escribir el archivo"),
+    /// While a file is fetched.
+    Fetching => ("Reading the file…", "Lecture du fichier…", "Leyendo el archivo…"),
+    /// When a file cannot be given.
+    FileUnavailable => ("The file cannot be read, or is too large.", "Le fichier est illisible, ou trop gros.", "El archivo no se puede leer o es demasiado grande."),
+    /// When a file could not be written.
+    FileNotWritten => ("The file was not written. A command with sudo is proposed.", "Le fichier n’a pas été écrit. Une commande avec sudo est proposée.", "El archivo no se ha escrito. Se propone una orden con sudo."),
+    /// When the sharing is shown on a pane without command tracking.
+    WithoutTracking => ("without command tracking", "sans suivi des commandes", "sin seguimiento de órdenes"),
+    /// Button ending a share.
+    StopSharing => ("Stop", "Arrêter", "Detener"),
+    /// Button opening a server asked for.
+    OpenAndShare => ("Open and share", "Ouvrir et partager", "Abrir y compartir"),
     /// Menu holding the commands about the application.
     ApplicationMenu => ("SGKterm", "SGKterm", "SGKterm"),
     /// Names the button that opens the menu.
@@ -2662,6 +2768,76 @@ impl Language {
             Self::English => "en",
             Self::French => "fr",
             Self::Spanish => "es",
+        }
+    }
+
+    /// The mark of a shared pane.
+    pub fn shared_as(self, number: u32) -> String {
+        self.choose(
+            format!("Shared with agents as no. {number}"),
+            format!("Partagé avec les agents sous le no {number}"),
+            format!("Compartido con los agentes como n.º {number}"),
+        )
+    }
+
+    /// The question before a client is let in.
+    pub fn let_client_in(self, client: &str) -> String {
+        self.choose(
+            format!("“{client}” (the name it gives itself) asks to read your shared panes."),
+            format!("« {client} » (le nom qu’il se donne) demande à lire vos panneaux partagés."),
+            format!("«{client}» (el nombre que se da) pide leer sus paneles compartidos."),
+        )
+    }
+
+    /// An agent asks for a server to be opened.
+    pub fn asks_to_open(self, server: &str) -> String {
+        self.choose(
+            format!("The agent asks to open “{server}”."),
+            format!("L’agent demande à ouvrir « {server} »."),
+            format!("El agente pide abrir «{server}»."),
+        )
+    }
+
+    /// What a proposal is headed by.
+    pub fn agent_proposes(self, reason: &str) -> String {
+        self.choose(
+            format!("The agent proposes: {reason}"),
+            format!("L’agent propose : {reason}"),
+            format!("El agente propone: {reason}"),
+        )
+    }
+
+    /// The position of a command in a plan.
+    pub fn plan_step(self, step: usize, steps: usize) -> String {
+        self.choose(
+            format!("Command {step} of {steps}"),
+            format!("Commande {step} sur {steps}"),
+            format!("Orden {step} de {steps}"),
+        )
+    }
+
+    /// The panes of a proposal made to a group.
+    pub fn for_panes(self, panes: &str) -> String {
+        self.choose(
+            format!("For panes {panes}"),
+            format!("Pour les panneaux {panes}"),
+            format!("Para los paneles {panes}"),
+        )
+    }
+
+    /// A request about a file.
+    pub fn asks_file(self, path: &str, write: bool) -> String {
+        match write {
+            false => self.choose(
+                format!("The agent asks to read {path}"),
+                format!("L’agent demande à lire {path}"),
+                format!("El agente pide leer {path}"),
+            ),
+            true => self.choose(
+                format!("The agent proposes a change to {path}"),
+                format!("L’agent propose une modification de {path}"),
+                format!("El agente propone un cambio en {path}"),
+            ),
         }
     }
 

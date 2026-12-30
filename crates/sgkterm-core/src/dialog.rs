@@ -362,6 +362,7 @@ enum Kind {
     EndTmux,
     EditWay,
     OpenGroup,
+    AllowAgents,
     About,
     CopyData,
     SyncSensitive,
@@ -1462,6 +1463,28 @@ impl Dialog {
         // A stray Return does not open many of them.
         let usual = if servers > MANY { 2 } else { 0 };
         dialog.focus(Target::Button(usual));
+        dialog
+    }
+
+    /// What sharing with an agent means, before it is allowed the first time.
+    pub fn allow_agents(language: Language) -> Self {
+        let mut dialog = Self::new(Kind::AllowAgents, language.text(Text::AllowAgentsTitle))
+            .buttons(
+                language,
+                &[
+                    (Text::AllowAgents, Role::Accept),
+                    (Text::Cancel, Role::Cancel),
+                ],
+            );
+        dialog.body = [
+            Text::AllowAgentsReads,
+            Text::AllowAgentsActs,
+            Text::AllowAgentsProvider,
+        ]
+        .map(|text| language.text(text).to_owned())
+        .into();
+        // Allowing is a choice, not a stray Return.
+        dialog.focus(Target::Button(1));
         dialog
     }
 

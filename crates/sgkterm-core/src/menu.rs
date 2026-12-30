@@ -52,6 +52,12 @@ pub enum Command {
     ShowWorkspaces,
     /// Show the snippets.
     ShowSnippets,
+    /// Share the pane with an agent, or stop.
+    ShareWithAgent,
+    /// Share every pane of the tab with an agent, or stop.
+    ShareTabWithAgent,
+    /// Hand the selected text to the agent.
+    SelectionToAgent,
     /// Open the session of the pane again, once it ended.
     Reconnect,
     /// Follow the connection of the pane step by step.
@@ -140,7 +146,7 @@ pub enum Command {
 
 impl Command {
     /// Every command, in the order they are listed to the user.
-    pub const ALL: [Self; 62] = [
+    pub const ALL: [Self; 65] = [
         Self::NewTab,
         Self::QuickConnect,
         Self::CloseTab,
@@ -162,6 +168,9 @@ impl Command {
         Self::ShowServers,
         Self::ShowWorkspaces,
         Self::ShowSnippets,
+        Self::ShareWithAgent,
+        Self::ShareTabWithAgent,
+        Self::SelectionToAgent,
         Self::Reconnect,
         Self::Diagnose,
         Self::Summary,
@@ -228,6 +237,9 @@ impl Command {
             Self::ShowServers => "show-servers",
             Self::ShowWorkspaces => "show-workspaces",
             Self::ShowSnippets => "show-snippets",
+            Self::ShareWithAgent => "share-with-agent",
+            Self::ShareTabWithAgent => "share-tab-with-agent",
+            Self::SelectionToAgent => "selection-to-agent",
             Self::Reconnect => "reconnect",
             Self::Diagnose => "diagnose",
             Self::Summary => "machine-summary",
@@ -296,6 +308,9 @@ impl Command {
             Self::ShowServers => Text::ShowServers,
             Self::ShowWorkspaces => Text::ShowWorkspaces,
             Self::ShowSnippets => Text::ShowSnippets,
+            Self::ShareWithAgent => Text::ShareWithAgent,
+            Self::ShareTabWithAgent => Text::ShareTabWithAgent,
+            Self::SelectionToAgent => Text::SelectionToAgent,
             Self::Reconnect => Text::Reconnect,
             Self::Diagnose => Text::Diagnose,
             Self::Summary => Text::MachineSummary,
@@ -417,6 +432,7 @@ pub const SECTIONS: [(Text, Groups); 7] = {
                     C::ShowFiles,
                 ],
                 &[C::Reconnect, C::Diagnose, C::Summary, C::ShowLogs],
+                &[C::ShareWithAgent, C::ShareTabWithAgent, C::SelectionToAgent],
             ],
         ),
         (
@@ -584,6 +600,10 @@ pub struct TerminalPlace {
     pub vault_open: bool,
     /// Whether its session of a server is over, and can be opened again.
     pub ended: bool,
+    /// Whether it is shared with an agent.
+    pub agent: bool,
+    /// Whether every pane of its tab is.
+    pub agent_tab: bool,
 }
 
 /// What starting or stopping synchronized input is called.
@@ -636,6 +656,30 @@ pub fn terminal_menu(language: Language, place: TerminalPlace) -> Vec<Entry> {
         item(Command::TogglePane, part, on),
         item(Command::ShowSnippets, Text::ShowSnippets, true),
         Entry::Separator,
+        item(
+            Command::ShareWithAgent,
+            if place.agent {
+                Text::StopSharingWithAgent
+            } else {
+                Text::ShareWithAgent
+            },
+            true,
+        ),
+        item(
+            Command::ShareTabWithAgent,
+            if place.agent_tab {
+                Text::StopSharingTab
+            } else {
+                Text::ShareTabWithAgent
+            },
+            place.shared,
+        ),
+        item(
+            Command::SelectionToAgent,
+            Text::SelectionToAgent,
+            place.selection,
+        ),
+        Entry::Separator,
         item(Command::NewTab, Text::NewTab, true),
         item(Command::QuickConnect, Text::QuickConnect, true),
         item(Command::CloseTab, Text::CloseTab, true),
@@ -651,6 +695,8 @@ pub fn terminal_menu(language: Language, place: TerminalPlace) -> Vec<Entry> {
             Command::Diagnose | Command::Summary | Command::ShowFiles => place.remote,
             // A session that goes on has nothing to reconnect.
             Command::Reconnect => place.ended,
+            Command::ShareTabWithAgent => place.shared,
+            Command::SelectionToAgent => place.selection,
             Command::BalancePanes | Command::PaneToTab => place.shared,
             Command::ToggleSync => place.shared || on,
             Command::TogglePane => on,

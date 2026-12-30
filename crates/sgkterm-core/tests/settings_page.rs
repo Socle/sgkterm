@@ -16,7 +16,7 @@ fn every_setting_has_a_category_and_a_name_in_each_language() {
             assert!(!language.text(category.text()).is_empty());
         }
     }
-    assert_eq!(Category::ALL.len(), 7);
+    assert_eq!(Category::ALL.len(), 8);
 }
 
 #[test]
@@ -29,7 +29,11 @@ fn a_search_finds_the_categories_that_have_every_word() {
     assert_eq!(matching(english, "font"), [Category::Appearance]);
     assert_eq!(matching(english, "language"), [Category::General]);
     assert_eq!(matching(english, "realm"), [Category::Kerberos]);
-    assert_eq!(matching(english, "agent"), [Category::Advanced]);
+    // The agents of AI, and the agent of SSH.
+    assert_eq!(
+        matching(english, "agent"),
+        [Category::Agents, Category::Advanced]
+    );
     // By the name of a category.
     assert_eq!(matching(english, "keyboard"), [Category::Keyboard]);
     // In the language of the user.

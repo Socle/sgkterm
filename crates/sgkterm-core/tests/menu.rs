@@ -26,6 +26,8 @@ fn at(selection: bool, shared: bool, remote: bool) -> TerminalPlace {
         synchronized: None,
         vault_open: false,
         ended: false,
+        agent: false,
+        agent_tab: false,
     }
 }
 
@@ -63,6 +65,10 @@ fn offers_the_clipboard_then_the_panes_and_the_tabs() {
             None,
             Some((Command::ToggleSync, true)),
             Some((Command::ShowSnippets, true)),
+            None,
+            Some((Command::ShareWithAgent, true)),
+            Some((Command::ShareTabWithAgent, true)),
+            Some((Command::SelectionToAgent, true)),
             None,
             Some((Command::NewTab, true)),
             Some((Command::QuickConnect, true)),
@@ -278,6 +284,8 @@ fn a_section_shows_its_groups_with_their_keys_and_what_applies() {
         synchronized: Some(true),
         vault_open: true,
         ended: false,
+        agent: false,
+        agent_tab: false,
     };
     let busy = all(busy);
     for command in [
@@ -397,6 +405,8 @@ fn a_session_that_ended_can_be_reconnected_from_its_menu() {
     let over = TerminalPlace {
         ready: false,
         ended: true,
+        agent: false,
+        agent_tab: false,
         ..at(false, false, true)
     };
     let entries = terminal_menu(Language::English, over);
@@ -430,6 +440,8 @@ fn a_session_that_ended_can_be_reconnected_from_its_menu() {
 fn a_terminal_of_this_computer_has_nothing_to_reconnect() {
     let local = TerminalPlace {
         ended: false,
+        agent: false,
+        agent_tab: false,
         ..at(false, false, false)
     };
     assert!(
@@ -458,7 +470,33 @@ fn the_menu_bar_reconnects_only_a_session_that_ended() {
     let over = TerminalPlace {
         ready: false,
         ended: true,
+        agent: false,
+        agent_tab: false,
         ..at(false, false, true)
     };
     assert_eq!(enabled(over), Some(true));
+}
+
+#[test]
+fn sharing_is_offered_for_the_pane_and_for_its_whole_tab() {
+    let alone = terminal_menu(Language::French, at(false, false, true));
+    assert_eq!(
+        label(&alone, Command::ShareWithAgent),
+        ("Partager avec un agent", true)
+    );
+    assert_eq!(offered(&alone, Command::ShareTabWithAgent), None);
+    let place = TerminalPlace {
+        agent: true,
+        agent_tab: true,
+        ..at(false, true, true)
+    };
+    let shared = terminal_menu(Language::French, place);
+    assert_eq!(
+        label(&shared, Command::ShareWithAgent).0,
+        "Ne plus partager avec l’agent"
+    );
+    assert_eq!(
+        label(&shared, Command::ShareTabWithAgent).0,
+        "Ne plus partager tout l’onglet"
+    );
 }
