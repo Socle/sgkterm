@@ -89,7 +89,8 @@ as a locked screen may show notifications.
 | Copy | To the clipboard |
 | Refuse | Tells the agent so |
 
-- **Execute** needs an empty prompt. **Insert** needs a prompt.
+- **Insert** and **Execute** need a prompt. The command takes a line of its own:
+  what you had typed there is left with Ctrl+C first, and stays on the screen.
 - Both need the commands of the pane to be followed. Else only **Copy** is
   offered, and the request says why. On a server, tick **Settings → Terminal →
   Follow the commands of servers**, then open the server again.
@@ -144,7 +145,7 @@ stop sharing one of them, or the whole tab, right-click a pane.
 ## Without asking
 
 `exit`, alone, needs no click on any shared pane: the agent leaves the shell, and
-the tab or pane closes as when you type it. It waits for an empty prompt and
+the tab or pane closes as when you type it. It waits for a prompt and
 stops nothing that runs: where a command runs and the panes were not allowed, the
 agent is told at once that the shell was not left. Anything chained to `exit`
 takes the usual click.
@@ -169,7 +170,7 @@ destroying, stopping or writing a file (`rm`, `systemctl restart`, `mv`, `>`,
 delete`, `git reset --hard`, `rsync --delete`, `umount`…); files; servers to
 open. The list is a safety net, **not a
 guarantee**: a script, or a command written in an unusual way, gets through it.
-A command also waits while its pane is not followed or not at an empty prompt.
+A command also waits while its pane is not followed or not at a prompt.
 SGKterm never types a password for the agent, and the report says which commands
 ran without a click.
 

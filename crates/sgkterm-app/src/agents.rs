@@ -24,6 +24,7 @@ use std::{
 };
 
 use gpui::{App, Entity, Global, WeakEntity};
+use sgkterm_core::terminal::Readiness;
 use sgkterm_core::{
     agent::{
         Settings,
@@ -50,6 +51,9 @@ const LOOK: Duration = Duration::from_millis(200);
 const HOLD: Duration = Duration::from_millis(700);
 /// Between two looks for what may run without a click.
 const RUN_EVERY: Duration = Duration::from_millis(300);
+/// Between two looks for the new prompt of a line being emptied, and how many.
+const EMPTIED_EVERY: Duration = Duration::from_millis(50);
+const EMPTIED_LOOKS: u32 = 40;
 /// The tag of a notice about no pane; no pane has that number.
 const NOTICE: u64 = u64::MAX - 2;
 
@@ -79,6 +83,8 @@ struct Agents {
     trust: Trust,
     /// The requests whose panes were sent Ctrl+C without a click, once each.
     stopped: HashSet<u64>,
+    /// The requests waiting for a new prompt, what was typed having been left.
+    emptying: HashSet<u64>,
     /// Whether the thread of those runs is going.
     running: bool,
     held: HashMap<u32, Instant>,
@@ -346,6 +352,16 @@ pub fn answer_commands(id: u64, run: bool, cx: &mut App) {
     {
         return;
     }
+    // Never after something typed there: the command takes a line of its own.
+    let typed: Vec<_> = views
+        .iter()
+        .filter(|(_, view)| view.read(cx).terminal.readiness() == Readiness::Typed)
+        .map(|(_, view)| view.clone())
+        .collect();
+    if !typed.is_empty() {
+        empty_lines(id, run, typed, cx);
+        return;
+    }
     for (number, view) in &views {
         view.update(cx, |view, cx| view.agent_type(&command, run, cx));
         if run {
@@ -365,6 +381,33 @@ pub fn answer_commands(id: u64, run: bool, cx: &mut App) {
         },
     );
     cx.refresh_windows();
+}
+
+/// Leaves what was typed at these prompts with Ctrl+C, which keeps it on the
+/// screen, then answers the request once the new prompts are there.
+fn empty_lines(id: u64, run: bool, views: Vec<Entity<TerminalView>>, cx: &mut App) {
+    if !cx.global_mut::<Agents>().emptying.insert(id) {
+        return;
+    }
+    for view in &views {
+        view.update(cx, |view, cx| view.agent_interrupt(cx));
+    }
+    cx.spawn(async move |cx| {
+        for _ in 0..EMPTIED_LOOKS {
+            cx.background_executor().timer(EMPTIED_EVERY).await;
+            let emptied = cx.update(|cx| {
+                views
+                    .iter()
+                    .all(|view| view.read(cx).terminal.readiness() == Readiness::Empty)
+            });
+            if emptied {
+                cx.update(|cx| answer_commands(id, run, cx));
+                break;
+            }
+        }
+        cx.update(|cx| cx.global_mut::<Agents>().emptying.remove(&id));
+    })
+    .detach();
 }
 
 /// Sends Ctrl+C to the panes of a request where something may run. Only a
@@ -503,8 +546,6 @@ fn run_unasked(cx: &mut App) -> bool {
 
 /// Whether a command can be put at the prompt of a pane now, or run there.
 pub fn can_type(number: u32, view: &TerminalView, run: bool, cx: &App) -> bool {
-    use sgkterm_core::terminal::Readiness;
-
     let held = run
         && cx
             .global::<Agents>()
@@ -514,8 +555,8 @@ pub fn can_type(number: u32, view: &TerminalView, run: bool, cx: &App) -> bool {
     !held
         && view.is_ready()
         && match view.terminal.readiness() {
-            Readiness::Empty => true,
-            Readiness::Typed => !run,
+            // What was typed is left first: see `answer_commands`.
+            Readiness::Empty | Readiness::Typed => true,
             Readiness::Busy | Readiness::Unfollowed => false,
         }
 }
