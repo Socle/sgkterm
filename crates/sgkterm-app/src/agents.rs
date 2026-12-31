@@ -401,11 +401,14 @@ fn empty_lines(id: u64, run: bool, views: Vec<Entity<TerminalView>>, cx: &mut Ap
                     .all(|view| view.read(cx).terminal.readiness() == Readiness::Empty)
             });
             if emptied {
-                cx.update(|cx| answer_commands(id, run, cx));
+                cx.update(|cx| {
+                    cx.global_mut::<Agents>().emptying.remove(&id);
+                    answer_commands(id, run, cx);
+                });
                 break;
             }
         }
-        cx.update(|cx| cx.global_mut::<Agents>().emptying.remove(&id));
+        // No new prompt came: the request stays marked, one Ctrl+C is enough.
     })
     .detach();
 }

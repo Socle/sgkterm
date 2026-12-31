@@ -134,11 +134,28 @@ impl Terminal {
         let Some((line, column)) = prompt else {
             return Readiness::Busy;
         };
-        if self.visible(line, column + 1, cursor.line).is_empty() {
-            Readiness::Empty
-        } else {
+        if self.typed_up_to(line, column + 1, cursor) {
             Readiness::Typed
+        } else {
+            Readiness::Empty
         }
+    }
+
+    /// Whether something is written from a column of the line of a prompt to
+    /// the cursor, the cell under it included. What stands further right is
+    /// not typed text: a shell may write a second prompt there.
+    fn typed_up_to(&self, first: Line, from: usize, cursor: Point) -> bool {
+        (first.0..=cursor.line.0).map(Line).any(|line| {
+            let start = if line == first { from } else { 0 };
+            let end = if line == cursor.line {
+                cursor.column.0 + 1
+            } else {
+                self.term.columns()
+            };
+            (start..end.min(self.term.columns())).any(|column| {
+                !matches!(self.term.grid()[line][Column(column)].c, ' ' | '\t' | '\0')
+            })
+        })
     }
 
     /// The last `count` commands the shell delimited, the oldest first.

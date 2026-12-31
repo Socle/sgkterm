@@ -160,3 +160,13 @@ fn lines_are_counted_as_written_not_as_a_narrow_pane_wraps_them() {
     assert_eq!(followed.text.lines().count(), 20);
     assert_eq!(first(&followed.text).as_deref(), Some("40"));
 }
+
+#[test]
+fn a_prompt_written_on_the_right_is_not_typed_text() {
+    let mut terminal = terminal(6, 40);
+    // As zsh draws it: after the mark, the cursor then put back.
+    terminal.advance(b"\x1b]133;A\x07$ \x1b]133;B\x07\x1b7\x1b[1;30H[12:00]\x1b8");
+    assert_eq!(terminal.readiness(), Readiness::Empty);
+    terminal.advance(b"ls");
+    assert_eq!(terminal.readiness(), Readiness::Typed);
+}
