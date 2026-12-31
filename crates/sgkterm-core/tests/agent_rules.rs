@@ -390,6 +390,37 @@ fn a_trust_holds_for_its_panes_and_for_a_while() {
 }
 
 #[test]
+fn leaving_a_shell_takes_no_click() {
+    let start = Instant::now();
+    let trust = Trust::default();
+    let mut proposals = Proposals::default();
+    let mut allowed = |what: What| {
+        let id = proposals.add(what, "done".into(), start);
+        trust.allows(proposals.get(id).expect("kept"), start)
+    };
+    let one = |command: &str| What::Commands {
+        pane: 1,
+        commands: vec![command.into()],
+    };
+    assert!(allowed(one("exit")));
+    assert!(allowed(What::Group {
+        panes: vec![1, 2],
+        command: " exit ".into(),
+    }));
+    // Nothing chained to it, and no other command of a plan.
+    for command in ["exit; ls", "ls && exit", "exit 1", "exit $(ls)", "logout"] {
+        assert!(!allowed(one(command)), "{command}");
+    }
+    assert!(!allowed(What::Commands {
+        pane: 1,
+        commands: vec!["uptime".into(), "exit".into()],
+    }));
+    // Ctrl+C keeps its click on a pane nobody trusted.
+    assert!(!allowed(What::Interrupt { panes: vec![1] }));
+    assert!(!trust.covers(&[1], start));
+}
+
+#[test]
 fn the_question_names_the_panes_it_allows_and_no_other() {
     let dialog =
         sgkterm_core::dialog::Dialog::trust_agent(sgkterm_core::i18n::Language::English, &[3]);

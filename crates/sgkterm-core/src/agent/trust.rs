@@ -67,10 +67,21 @@ impl Trust {
             .max()
     }
 
-    /// Whether a request runs without a click: Ctrl+C, or a command that
-    /// needs none, waiting for panes all trusted. Files and servers always take
-    /// one.
+    /// Whether all of `panes` are trusted.
+    pub fn covers(&self, panes: &[u32], now: Instant) -> bool {
+        panes.iter().all(|&pane| self.holds(pane, now))
+    }
+
+    /// Whether a request runs without a click: leaving a shell, on any pane;
+    /// on panes all trusted, Ctrl+C or a command that needs no click. Files and
+    /// servers always take one.
     pub fn allows(&self, proposal: &Proposal, now: Instant) -> bool {
+        if proposal.state != State::Pending {
+            return false;
+        }
+        if proposal.what.leaves() {
+            return true;
+        }
         let asked = match proposal.what {
             What::Interrupt { .. } => true,
             What::Commands { .. } | What::Group { .. } => {
@@ -78,12 +89,6 @@ impl Trust {
             }
             _ => false,
         };
-        asked
-            && proposal.state == State::Pending
-            && proposal
-                .what
-                .panes()
-                .iter()
-                .all(|&pane| self.holds(pane, now))
+        asked && self.covers(proposal.what.panes(), now)
     }
 }

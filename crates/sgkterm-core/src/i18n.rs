@@ -173,7 +173,7 @@ texts! {
     /// Button copying a command.
     CopyProposed => ("Copy", "Copier", "Copiar"),
     /// Why a command cannot run now.
-    PromptNotReady => ("Waiting for an empty prompt.", "En attente d’une invite vide.", "Esperando un prompt vacío."),
+    PromptNotReady => ("Waiting for a prompt.", "En attente d’une invite.", "Esperando un prompt."),
     /// What makes a command of an agent runnable on a server not followed.
     ProposalFollow => ("To run it from here, tick “Follow the commands of servers” in Settings, Terminal, then open the server again.", "Pour l’exécuter d’ici, cochez « Suivre les commandes des serveurs » dans Réglages, Terminal, puis rouvrez le serveur.", "Para ejecutarla desde aquí, marque «Seguir los comandos de los servidores» en Ajustes, Terminal, y vuelva a abrir el servidor."),
     /// Why only copying is offered.
