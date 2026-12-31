@@ -143,6 +143,12 @@ stop sharing one of them, or the whole tab, right-click a pane.
 
 ## Without asking
 
+`exit`, alone, needs no click on any shared pane: the agent leaves the shell, and
+the tab or pane closes as when you type it. It waits for an empty prompt and
+stops nothing that runs: where a command runs and the panes were not allowed, the
+agent is told at once that the shell was not left. Anything chained to `exit`
+takes the usual click.
+
 Clicking each command gets long. Beside the answers to a request, **Ask only for
 risky commands…** lets the others run by themselves, and Ctrl+C with them, on the
 panes that request names and no other, for 30 minutes, after you confirmed. The

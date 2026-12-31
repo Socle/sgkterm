@@ -71,6 +71,20 @@ impl What {
             Self::Open { .. } => &[],
         }
     }
+
+    /// Whether it does nothing but leave the shell: `exit` alone, which runs
+    /// without a click even where the user trusted nothing.
+    pub fn leaves(&self) -> bool {
+        let command = match self {
+            Self::Commands { commands, .. } => match commands.as_slice() {
+                [command] => command,
+                _ => return false,
+            },
+            Self::Group { command, .. } => command,
+            _ => return false,
+        };
+        command.trim() == "exit"
+    }
 }
 
 /// Where a request stands.

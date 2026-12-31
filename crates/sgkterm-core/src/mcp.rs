@@ -16,7 +16,7 @@ use crate::{
         mask::mask,
         proposals::{Proposals, State, What},
     },
-    terminal::{ShellFolder, Terminal},
+    terminal::{Readiness, ShellFolder, Terminal},
 };
 
 /// Longest request taken, and longest text given back.
@@ -76,6 +76,10 @@ pub trait Host {
     fn proposals(&mut self) -> &mut Proposals;
     /// Whether a request runs without a click of the user.
     fn unattended(&mut self, _id: u64) -> bool {
+        false
+    }
+    /// Whether the user lets commands run without a click on all of `panes`.
+    fn covers(&self, _panes: &[u32]) -> bool {
         false
     }
     /// The content of the file the user let be read.
@@ -712,6 +716,22 @@ fn propose(
         }
     };
     let panes = what.panes().to_vec();
+    // Where nothing allows stopping what runs, leaving the shell is not kept
+    // for later: the terminal would close long after it was asked.
+    if what.leaves() && !host.covers(&panes) {
+        for &pane in &panes {
+            let mut busy = false;
+            host.with_terminal(pane, &mut |terminal| {
+                busy = terminal.full_screen() || terminal.readiness() == Readiness::Busy;
+            });
+            if busy {
+                return Err(format!(
+                    "Not done: a command is running in terminal {pane}, which is not stopped \
+                     to leave the shell. Tell the user; propose_interrupt asks them to stop it."
+                ));
+            }
+        }
+    }
     let id = host.proposals().add(what, reason, now);
     let mut deaf = false;
     if name.starts_with("propose_") && name != "propose_file_change" {
@@ -724,7 +744,7 @@ fn propose(
     } else {
         ""
     };
-    if host.unattended(id) {
+    if !deaf && host.unattended(id) {
         return Ok(format!(
             "Request {id} runs without a click, as the user allowed for those panes. Ask \
              proposal_status for the result."
@@ -830,7 +850,9 @@ fn tools() -> Value {
         tool("read_selection", "Reads the text the user handed over.", json!({}), &[]),
         tool("read_diagnosis", "Reads the connection diagnosis the user handed over.",
             json!({}), &[]),
-        tool("propose_command", &format!("Proposes one command line. {gesture}"),
+        tool("propose_command",
+            &format!("Proposes one command line. {gesture} `exit` alone, which closes the \
+                      terminal, needs no click."),
             json!({"terminal": terminal, "command": text, "reason": reason}),
             &["terminal", "command", "reason"]),
         tool("propose_plan",

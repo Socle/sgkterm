@@ -19,6 +19,7 @@ struct Fake {
     terminals: Vec<(u32, Terminal)>,
     proposals: Proposals,
     selection: Option<String>,
+    covered: bool,
 }
 
 impl Host for Fake {
@@ -64,6 +65,16 @@ impl Host for Fake {
         &mut self.proposals
     }
 
+    fn unattended(&mut self, id: u64) -> bool {
+        self.proposals
+            .get(id)
+            .is_some_and(|proposal| proposal.what.leaves())
+    }
+
+    fn covers(&self, _panes: &[u32]) -> bool {
+        self.covered
+    }
+
     fn file_read(&self, _id: u64) -> Option<String> {
         Some("port=80\npassword=hunter2\n".into())
     }
@@ -80,6 +91,7 @@ fn host() -> Fake {
         terminals: vec![(3, terminal)],
         proposals: Proposals::default(),
         selection: None,
+        covered: false,
     }
 }
 
@@ -335,4 +347,33 @@ fn stopping_what_runs_is_asked_and_waits_for_the_user() {
     ));
     let none = json!({"terminals": [], "reason": "r"});
     assert!(call(&mut host, "propose_interrupt", none).0);
+}
+
+#[test]
+fn an_agent_is_told_that_a_shell_is_not_left_while_something_runs() {
+    let leave = json!({"terminal": 3, "command": "exit", "reason": "done"});
+    let mut host = host();
+    let (failed, said) = call(&mut host, "propose_command", leave.clone());
+    assert!(!failed && said.contains("without a click"), "{said}");
+
+    let running = b"sleep 9\r\n\x1b]133;C\x07";
+    host.terminals[0].1.advance(running);
+    host.proposals = Proposals::default();
+    let (failed, said) = call(&mut host, "propose_command", leave.clone());
+    assert!(failed && said.contains("running in terminal 3"), "{said}");
+    assert_eq!(host.proposals.all().count(), 0, "nothing waits");
+
+    // Where the user lets commands run, what runs is stopped first, as for any.
+    host.covered = true;
+    let (failed, said) = call(&mut host, "propose_command", leave);
+    assert!(!failed, "{said}");
+}
+
+#[test]
+fn leaving_is_not_announced_where_commands_are_not_followed() {
+    let mut host = host();
+    host.terminals[0].1 = Terminal::new(TerminalSize::new(60, 10), 100, Theme::dark());
+    let leave = json!({"terminal": 3, "command": "exit", "reason": "done"});
+    let (failed, said) = call(&mut host, "propose_command", leave);
+    assert!(!failed && said.contains("only copy it"), "{said}");
 }
