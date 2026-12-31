@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.13.1](https://github.com/Socle/sgkterm/compare/v0.13.0...v0.13.1) (2026-12-31)
+
+
+### Bug Fixes
+
+* let an agent leave a shell without a click ([#113](https://github.com/Socle/sgkterm/issues/113)) ([f3dba93](https://github.com/Socle/sgkterm/commit/f3dba9340a3d0cf461f0ac884f043fdf59d8e817))
+* never add a command of an agent to what you typed ([f3dba93](https://github.com/Socle/sgkterm/commit/f3dba9340a3d0cf461f0ac884f043fdf59d8e817))
+* read a right-hand prompt as nothing typed ([f3dba93](https://github.com/Socle/sgkterm/commit/f3dba9340a3d0cf461f0ac884f043fdf59d8e817))
+
 ## [0.13.0](https://github.com/Socle/sgkterm/compare/v0.12.0...v0.13.0) (2026-12-30)
 
 
